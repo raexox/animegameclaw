@@ -31,7 +31,7 @@ local CHUTE_LOCAL_X = ClawCfg.ChuteLocalX
 local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
 local CABINET_FLOOR_Y = 4.95
 local TOP_Y = 11.0
-local IDLE_HEAD_Y = 9.25
+local IDLE_HEAD_Y = 7.85
 
 local AssignedPlotIndex: number? = nil
 local LatestData: { [string]: any }? = nil
@@ -114,26 +114,46 @@ local function getSwayOffset(cableLen: number, angX: number, angZ: number): (num
 	return ox, oz
 end
 
-local function stepPendulum(dt: number, accelX: number, accelZ: number, stiffness: number?, damping: number?)
-	local k = stiffness or 24
-	local c = damping or 5.5
+local function stepPendulum(
+	dt: number,
+	accelX: number,
+	accelZ: number,
+	stiffness: number?,
+	damping: number?,
+	velX: number?,
+	velZ: number?
+)
+	local L = math.max(0.5, TOP_Y - (IDLE_HEAD_Y + 0.45))
+	local k = stiffness or (32 / L)
+	local c = damping or 1.45
 	local clampedDt = math.min(dt, 0.05)
+	local vx = velX or 0
+	local vz = velZ or 0
+	local h = clampedDt * 0.5
 
-	-- Acceleration kicks the pendulum opposite the carriage direction
-	local forceX = (-accelX * 0.032) - (k * SwayAngleX) - (c * SwayVelX)
-	local forceZ = (-accelZ * 0.032) - (k * SwayAngleZ) - (c * SwayVelZ)
+	-- True nonlinear pendulum: -(g/L)*sin(θ) - (a/L)*cos(θ) - c*ω, with light drag while cruising
+	for _ = 1, 2 do
+		local forceX = (-k * math.sin(SwayAngleX))
+			- ((accelX / L) * math.cos(SwayAngleX) * 0.72)
+			- (vx * 0.16)
+			- (c * SwayVelX)
+		local forceZ = (-k * math.sin(SwayAngleZ))
+			- ((accelZ / L) * math.cos(SwayAngleZ) * 0.72)
+			- (vz * 0.2)
+			- (c * SwayVelZ)
 
-	SwayVelX += forceX * clampedDt
-	SwayVelZ += forceZ * clampedDt
-	SwayAngleX = math.clamp(SwayAngleX + (SwayVelX * clampedDt), -0.45, 0.45)
-	SwayAngleZ = math.clamp(SwayAngleZ + (SwayVelZ * clampedDt), -0.45, 0.45)
+		SwayVelX += forceX * h
+		SwayVelZ += forceZ * h
+		SwayAngleX = math.clamp(SwayAngleX + (SwayVelX * h), -0.5, 0.5)
+		SwayAngleZ = math.clamp(SwayAngleZ + (SwayVelZ * h), -0.5, 0.5)
+	end
 
 	-- Snap tiny residual oscillations to dead-zero so stationary drops go perfectly straight
-	if math.abs(accelX) < 0.01 and math.abs(SwayAngleX) < 0.002 and math.abs(SwayVelX) < 0.01 then
+	if math.abs(accelX) < 0.01 and math.abs(vx) < 0.01 and math.abs(SwayAngleX) < 0.002 and math.abs(SwayVelX) < 0.01 then
 		SwayAngleX = 0
 		SwayVelX = 0
 	end
-	if math.abs(accelZ) < 0.01 and math.abs(SwayAngleZ) < 0.002 and math.abs(SwayVelZ) < 0.01 then
+	if math.abs(accelZ) < 0.01 and math.abs(vz) < 0.01 and math.abs(SwayAngleZ) < 0.002 and math.abs(SwayVelZ) < 0.01 then
 		SwayAngleZ = 0
 		SwayVelZ = 0
 	end
@@ -501,10 +521,13 @@ local function updateClawRigVisual(
 	if carriage then
 		carriage:PivotTo(baseCF * CFrame.new(carriageX, TOP_Y, carriageZ))
 	end
-	-- Head hangs from the cable: tilt follows the sway, plus an optional twist
+	-- True pendulum arc: raising head slightly by L*(1 - cos(tilt)) keeps the cable length constant
+	local tiltMag = math.min(0.55, math.sqrt(angX * angX + angZ * angZ))
+	local arcLift = cableLen * (1 - math.cos(tiltMag))
+	-- Head hangs collinearly from the cable (dot with cableUp = 1.0)
 	local headCF = baseCF
-		* CFrame.new(headX, headY, headZ)
-		* CFrame.Angles(angZ * 0.85, 0, -angX * 0.85)
+		* CFrame.new(headX, headY + arcLift, headZ)
+		* CFrame.Angles(-angZ, 0, angX)
 		* CFrame.Angles(0, spin or 0, 0)
 	if head then
 		head:PivotTo(headCF)
@@ -977,7 +1000,7 @@ local function animateClawDrop(
 			local az = math.clamp((vz - prevVZ) / sdt, -150, 150)
 			prevX, prevZ, prevVX, prevVZ = cx, cz, vx, vz
 			if not reduced then
-				stepPendulum(dt, ax * 2.2, az * 2.2, 30, 6)
+				stepPendulum(dt, ax * 1.1, az * 1.1, nil, 1.8, vx * 0.5, vz * 0.5)
 			end
 			-- Sway fades to zero at the chute so the next aim starts dead-still (same as before)
 			local fade = 1 - smoothstep((a - 0.8) / 0.2)
@@ -1287,12 +1310,12 @@ function ClawController.Start()
 		local safeDt = math.max(dt, 1 / 240)
 		local velX = ((AimX - prevX) * BOX_AREA_HALF_X) / safeDt
 		local velZ = ((AimZ - prevZ) * BOX_AREA_HALF_Z) / safeDt
-		local accelX = math.clamp((velX - PrevCarriageVelX) / safeDt, -120, 120)
-		local accelZ = math.clamp((velZ - PrevCarriageVelZ) / safeDt, -120, 120)
+		local accelX = math.clamp((velX - PrevCarriageVelX) / safeDt, -180, 180)
+		local accelZ = math.clamp((velZ - PrevCarriageVelZ) / safeDt, -180, 180)
 		PrevCarriageVelX = velX
 		PrevCarriageVelZ = velZ
 
-		stepPendulum(dt, accelX, accelZ)
+		stepPendulum(dt, accelX, accelZ, nil, nil, velX, velZ)
 		-- Idle life: prongs breathe and flare a little while the carriage is moving
 		local carriageSpeed = math.sqrt(velX * velX + velZ * velZ)
 		ProngTarget = SPREAD_IDLE

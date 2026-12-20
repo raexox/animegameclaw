@@ -126,13 +126,13 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		cable.Anchored = true
 		cable.CanCollide = false
 		cable.CastShadow = false
-		cable.Size = Vector3.new(0.1, 1.2, 0.1)
-		cable.CFrame = baseCF * CFrame.new(0, 10.1, 0)
+		cable.Size = Vector3.new(0.13, 1.8, 0.13)
+		cable.CFrame = baseCF * CFrame.new(0, 9.5, 0)
 		cable.Color = Color3.fromRGB(40, 36, 64)
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
-		local headCF = baseCF * CFrame.new(0, 9.25, 0)
+		local headCF = baseCF * CFrame.new(0, 7.85, 0)
 		local headInst: Instance
 		-- Animated claw: hub + three hinged prongs (the client opens and closes them)
 		local placedHub: MeshPart? = nil
