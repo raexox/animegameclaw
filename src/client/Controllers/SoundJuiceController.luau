@@ -104,7 +104,77 @@ function SoundJuiceController.ClawCameraShake(baseCF: CFrame, intensity: number,
 	end)
 end
 
--- Expanding flat neon ring on a cabinet floor or chute
+-- Invisible anchored anchor for particles, cleaned up after `life` seconds
+local function fxAnchor(position: Vector3, life: number): Part
+	local anchor = Instance.new("Part")
+	anchor.Name = "JuiceAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.05, 0.05, 0.05)
+	anchor.CFrame = CFrame.new(position)
+	anchor.Parent = getFxFolder()
+	Debris:AddItem(anchor, life)
+	return anchor
+end
+
+-- Flat glowing "decal" lying on a surface: an invisible square part with a SurfaceGui on its top face.
+-- Draw on it with Circle(); the part's CFrame places it (centre of the square).
+function SoundJuiceController.MakeFloorDecal(name: string, sizeStuds: number, parent: Instance): (Part, SurfaceGui)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Size = Vector3.new(sizeStuds, 0.05, sizeStuds)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Top
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 60
+	gui.LightInfluence = 0
+	gui.Brightness = 1.6
+	gui.Parent = part
+	part.Parent = parent
+	return part, gui
+end
+
+-- Round frame centred in its parent: filled (fillTransparency < 1) and/or outlined (strokePx > 0)
+function SoundJuiceController.Circle(
+	parent: Instance,
+	scale: number,
+	color: Color3,
+	fillTransparency: number,
+	strokePx: number
+): (Frame, UIStroke?)
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.Size = UDim2.fromScale(scale, scale)
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = fillTransparency
+	f.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = f
+	local stroke: UIStroke? = nil
+	if strokePx > 0 then
+		local st = Instance.new("UIStroke")
+		st.Color = color
+		st.Thickness = strokePx
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = f
+		stroke = st
+	end
+	f.Parent = parent
+	return f, stroke
+end
+
+-- Expanding hollow neon ring on a cabinet floor or chute (plus a thinner trailing echo ring)
 function SoundJuiceController.SpawnRing(
 	position: Vector3,
 	color: Color3,
@@ -112,28 +182,25 @@ function SoundJuiceController.SpawnRing(
 	endDiameter: number,
 	duration: number
 )
-	local ring = Instance.new("Part")
-	ring.Name = "JuiceRing"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Anchored = true
-	ring.CanCollide = false
-	ring.CanQuery = false
-	ring.CanTouch = false
-	ring.Material = Enum.Material.Neon
-	ring.Color = color
-	ring.Transparency = 0.2
-	ring.Size = Vector3.new(0.08, startDiameter, startDiameter)
-	ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Parent = getFxFolder()
-
-	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.04, endDiameter, endDiameter),
-		Transparency = 1,
-	}):Play()
-	Debris:AddItem(ring, duration + 0.08)
+	local size = endDiameter + 0.6
+	local part, gui = SoundJuiceController.MakeFloorDecal("JuiceRing", size, getFxFolder())
+	part.CFrame = CFrame.new(position)
+	Debris:AddItem(part, duration + 0.1)
+	local function ring(px: number, delay: number, transparency: number)
+		local f, stroke = SoundJuiceController.Circle(gui, startDiameter / size, color, 1, px)
+		if not stroke then
+			return
+		end
+		stroke.Transparency = transparency
+		local info = TweenInfo.new(duration - delay, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, delay)
+		TweenService:Create(f, info, { Size = UDim2.fromScale(endDiameter / size, endDiameter / size) }):Play()
+		TweenService:Create(stroke, info, { Transparency = 1, Thickness = px * 0.3 }):Play()
+	end
+	ring(14, 0, 0)
+	ring(5, duration * 0.18, 0.3)
 end
 
--- Neon spark / confetti burst in 3D space (auto-cleaned via Debris)
+-- Glowing spark burst (particles, auto-cleaned). partSize is the spark size, spread how far they fly.
 function SoundJuiceController.SpawnBurst(
 	position: Vector3,
 	color: Color3,
@@ -143,31 +210,55 @@ function SoundJuiceController.SpawnBurst(
 	duration: number,
 	upwardBias: number?
 )
-	local folder = getFxFolder()
+	local anchor = fxAnchor(position, duration * 1.3 + 0.2)
+	local att = Instance.new("Attachment")
+	att.Parent = anchor
 	local up = upwardBias or 1.4
-	for i = 1, count do
-		local angle = ((i - 1) / math.max(1, count)) * math.pi * 2 + (math.random() - 0.5) * 0.4
-		local dist = spread * (0.45 + math.random() * 0.65)
-		local p = Instance.new("Part")
-		p.Name = "JuiceSpark"
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Material = Enum.Material.Neon
-		p.Color = if i % 3 == 0 then color:Lerp(Color3.new(1, 1, 1), 0.55) else color
-		p.Size = Vector3.new(partSize, partSize, partSize)
-		p.CFrame = CFrame.new(position) * CFrame.Angles(math.random() * 3, math.random() * 3, 0)
-		p.Parent = folder
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Enabled = false
+	emitter.LightEmission = 1
+	emitter.LightInfluence = 0
+	emitter.Color = ColorSequence.new(color:Lerp(Color3.new(1, 1, 1), 0.6), color)
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, partSize * 2.6),
+		NumberSequenceKeypoint.new(0.35, partSize * 2.0),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.7, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = NumberRange.new(duration * 0.7, duration * 1.3)
+	emitter.Speed = NumberRange.new(spread * 2.2, spread * 4.2)
+	emitter.SpreadAngle = Vector2.new(75, 75)
+	emitter.EmissionDirection = Enum.NormalId.Top
+	emitter.Acceleration = Vector3.new(0, -9 * math.max(0.4, 2.2 - up * 0.5), 0)
+	emitter.Drag = 5
+	emitter.Rotation = NumberRange.new(0, 360)
+	emitter.RotSpeed = NumberRange.new(-240, 240)
+	emitter.Parent = att
+	emitter:Emit(math.max(1, math.floor(count * 1.6)))
+end
 
-		local endPos = position
-			+ Vector3.new(math.cos(angle) * dist, up * (0.5 + math.random() * 1.1), math.sin(angle) * dist)
-		TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			CFrame = CFrame.new(endPos) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
-			Size = Vector3.new(partSize * 0.15, partSize * 0.15, partSize * 0.15),
-			Transparency = 1,
-		}):Play()
-		Debris:AddItem(p, duration + 0.08)
+-- Brief glow flash over parts (Highlight per part so child halves flash too)
+function SoundJuiceController.FlashParts(parts: { BasePart }, color: Color3, duration: number)
+	for _, part in parts do
+		if part.Parent then
+			local h = Instance.new("Highlight")
+			h.Adornee = part
+			h.DepthMode = Enum.HighlightDepthMode.Occluded
+			h.FillColor = color
+			h.OutlineColor = color
+			h.FillTransparency = 0.15
+			h.OutlineTransparency = 0
+			h.Parent = getFxFolder()
+			TweenService:Create(h, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				FillTransparency = 1,
+				OutlineTransparency = 1,
+			}):Play()
+			Debris:AddItem(h, duration + 0.05)
+		end
 	end
 end
 

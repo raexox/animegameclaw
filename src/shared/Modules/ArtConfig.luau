@@ -24,6 +24,10 @@ ArtConfig.Assets = {
 			Claw_Head = { 0.0, 0.2749, -0.4825 },
 			Capsule_Top = { 0.0, 0.0, 0.3875 },
 			Capsule_Bottom = { 0.0, 0.0, -0.3553 },
+			Claw_Hub = { 0.0, 0.0, 0.281 },
+			Claw_Prong = { 0.0, -0.3225, -0.7049 },
+			Claw_Carriage = { 0.0, -0.0025, 0.05 },
+			Claw_Bridge = { 0.0, 0.0, 0.2 },
 		},
 	},
 	{

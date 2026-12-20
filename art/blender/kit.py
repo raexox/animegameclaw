@@ -279,7 +279,8 @@ def export_glb(objs, path):
     for o in objs:
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True,
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, use_active_scene=True,
+                              export_apply=True,
                               export_yup=True, export_normals=True, export_vertex_color="ACTIVE",
                               export_draco_mesh_compression_enable=False, export_materials="EXPORT")
     # Sidecar: each mesh's bbox centre (Blender coords). Roblox centres a MeshPart on its bbox, so Studio

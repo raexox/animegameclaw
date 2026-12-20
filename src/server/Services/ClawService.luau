@@ -95,39 +95,57 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		rig.Name = "ClawRig"
 		rig.Parent = plot.ClawFolder
 
-		local rail = Instance.new("Part")
-		rail.Name = "XRail"
-		rail.Anchored = true
-		rail.CanCollide = false
-		rail.Size = Vector3.new(10.4, 0.35, 0.45)
-		rail.CFrame = baseCF * CFrame.new(0, 11.4, 0)
-		rail.Color = BuildKit.Palette.Dusk
-		rail.Material = Enum.Material.SmoothPlastic
-		rail.Parent = rig
+		local railCF = baseCF * CFrame.new(0, 11.4, 0)
+		if not ArtKit.Place("Claw_Bridge", rig, railCF, { Name = "XRail", Shadow = false }) then
+			local rail = Instance.new("Part")
+			rail.Name = "XRail"
+			rail.Anchored = true
+			rail.CanCollide = false
+			rail.Size = Vector3.new(10.4, 0.35, 0.45)
+			rail.CFrame = railCF
+			rail.Color = BuildKit.Palette.Dusk
+			rail.Material = Enum.Material.SmoothPlastic
+			rail.Parent = rig
+		end
 
-		local carriage = Instance.new("Part")
-		carriage.Name = "Carriage"
-		carriage.Anchored = true
-		carriage.CanCollide = false
-		carriage.Size = Vector3.new(1.3, 0.65, 1.3)
-		carriage.CFrame = baseCF * CFrame.new(0, 11.0, 0)
-		carriage.Color = BuildKit.Palette.Gold
-		carriage.Material = Enum.Material.SmoothPlastic
-		carriage.Parent = rig
+		local carriageCF = baseCF * CFrame.new(0, 11.0, 0)
+		if not ArtKit.Place("Claw_Carriage", rig, carriageCF, { Name = "Carriage" }) then
+			local carriage = Instance.new("Part")
+			carriage.Name = "Carriage"
+			carriage.Anchored = true
+			carriage.CanCollide = false
+			carriage.Size = Vector3.new(1.3, 0.65, 1.3)
+			carriage.CFrame = carriageCF
+			carriage.Color = BuildKit.Palette.Gold
+			carriage.Material = Enum.Material.SmoothPlastic
+			carriage.Parent = rig
+		end
 
 		local cable = Instance.new("Part")
 		cable.Name = "Cable"
 		cable.Anchored = true
 		cable.CanCollide = false
-		cable.Size = Vector3.new(0.18, 1.2, 0.18)
+		cable.CastShadow = false
+		cable.Size = Vector3.new(0.1, 1.2, 0.1)
 		cable.CFrame = baseCF * CFrame.new(0, 10.1, 0)
-		cable.Color = Color3.fromRGB(80, 90, 110)
+		cable.Color = Color3.fromRGB(40, 36, 64)
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
 		local headCF = baseCF * CFrame.new(0, 9.25, 0)
 		local headInst: Instance
-		local placedHead = ArtKit.Place("Claw_Head", rig, headCF, { Name = "ClawHead" })
+		-- Animated claw: hub + three hinged prongs (the client opens and closes them)
+		local placedHub: MeshPart? = nil
+		if ArtKit.Has("Claw_Prong") then
+			placedHub = ArtKit.Place("Claw_Hub", rig, headCF, { Name = "ClawHead" })
+		end
+		local placedHead = placedHub or ArtKit.Place("Claw_Head", rig, headCF, { Name = "ClawHead" })
+		if placedHub then
+			for k = 1, 3 do
+				local yaw = CFrame.Angles(0, (k - 1) * math.pi * 2 / 3, 0)
+				ArtKit.Place("Claw_Prong", rig, headCF * yaw * CFrame.new(0, -0.1, -0.45), { Name = "Prong" .. k })
+			end
+		end
 		if placedHead then
 			headInst = placedHead
 		else
