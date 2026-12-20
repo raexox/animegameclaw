@@ -30,6 +30,7 @@ Remotes.FunctionNames = {
 	UseElevator = "UseElevator",
 	SellFigure = "SellFigure",
 	WithdrawBank = "WithdrawBank",
+	DebugAction = "DebugAction",
 }
 
 function Remotes.GetFolder(): Folder

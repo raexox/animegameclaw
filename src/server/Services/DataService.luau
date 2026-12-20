@@ -587,6 +587,21 @@ function DataService.SaveNow(player: Player): boolean
 	return writeProfile(profile, false)
 end
 
+-- Studio-only helper: resets an active profile back to fresh defaults
+function DataService.ResetProfile(player: Player): PlayerData?
+	if not RunService:IsStudio() then
+		return nil
+	end
+	local profile = Profiles[player]
+	if not profile then
+		return nil
+	end
+	profile.Data = createDefaultData()
+	profile.Dirty = true
+	writeProfile(profile, false)
+	return profile.Data
+end
+
 function DataService.OnProfileLoaded(callback: (player: Player, data: PlayerData) -> ())
 	table.insert(LoadedCallbacks, callback)
 end

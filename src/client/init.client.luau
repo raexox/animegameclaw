@@ -1,6 +1,7 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
@@ -15,6 +16,7 @@ local ShowroomController = require(Controllers:WaitForChild("ShowroomController"
 local ConstructionFxController = require(Controllers:WaitForChild("ConstructionFxController"))
 local IndexController = require(Controllers:WaitForChild("IndexController"))
 local SoundJuiceController = require(Controllers:WaitForChild("SoundJuiceController"))
+local DebugController = require(Controllers:WaitForChild("DebugController"))
 
 local LastIncomePerSec = 0
 
@@ -38,6 +40,9 @@ local function bootstrap()
 	ConstructionFxController.Start()
 	IndexController.Start()
 	SoundJuiceController.Start()
+	if RunService:IsStudio() then
+		DebugController.Start()
+	end
 
 	-- Wire controller callbacks
 	HudController.SetOnClawClicked(ClawController.ToggleClawMode)

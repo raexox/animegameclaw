@@ -157,7 +157,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		end
 	end
 
-	-- Ensure visible deposit funnel/chute marker in the front-left corner towards the player
+	-- Ensure visible glowing deposit funnel/chute marker in the front-left corner towards the player
 	if not plot.ClawFolder:FindFirstChild("DepositChute") then
 		local chuteCF = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.55, CHUTE_LOCAL_Z)
 		local chute = BuildKit.part(
@@ -165,18 +165,42 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 			"DepositChute",
 			Vector3.new(2.2, 0.35, 2.2),
 			chuteCF,
-			Color3.fromRGB(30, 34, 48),
+			Color3.fromRGB(16, 18, 30),
 			{ Collide = false }
 		)
 		local rim = BuildKit.part(
 			chute,
 			"ChuteRim",
-			Vector3.new(2.4, 0.22, 2.4),
+			Vector3.new(2.48, 0.22, 2.48),
 			chuteCF * CFrame.new(0, 0.14, 0),
 			BuildKit.Palette.Gold,
 			{ Collide = false }
 		)
-		rim.Transparency = 0.25
+		rim.Material = Enum.Material.Neon
+		rim.Transparency = 0.28
+
+		local innerWell = BuildKit.part(
+			chute,
+			"ChuteWell",
+			Vector3.new(1.85, 0.16, 1.85),
+			chuteCF * CFrame.new(0, 0.2, 0),
+			Color3.fromRGB(6, 7, 16),
+			{ Collide = false }
+		)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Top
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 36
+		gui.LightInfluence = 0
+		gui.Parent = innerWell
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.FredokaOne
+		lbl.Text = "PRIZE"
+		lbl.TextColor3 = BuildKit.Palette.Gold
+		lbl.TextScaled = true
+		lbl.Parent = gui
 	end
 
 	-- Ensure ProximityPrompt on control deck

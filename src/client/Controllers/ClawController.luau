@@ -17,6 +17,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local ClawView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ClawView"))
+local SoundJuiceController = require(script.Parent:WaitForChild("SoundJuiceController"))
 
 local ClawController = {}
 
@@ -53,9 +54,20 @@ local HoldUp = false
 local HoldDown = false
 
 local View: ClawView.Refs? = nil
+local BaseCameraCF: CFrame? = nil
+local AimFolder: Folder? = nil
+local AimBeam: Part? = nil
+local AimReticle: Part? = nil
+local ChuteBeacon: Part? = nil
+local LastSlipSparkAt = 0
 
 local OnToast: ((text: string, color: Color3?) -> ())? = nil
 local OnModeChanged: ((inClawMode: boolean) -> ())? = nil
+
+local COLOR_LOCK = Color3.fromHex("#3DFFA2")
+local COLOR_AIM = Color3.fromHex("#4CE8FF")
+local COLOR_GOLD = Color3.fromHex("#FFCC33")
+local COLOR_SLIP = Color3.fromHex("#FF6B8A")
 
 function ClawController.SetOnToast(cb: (text: string, color: Color3?) -> ())
 	OnToast = cb
@@ -127,6 +139,137 @@ local function stepPendulum(dt: number, accelX: number, accelZ: number, stiffnes
 	if math.abs(accelZ) < 0.01 and math.abs(SwayAngleZ) < 0.002 and math.abs(SwayVelZ) < 0.01 then
 		SwayAngleZ = 0
 		SwayVelZ = 0
+	end
+end
+
+local function destroyAimVisuals()
+	if AimFolder then
+		AimFolder:Destroy()
+		AimFolder = nil
+	end
+	AimBeam = nil
+	AimReticle = nil
+	ChuteBeacon = nil
+end
+
+local function ensureAimVisuals(plot: Model)
+	if AimFolder and AimFolder.Parent then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ClawAimVisuals"
+	folder.Parent = Workspace
+	AimFolder = folder
+
+	local beam = Instance.new("Part")
+	beam.Name = "AimBeam"
+	beam.Anchored = true
+	beam.CanCollide = false
+	beam.CanQuery = false
+	beam.CanTouch = false
+	beam.Material = Enum.Material.Neon
+	beam.Color = COLOR_AIM
+	beam.Transparency = 0.62
+	beam.Size = Vector3.new(0.08, 3.5, 0.08)
+	beam.Parent = folder
+	AimBeam = beam
+
+	local reticle = Instance.new("Part")
+	reticle.Name = "AimReticle"
+	reticle.Shape = Enum.PartType.Cylinder
+	reticle.Anchored = true
+	reticle.CanCollide = false
+	reticle.CanQuery = false
+	reticle.CanTouch = false
+	reticle.Material = Enum.Material.Neon
+	reticle.Color = COLOR_AIM
+	reticle.Transparency = 0.32
+	reticle.Size = Vector3.new(0.06, ClawCfg.GrabRadius * 1.9, ClawCfg.GrabRadius * 1.9)
+	reticle.Parent = folder
+	AimReticle = reticle
+
+	local beacon = Instance.new("Part")
+	beacon.Name = "ChuteBeacon"
+	beacon.Shape = Enum.PartType.Cylinder
+	beacon.Anchored = true
+	beacon.CanCollide = false
+	beacon.CanQuery = false
+	beacon.CanTouch = false
+	beacon.Material = Enum.Material.Neon
+	beacon.Color = COLOR_GOLD
+	beacon.Transparency = 0.45
+	beacon.Size = Vector3.new(0.07, 2.5, 2.5)
+	beacon.Parent = folder
+	ChuteBeacon = beacon
+
+	local _ = plot
+end
+
+local function isHeadOverAnyBox(plot: Model, baseCF: CFrame, headX: number, headZ: number): boolean
+	local clawFolder = plot:FindFirstChild("ClawMachine")
+	local boxesFolder = if clawFolder then clawFolder:FindFirstChild("Boxes") else nil
+	if not boxesFolder then
+		return false
+	end
+	local headWorld = baseCF * CFrame.new(headX, CABINET_FLOOR_Y, headZ)
+	local radiusSq = ClawCfg.GrabRadius * ClawCfg.GrabRadius
+	for _, child in boxesFolder:GetChildren() do
+		if child:IsA("BasePart") then
+			local dx = headWorld.Position.X - child.Position.X
+			local dz = headWorld.Position.Z - child.Position.Z
+			if (dx * dx) + (dz * dz) <= radiusSq then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function updateAimVisuals(
+	plot: Model,
+	baseCF: CFrame,
+	headX: number,
+	headZ: number,
+	headY: number,
+	visible: boolean
+)
+	ensureAimVisuals(plot)
+	local beam = AimBeam
+	local reticle = AimReticle
+	local beacon = ChuteBeacon
+	if beam then
+		beam.Transparency = if visible then 0.65 else 1
+		if visible then
+			local topY = headY - 0.55
+			local floorY = CABINET_FLOOR_Y - 0.45
+			local len = math.max(0.2, topY - floorY)
+			beam.Size = Vector3.new(0.09, len, 0.09)
+			beam.CFrame = baseCF * CFrame.new(headX, floorY + len * 0.5, headZ)
+		end
+	end
+	if reticle then
+		reticle.Transparency = if visible then 0.3 else 1
+		if visible then
+			local locked = isHeadOverAnyBox(plot, baseCF, headX, headZ)
+			local pulse = 1 + math.sin(os.clock() * (if locked then 10 else 4)) * (if locked then 0.08 else 0.03)
+			local diam = ClawCfg.GrabRadius * 1.9 * pulse
+			reticle.Color = if locked then COLOR_LOCK else COLOR_AIM
+			reticle.Size = Vector3.new(0.06, diam, diam)
+			reticle.CFrame = baseCF
+				* CFrame.new(headX, CABINET_FLOOR_Y - 0.44, headZ)
+				* CFrame.Angles(0, 0, math.rad(90))
+			if beam then
+				beam.Color = if locked then COLOR_LOCK else COLOR_AIM
+			end
+		end
+	end
+	if beacon then
+		beacon.Transparency = 0.38 + math.sin(os.clock() * 4.2) * 0.2
+		local d = 2.45 + math.sin(os.clock() * 4.2) * 0.18
+		beacon.Size = Vector3.new(0.07, d, d)
+		beacon.CFrame = baseCF
+			* CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.32, CHUTE_LOCAL_Z)
+			* CFrame.Angles(0, 0, math.rad(90))
 	end
 end
 
@@ -324,9 +467,11 @@ function ClawController.EnterClawMode()
 	local camPos = baseCF * CFrame.new(0, 8.8, -11.2)
 	local lookAt = baseCF * CFrame.new(0, 6.6, 0)
 	local targetCF = CFrame.lookAt(camPos.Position, lookAt.Position)
+	BaseCameraCF = targetCF
 	TweenService:Create(Camera, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		CFrame = targetCF,
 	}):Play()
+	ensureAimVisuals(plot)
 end
 
 function ClawController.ExitClawMode()
@@ -354,6 +499,8 @@ function ClawController.ExitClawMode()
 	end
 
 	setCharacterFrozen(false)
+	destroyAimVisuals()
+	BaseCameraCF = nil
 	ProximityPromptService.Enabled = true
 	if OnModeChanged then
 		OnModeChanged(false)
@@ -363,6 +510,7 @@ function ClawController.ExitClawMode()
 	end
 	hideReveal()
 	Camera.CameraType = Enum.CameraType.Custom
+	Camera.FieldOfView = 70
 end
 
 function ClawController.ToggleClawMode()
@@ -437,8 +585,16 @@ local function animateClawDrop(
 		local cx = startCarriageX + (targetX - startCarriageX) * a
 		local cz = startCarriageZ + (targetZ - startCarriageZ) * a
 		local angScale = 1 - a
-		updateClawRigVisual(cx, cz, IDLE_HEAD_Y, dropAngX * angScale, dropAngZ * angScale)
+		local hx, hz = updateClawRigVisual(cx, cz, IDLE_HEAD_Y, dropAngX * angScale, dropAngZ * angScale)
+		if plot and baseCF then
+			updateAimVisuals(plot, baseCF, hx, hz, IDLE_HEAD_Y, true)
+		end
 		RunService.RenderStepped:Wait()
+	end
+
+	-- Hide aim beam while dropping for clean action framing
+	if plot and baseCF then
+		updateAimVisuals(plot, baseCF, targetX, targetZ, IDLE_HEAD_Y, false)
 	end
 
 	-- 2. Drop down (locked to exact targetX/Z so center hitbox matches server)
@@ -451,8 +607,24 @@ local function animateClawDrop(
 		RunService.RenderStepped:Wait()
 	end
 
-	-- Small grab pause with cosmetic wiggle
-	task.wait(0.18)
+	-- Impact feedback at bottom of drop: juicy grab ring + sparks OR soft miss puff
+	if baseCF then
+		local grabWorldPos = (baseCF * CFrame.new(targetX, CABINET_FLOOR_Y - 0.1, targetZ)).Position
+		if grabbedPart then
+			SoundJuiceController.SpawnRing(grabWorldPos, COLOR_LOCK, 0.8, 3.2, 0.36)
+			SoundJuiceController.SpawnBurst(grabWorldPos + Vector3.new(0, 0.5, 0), COLOR_GOLD, 10, 1.8, 0.24, 0.42, 1.6)
+			SoundJuiceController.ClawFovPulse(-3.5, 0.08, 0.25)
+			if BaseCameraCF then
+				SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.09, 0.16)
+			end
+		else
+			SoundJuiceController.SpawnRing(grabWorldPos, COLOR_AIM, 0.5, 2.0, 0.28)
+			SoundJuiceController.SpawnBurst(grabWorldPos, Color3.fromRGB(220, 232, 255), 5, 1.1, 0.18, 0.28, 0.7)
+		end
+	end
+
+	-- Small grab pause for tension
+	task.wait(if grabbedPart then 0.22 else 0.18)
 
 	-- 3. Lift back up (carrying box if hit!)
 	local upDur = 0.55
@@ -490,9 +662,17 @@ local function animateClawDrop(
 			local swayZ = math.cos(elapsed * 8) * 0.035 * (1 - a * 0.4)
 			if (slippedEarly or chuteBounceWin) and not released and a >= (slipFrac - tellLeadFrac) then
 				swayX += math.sin(elapsed * 42) * 0.09
+				if baseCF and os.clock() - LastSlipSparkAt > 0.06 then
+					LastSlipSparkAt = os.clock()
+					local tellPos = (baseCF * CFrame.new(cx, IDLE_HEAD_Y - 0.5, cz)).Position
+					SoundJuiceController.SpawnBurst(tellPos, COLOR_SLIP, 3, 0.7, 0.14, 0.22, 0.4)
+				end
 			end
 
 			local hx, hz = updateClawRigVisual(cx, cz, IDLE_HEAD_Y, swayX, swayZ)
+			if plot and baseCF then
+				updateAimVisuals(plot, baseCF, hx, hz, IDLE_HEAD_Y, false)
+			end
 			lastX, lastZ = cx, cz
 
 			if not released then
@@ -501,7 +681,22 @@ local function animateClawDrop(
 					if grabbedPart.Parent and baseCF then
 						local dropStartY = IDLE_HEAD_Y - CAPSULE_HANG
 						if chuteBounceWin then
-							-- Lucky bounce tumbles right into the deposit funnel
+							-- Lucky bounce tumbles right into the deposit funnel with gold celebration!
+							local chutePos = (baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y, CHUTE_LOCAL_Z)).Position
+							SoundJuiceController.SpawnRing(chutePos, COLOR_GOLD, 0.9, 4.2, 0.48)
+							SoundJuiceController.SpawnBurst(
+								chutePos + Vector3.new(0, 0.4, 0),
+								COLOR_GOLD,
+								16,
+								2.8,
+								0.26,
+								0.58,
+								3.0
+							)
+							SoundJuiceController.ClawFovPulse(-5, 0.09, 0.28)
+							if BaseCameraCF then
+								SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.18, 0.24)
+							end
 							animateBoxFall(
 								grabbedPart,
 								baseCF,
@@ -516,6 +711,14 @@ local function animateClawDrop(
 							-- Slipped early: drop and stay exactly where it lands inside the cabinet
 							local lx = landLocalX or hx
 							local lz = landLocalZ or hz
+							local landPos = (baseCF * CFrame.new(lx, CABINET_FLOOR_Y - 0.1, lz)).Position
+							task.delay(0.3, function()
+								SoundJuiceController.SpawnRing(landPos, COLOR_SLIP, 0.7, 2.6, 0.34)
+								SoundJuiceController.SpawnBurst(landPos, COLOR_SLIP, 8, 1.5, 0.2, 0.36, 1.1)
+								if BaseCameraCF then
+									SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.14, 0.2)
+								end
+							end)
 							animateBoxFall(grabbedPart, baseCF, hx, dropStartY, hz, lx, CABINET_FLOOR_Y, lz)
 						end
 					end
@@ -529,6 +732,10 @@ local function animateClawDrop(
 
 		-- Arrived at chute: drop normally if still held
 		if not released and grabbedPart.Parent and baseCF then
+			local chutePos = (baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y, CHUTE_LOCAL_Z)).Position
+			SoundJuiceController.SpawnRing(chutePos, COLOR_LOCK, 0.8, 3.8, 0.45)
+			SoundJuiceController.SpawnBurst(chutePos + Vector3.new(0, 0.4, 0), COLOR_LOCK, 14, 2.4, 0.24, 0.52, 2.6)
+			SoundJuiceController.ClawFovPulse(-4, 0.08, 0.26)
 			animateBoxFall(
 				grabbedPart,
 				baseCF,
@@ -567,6 +774,9 @@ local function triggerDrop()
 	end
 
 	IsDropping = true
+	if View then
+		SoundJuiceController.PopScale(View.Drop.root)
+	end
 	local cableLen = math.max(0.25, TOP_Y - (IDLE_HEAD_Y + 0.45))
 	local swayOffX, swayOffZ = getSwayOffset(cableLen, SwayAngleX, SwayAngleZ)
 
@@ -746,7 +956,13 @@ function ClawController.Start()
 		PrevCarriageVelZ = velZ
 
 		stepPendulum(dt, accelX, accelZ)
-		updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, IDLE_HEAD_Y, SwayAngleX, SwayAngleZ)
+		local hx, hz =
+			updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, IDLE_HEAD_Y, SwayAngleX, SwayAngleZ)
+		local plot = getPlotModel()
+		local baseCF = if plot then getCabinetBaseCF(plot) else nil
+		if plot and baseCF then
+			updateAimVisuals(plot, baseCF, hx, hz, IDLE_HEAD_Y, true)
+		end
 	end)
 end
 
