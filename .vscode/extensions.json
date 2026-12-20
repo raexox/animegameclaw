@@ -4,7 +4,6 @@
 		"JohnnyMorganz.luau-lsp",
 		"JohnnyMorganz.stylua",
 		"Kampfkarren.selene-vscode",
-		"EditorConfig.EditorConfig",
-		"ms-vsliveshare.vsliveshare"
+		"EditorConfig.EditorConfig"
 	]
 }

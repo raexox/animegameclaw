@@ -1,61 +1,70 @@
-# Two-Person Live Coding Guide
+# Two-Person Live Coding Guide (Rojo Host + Remote GitHub)
 
-This project is configured so two developers can work simultaneously without overwriting each other's code or wiping Studio/Team Create assets.
+This project is set up for **two developers on different devices**:
+
+- **Host (Rojo + Studio)** runs the **only** `rojo serve` session connected to Roblox Studio and pulls changes from GitHub.
+- **Remote Dev (Local Codebase + GitHub)** edits/vibecodes locally, commits, and pushes to GitHub.
+
+When the Host pulls, Rojo automatically syncs the updated files straight into Roblox Studio.
 
 ## Golden Rule
 
-**Never point two `rojo serve` sessions at the exact same Roblox Studio Team Create place at the same time.** Rojo is one-way (`filesystem → Studio`), so two live sync servers connected to one place will continuously overwrite each other's scripts.
-
-Pick one of the two safe workflows below depending on what you're doing:
+**Only the Host runs `rojo serve` against the shared Roblox Studio place.** Rojo is one-way (`filesystem → Studio`), so two `rojo serve` servers pointed at the same Team Create place will overwrite each other.
 
 ---
 
-## Option A: VS Code Live Share + Single Rojo Server (Best for True Simultaneous Live Coding)
+## Day-to-Day Workflow
 
-Use this when both of you want to type in the codebase and see changes live in Studio at the same time.
+### 1. Remote Dev (Editing & Pushing)
+Work in your own local clone. Put new features in separate module files (`src/server/Services/`, `src/client/Controllers/`, `src/shared/Modules/`) so you don't collide with the Host's edits.
 
-1. **Host** opens the repo in VS Code and starts **Live Share** (`ms-vsliveshare.vsliveshare`, recommended in `.vscode/extensions.json`).
-2. **Host** runs the **single** Rojo server:
-   ```powershell
-   rojo serve
-   ```
-3. **Guest** joins the Live Share session in VS Code. Guest does **not** run `rojo serve`.
-4. Both developers edit files in real time (each ideally working in separate files under `src/server/Services/`, `src/client/Controllers/`, or `src/shared/Modules/`).
-5. Every save auto-formats via StyLua (`stylua.toml`) and syncs immediately into Studio through the host's Rojo server.
-6. When done, commit together from the host's repo (or pull onto your own branches).
-
----
-
-## Option B: Git Feature Branches + Separate Local Rojo Ports (Best for Parallel Features)
-
-Use this when each developer is building their own feature independently while also collaborating in Studio Team Create for map/UI work.
-
-1. Each developer works on their own branch:
-   ```powershell
-   git checkout -b feat/your-feature
-   ```
-2. Each developer builds and tests against their own **local** place file (never the shared Team Create place):
-   ```powershell
-   rojo build -o build/Clawanime-dev.rbxlx
-   rojo serve --port 34872   # Dev 2 can use --port 34873
-   ```
-3. Merge finished code to `main` via Pull Request (or fast-forward merge).
-4. **One** developer syncs `main` into the shared Team Create place when publishing a milestone.
-
----
-
-## Why This Repo Won't Break in Team Create
-
-- **`$ignoreUnknownInstances: true`** is enabled across every service in `default.project.json`, so Rojo will **never delete** maps, models, lighting, UI, or objects built directly in Roblox Studio.
-- **No hardcoded `Baseplate` or `Lighting` override** in `default.project.json`, so Studio environment changes are safe.
-- **Consistent formatting & line endings** (`.editorconfig`, `.gitattributes`, `stylua.toml`, `selene.toml`, `.luaurc`) eliminate noisy CRLF/indentation merge conflicts across Windows and macOS.
-- **Modular folders** (`Services/`, `Controllers/`, `Modules/`) keep each feature in its own file, avoiding merge conflicts in `init.server.luau` / `init.client.luau`.
-- **Pinned toolchain** (`aftman.toml`) guarantees both developers run the exact same `rojo`, `wally`, `stylua`, `selene`, `luau-lsp`, and `lune` versions.
-
-## Before You Push Checklist
-
+Before pushing, run the quick checks:
 ```powershell
-stylua --check src
+stylua src
 selene src
 rojo build -o build/Clawanime.rbxlx
 ```
+
+Then commit and push:
+```powershell
+git add -A
+git commit -m "feat: describe change"
+git push
+```
+
+> If you want to review changes before they hit Studio, push to a branch (e.g., `git push -u origin feat/my-feature`) and open a PR into `main`. Otherwise push directly to `main`.
+
+### 2. Host (Rojo → Roblox Studio)
+1. Start Rojo live sync once:
+   ```powershell
+   rojo serve
+   ```
+2. Connect the Rojo plugin in Roblox Studio to `localhost:34872`.
+3. Whenever the Remote Dev pushes, pull the latest code:
+   ```powershell
+   git pull --rebase
+   ```
+   Rojo immediately detects the file changes and updates Roblox Studio.
+
+### Optional: Hands-Free Auto-Pull (Host Only)
+If the Host isn't editing code and just wants remote GitHub pushes to flow straight into Studio automatically, run:
+```powershell
+.\tools\host-auto-pull.ps1
+```
+This checks `origin/<current-branch>` every 10 seconds and runs `git pull --ff-only` **only when your local working tree is clean**. If you have local uncommitted edits or branches have diverged, it skips pulling and prints a warning instead of overwriting anything.
+
+---
+
+## Conflict Prevention (Especially with AI / Vibecoding)
+
+- **Own separate files:** Keep each system in its own module under `Services/`, `Controllers/`, or `Modules/`. Avoid editing `init.server.luau` / `init.client.luau` at the same time unless wiring a new module.
+- **Keep `docs/` local:** The `fwjelaa` Obsidian vault in `docs/` (334 MB) is gitignored so GitHub pushes stay fast and instant. Each developer keeps their own local copy.
+- **CI checks on every push:** `.github/workflows/ci.yml` runs `stylua --check`, `selene`, and `rojo build` on GitHub so broken code gets flagged before the Host pulls.
+- **Team Create safe:** Every service in `default.project.json` has `$ignoreUnknownInstances: true` and no hardcoded `Baseplate`/`Lighting` overrides, so Rojo will never wipe Studio-built maps, models, or UI.
+- **Consistent formatting:** `.editorconfig`, `.gitattributes` (`eol=lf`), `stylua.toml`, `selene.toml`, `.luaurc`, and `aftman.toml` keep both devices producing identical diffs.
+
+---
+
+## If Both Developers Want to Test Independently
+
+The Remote Dev can also run `rojo build -o build/Clawanime-local.rbxlx` and `rojo serve --port 34873` against a **separate local place file** (never the shared Team Create place) to test before pushing to GitHub.
