@@ -380,6 +380,38 @@ export type Card = {
 	setFeatured: (featured: boolean) -> (),
 }
 
+-- Clipped halftone dot overlay that never bleeds past rounded corners or covers text/icons.
+function Components.addHalftone(
+	parent: GuiObject,
+	color: Color3,
+	radius: UDim,
+	transparency: number?,
+	zIndex: number?
+): Frame?
+	local asset = Icons.get("halftone")
+	if not asset then
+		return nil
+	end
+	local holder = blank("HalftoneLayer", UDim2.fromScale(1, 1))
+	holder.ClipsDescendants = true
+	holder.ZIndex = zIndex or 1
+	corner(holder, radius)
+	local img = Instance.new("ImageLabel")
+	img.Name = "Halftone"
+	img.BackgroundTransparency = 1
+	img.Size = UDim2.fromScale(1, 1)
+	img.Image = asset
+	img.ImageColor3 = color
+	img.ImageTransparency = transparency or 0.68
+	img.ScaleType = Enum.ScaleType.Tile
+	img.TileSize = UDim2.fromOffset(88, 88)
+	img.ZIndex = 1
+	corner(img, radius)
+	img.Parent = holder
+	holder.Parent = parent
+	return holder
+end
+
 function Components.Card(props: CardProps?): Card
 	local p: CardProps = props or {}
 	local root = blank(p.name or "Card", p.size or UDim2.new(1, 0, 0, 120))
@@ -394,7 +426,7 @@ function Components.Card(props: CardProps?): Card
 	g.Parent = root
 
 	local content = blank("Content")
-	content.ZIndex = 2
+	content.ZIndex = 4
 	pad(content, p.padding or SP.md)
 	if (p.layout or "list") == "list" then
 		list(
@@ -408,7 +440,7 @@ function Components.Card(props: CardProps?): Card
 	content.Parent = root
 
 	local function setFeatured(featured: boolean)
-		stroke.Color = if featured then P.gold else P.ink
+		stroke.Color = if featured then P.gold else P.line:Lerp(P.white, 0.2)
 		stroke.Thickness = if featured then Theme.Stroke.card + 1 else Theme.Stroke.card
 	end
 	setFeatured(p.featured == true)
@@ -677,6 +709,7 @@ function Components.Button(props: ButtonProps): Button
 	face.Parent = body
 
 	local content = blank("Content")
+	content.ZIndex = 4
 	local sidePad = if hasText then SP.md else 2
 	pad(content, 2, sidePad, 2, sidePad)
 	list(content, Enum.FillDirection.Horizontal, SP.sm)
@@ -1089,36 +1122,88 @@ export type HudButton = {
 	setBadge: (visible: boolean) -> (),
 }
 
+-- Dark translucent neon-rimmed arcade button with crisp outer glow and clipped halftone dots.
+function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickness: number?): Button
+	local darkTint = accent:Lerp(P.ink, 0.84)
+	local radius = if props.round then Theme.Radius.pill else px(Theme.Radius.button)
+	local btnProps: ButtonProps = table.clone(props)
+	btnProps.swatch = {
+		top = darkTint:Lerp(accent, 0.16),
+		bottom = P.ink:Lerp(darkTint, 0.45),
+		shade = accent:Lerp(P.ink, 0.86),
+		text = P.white,
+		textStroke = P.ink,
+	}
+	btnProps.depth = props.depth or 3
+	local button = Components.Button(btnProps)
+	button.face.BackgroundTransparency = 0
+	local faceStroke = outline(button.face, strokeThickness or 3.5, accent)
+	faceStroke.Name = "NeonStroke"
+
+	local glowRing = blank("GlowRing", UDim2.new(1, 6, 1, 6))
+	glowRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	glowRing.Position = UDim2.fromScale(0.5, 0.5)
+	glowRing.ZIndex = 0
+	corner(glowRing, if props.round then Theme.Radius.pill else px(Theme.Radius.button + 3))
+	local glowStroke = outline(glowRing, 5, accent)
+	glowStroke.Transparency = 0.55
+	glowRing.Parent = button.face
+
+	Components.addHalftone(button.face, accent, radius, 0.8, 1)
+	return button
+end
+
 function Components.HudButton(props: HudButtonProps): HudButton
-	local size = S.hudButton
-	local root = blank("Hud_" .. props.label, UDim2.fromOffset(size, size + 22))
+	local size = S.hudButton + 28
+	local swatch = Theme.menu(props.theme)
+	local accent = swatch.top
+	local btnRadius = px(Theme.Radius.button)
+
+	local root = blank("Hud_" .. props.label, UDim2.fromOffset(size, size))
 	root.LayoutOrder = props.layoutOrder or 0
 
-	local button = Components.Button({
+	local button = Components.NeonButton({
 		name = "Slab",
-		icon = props.icon,
-		swatch = Theme.menu(props.theme),
-		depth = S.depthSmall + 1,
+		depth = 3,
 		size = UDim2.fromOffset(size, size),
 		onActivated = props.onActivated,
 		parent = root,
-	})
+	}, accent, 4)
+
+	-- Inner subtle highlight rim for double-border neon feel
+	local innerRim = blank("InnerRim", UDim2.new(1, -6, 1, -6))
+	innerRim.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerRim.Position = UDim2.fromScale(0.5, 0.5)
+	innerRim.ZIndex = 2
+	corner(innerRim, btnRadius)
+	local innerStroke = outline(innerRim, 1.5, P.white)
+	innerStroke.Transparency = 0.72
+	innerRim.Parent = button.face
+
+	if props.icon then
+		local iconObj = Icons.make(props.icon, UDim2.fromOffset(52, 52))
+		iconObj.AnchorPoint = Vector2.new(0.5, 0.5)
+		iconObj.Position = UDim2.fromScale(0.5, 0.4)
+		iconObj.ZIndex = 4
+		iconObj.Parent = button.face
+	end
 
 	makeText("small", props.label, {
 		name = "Caption",
 		scaled = true,
-		size = UDim2.new(1, 16, 0, 22),
-		position = UDim2.new(0.5, 0, 1, 0),
+		size = UDim2.new(1, -10, 0, 22),
+		position = UDim2.new(0.5, 0, 1, -5),
 		anchor = Vector2.new(0.5, 1),
-		parent = root,
+		zIndex = 5,
+		parent = button.face,
 	})
 
-	-- Notification badge: colour + "!" glyph, so it reads without colour vision.
-	local badge = blank("Badge", UDim2.fromOffset(24, 24))
+	-- Notification badge: top-left crisp alert dot with "!" glyph
+	local badge = blank("Badge", UDim2.fromOffset(26, 26))
 	badge.BackgroundTransparency = 0
-	badge.BackgroundColor3 = Theme.Roles.danger.bottom
+	badge.BackgroundColor3 = Theme.Roles.danger.top
 	badge.AnchorPoint = Vector2.new(0.5, 0.5)
-	badge.Position = UDim2.fromOffset(size - 4, 4)
+	badge.Position = UDim2.fromOffset(6, 6)
 	badge.ZIndex = 20
 	badge.Visible = false
 	corner(badge, Theme.Radius.pill)
@@ -1177,27 +1262,24 @@ function Components.Window(props: WindowProps): Window
 	panel.BackgroundColor3 = P.dusk
 	panel.Active = true -- sinks taps so they never reach the backdrop (which closes the menu)
 	corner(panel, px(Theme.Radius.panel))
-	outline(panel, Theme.Stroke.panel)
+	outline(panel, Theme.Stroke.panel, swatch.top)
 	panel.Parent = root
 	local motionScale = Instance.new("UIScale")
 	motionScale.Name = "Motion"
 	motionScale.Parent = panel
 
-	if props.pattern ~= false then
-		Components.Pattern(panel, swatch.top)
-	end
-
-	-- Header: an inset tactile slab in the menu colour.
+	-- Subtle accent halftone only on the header slab, keeping the window body crisp and clean.
 	local header = blank("Header", UDim2.new(1, -inset * 2, 0, headerH))
 	header.Position = UDim2.fromOffset(inset, inset)
 	header.ZIndex = 2
 	header.Parent = panel
 
+	local headerDark = swatch.top:Lerp(P.ink, 0.82)
 	local headerBase = blank("Base")
 	headerBase.BackgroundTransparency = 0
-	headerBase.BackgroundColor3 = swatch.shade
+	headerBase.BackgroundColor3 = swatch.shade:Lerp(P.ink, 0.82)
 	corner(headerBase, px(Theme.Radius.header))
-	outline(headerBase, Theme.Stroke.card)
+	outline(headerBase, Theme.Stroke.card, swatch.top)
 	headerBase.Parent = header
 
 	local headerFace = blank("Face", UDim2.new(1, 0, 1, -lip))
@@ -1205,7 +1287,15 @@ function Components.Window(props: WindowProps): Window
 	headerFace.BackgroundColor3 = Color3.new(1, 1, 1)
 	headerFace.ZIndex = 2
 	corner(headerFace, px(Theme.Radius.header))
-	faceGradient(headerFace, swatch)
+	outline(headerFace, 3, swatch.top)
+	faceGradient(headerFace, {
+		top = headerDark:Lerp(swatch.top, 0.22),
+		bottom = P.ink:Lerp(headerDark, 0.45),
+		shade = P.ink,
+		text = P.white,
+		textStroke = P.ink,
+	})
+	Components.addHalftone(headerFace, swatch.top, px(Theme.Radius.header), 0.78, 1)
 	headerFace.Parent = header
 
 	local faceH = headerH - lip
@@ -1214,6 +1304,7 @@ function Components.Window(props: WindowProps): Window
 		local chip = Icons.make(props.icon, UDim2.fromOffset(faceH - 18, faceH - 18))
 		chip.AnchorPoint = Vector2.new(0, 0.5)
 		chip.Position = UDim2.new(0, left, 0.5, 0)
+		chip.ZIndex = 4
 		chip.Parent = headerFace
 		left += faceH - 18 + SP.sm
 	end
@@ -1223,6 +1314,7 @@ function Components.Window(props: WindowProps): Window
 	cluster.AutomaticSize = Enum.AutomaticSize.X
 	cluster.AnchorPoint = Vector2.new(1, 0.5)
 	cluster.Position = UDim2.new(1, -SP.sm - 2, 0.5, 0)
+	cluster.ZIndex = 4
 	list(cluster, Enum.FillDirection.Horizontal, SP.sm, Enum.HorizontalAlignment.Right)
 	cluster.Parent = headerFace
 
@@ -1244,6 +1336,7 @@ function Components.Window(props: WindowProps): Window
 		size = UDim2.new(1, -(left + rightW + SP.md), 1, -14),
 		position = UDim2.new(0, left, 0.5, 0),
 		anchor = Vector2.new(0, 0.5),
+		zIndex = 4,
 		color = swatch.text,
 	})
 	title.Parent = headerFace

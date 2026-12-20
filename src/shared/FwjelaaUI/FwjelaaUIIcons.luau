@@ -54,7 +54,13 @@ local ASSETS: { [string]: string } = {
 	coin = "rbxassetid://109516746175513", -- Clawanime art/icons/icon_coin.png
 	gem = "rbxassetid://134759037007841", -- Clawanime art/icons/icon_gem.png
 	robux = "", -- PLACEHOLDER: use Roblox's official Robux icon per their brand guidelines
-	cash = "rbxassetid://134981526576743", -- Clawanime art/icons/icon_cash.png
+	cash = "rbxassetid://112879323498160", -- Clawanime art/icons/neon_cash.png
+	token = "rbxassetid://134768094052291", -- Clawanime art/icons/neon_token.png
+	income = "rbxassetid://123839789733487", -- Clawanime art/icons/neon_income.png
+	bank = "rbxassetid://87401938850849", -- Clawanime art/icons/neon_bank.png
+	claw = "rbxassetid://127545749761136", -- Clawanime art/icons/neon_claw.png
+	figures = "rbxassetid://98750934123573", -- Clawanime art/icons/neon_figures.png
+	machines = "rbxassetid://114726984393527", -- Clawanime art/icons/neon_machines.png
 	gift = "", -- PLACEHOLDER
 	star = "rbxassetid://124459132881926", -- Clawanime art/icons/icon_star.png
 	crown = "rbxassetid://78581375086580", -- Clawanime art/icons/icon_crown.png
@@ -69,6 +75,7 @@ local ASSETS: { [string]: string } = {
 	-- decoration (optional art; procedural versions are drawn when empty)
 	pattern = "", -- PLACEHOLDER: a seamless tile for the panel background (white on transparent)
 	sunburst = "", -- PLACEHOLDER: a white ray burst (white on transparent), spun behind featured items
+	halftone = "rbxassetid://118705482325608", -- Clawanime art/icons/neon_halftone.png (seamless uniform micro-dot)
 }
 Icons.Assets = ASSETS
 
@@ -96,7 +103,13 @@ local FALLBACKS: { [string]: Fallback } = {
 	coin = { glyph = "C", shape = "circle", color = Color3.fromHex("#FFC21F") },
 	gem = { glyph = "", shape = "diamond", color = Color3.fromHex("#4FD8FF") },
 	robux = { glyph = "R$", shape = "circle", color = Color3.fromHex("#1E9E5A") },
-	cash = { glyph = "$", shape = "square", color = Color3.fromHex("#38C46A") },
+	cash = { glyph = "$", shape = "square", color = Color3.fromHex("#38F28A") },
+	token = { glyph = "T", shape = "circle", color = Color3.fromHex("#4CE8FF") },
+	income = { glyph = "^", shape = "circle", color = Color3.fromHex("#FFCC33") },
+	bank = { glyph = "B", shape = "square", color = Color3.fromHex("#FFB833") },
+	claw = { glyph = "C", shape = "circle", color = Color3.fromHex("#3DFFA2") },
+	figures = { glyph = "F", shape = "square", color = Color3.fromHex("#FF4DA6") },
+	machines = { glyph = "M", shape = "square", color = Color3.fromHex("#B56BFF") },
 	gift = { glyph = "G", shape = "square", color = Theme.Menus.daily.bottom },
 	star = { glyph = "\u{2605}", shape = "none", color = P.gold },
 	crown = { glyph = "W", shape = "diamond", color = P.gold },

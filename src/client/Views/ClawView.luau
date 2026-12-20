@@ -45,14 +45,14 @@ local function pillLabel(pill: Frame): TextLabel
 end
 
 local function padButton(parent: Instance, glyph: string, x: number, y: number): C.Button
-	return C.Button({
+	return C.NeonButton({
 		text = glyph,
-		role = "neutral",
 		textStyle = "title",
 		size = UDim2.fromOffset(68, 68),
 		position = UDim2.fromOffset(x, y),
+		depth = 3,
 		parent = parent,
-	})
+	}, Color3.fromHex("#7CA6FF"), 3.5)
 end
 
 function ClawView.build(): Refs
@@ -65,23 +65,24 @@ function ClawView.build(): Refs
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- Machine plate: name on a dusk slab, capsule and try counts as pills underneath
+	-- Machine plate: dark translucent glass with glowing gold neon border + halftone
 	local plate = Instance.new("Frame")
 	plate.Name = "MachinePlate"
 	plate.AnchorPoint = Vector2.new(0.5, 0)
 	plate.Position = UDim2.new(0.5, 0, 0, 12)
-	plate.Size = UDim2.new(1, -372, 0, 52) -- clears EXIT/REFILL on both sides
+	plate.Size = UDim2.new(1, -372, 0, 54) -- clears EXIT/REFILL on both sides
 	plate.BackgroundColor3 = P.dusk
+	plate.BackgroundTransparency = 0
 	plate.Parent = gui
 	local plateMax = Instance.new("UISizeConstraint")
-	plateMax.MaxSize = Vector2.new(460, 52)
+	plateMax.MaxSize = Vector2.new(470, 54)
 	plateMax.Parent = plate
 	C.corner(plate, UDim.new(0, 16))
-	local plateStroke = C.outline(plate, 3)
-	plateStroke.Color = P.gold
+	C.outline(plate, 3.5, P.gold)
 	local machineName = C.Text("title", "", {
 		size = UDim2.new(1, -24, 1, -10),
 		position = UDim2.fromOffset(12, 5),
+		zIndex = 4,
 		scaled = true,
 		parent = plate,
 	})
@@ -103,27 +104,27 @@ function ClawView.build(): Refs
 		parent = gui,
 	})
 
-	-- Top-right actions
-	local exit = C.Button({
+	-- Top-right actions: vibrant neon-rimmed glass buttons with halftones
+	local exit = C.NeonButton({
 		name = "Exit",
 		text = "EXIT",
-		role = "danger",
 		icon = "close",
-		size = UDim2.fromOffset(150, 56),
+		size = UDim2.fromOffset(162, 60),
+		depth = 3,
 		anchor = Vector2.new(1, 0),
 		position = UDim2.new(1, -16, 0, 12),
 		parent = gui,
-	})
-	local refill = C.Button({
+	}, Color3.fromHex("#FF5478"), 3.5)
+	local refill = C.NeonButton({
 		name = "Refill",
 		text = "REFILL",
-		role = "info",
-		icon = "gem",
-		size = UDim2.fromOffset(150, 56),
+		icon = "token",
+		size = UDim2.fromOffset(162, 60),
+		depth = 3,
 		anchor = Vector2.new(1, 0),
-		position = UDim2.new(1, -16, 0, 80),
+		position = UDim2.new(1, -16, 0, 84),
 		parent = gui,
-	})
+	}, Color3.fromHex("#4CE8FF"), 3.5)
 
 	-- D-pad
 	local dpad = Instance.new("Frame")
@@ -137,22 +138,23 @@ function ClawView.build(): Refs
 	hub.Size = UDim2.fromOffset(60, 60)
 	hub.Position = UDim2.fromOffset(76, 76)
 	hub.BackgroundColor3 = P.duskSunken
+	hub.BackgroundTransparency = 0
 	hub.Parent = dpad
 	C.corner(hub, UDim.new(1, 0))
-	C.outline(hub, 3)
+	C.outline(hub, 3, Color3.fromHex("#7CA6FF"))
 
-	-- Drop: the focal action
-	local drop = C.Button({
+	-- Drop: the focal neon-mint arcade button
+	local drop = C.NeonButton({
 		name = "Drop",
 		text = "DROP!",
-		role = "go",
 		textStyle = "display",
-		size = UDim2.fromOffset(220, 100),
-		depth = 8,
+		icon = "claw",
+		size = UDim2.fromOffset(248, 102),
+		depth = 4,
 		anchor = Vector2.new(1, 1),
 		position = UDim2.new(1, -16, 1, -16),
 		parent = gui,
-	})
+	}, Color3.fromHex("#3DFFA2"), 4)
 
 	-- Prize reveal: dimmer that swallows input, sunburst, featured card
 	local reveal = Instance.new("TextButton")
@@ -195,15 +197,15 @@ function ClawView.build(): Refs
 		position = UDim2.fromOffset(0, 136),
 		parent = card.content,
 	})
-	local ok = C.Button({
+	local ok = C.NeonButton({
 		text = "AWESOME!",
-		role = "go",
 		icon = "check",
 		size = UDim2.fromOffset(240, 60),
+		depth = 3,
 		anchor = Vector2.new(0.5, 1),
 		position = UDim2.fromScale(0.5, 1),
 		parent = card.content,
-	})
+	}, Color3.fromHex("#3DFFA2"), 3.5)
 
 	local refs: Refs = {
 		Gui = gui,

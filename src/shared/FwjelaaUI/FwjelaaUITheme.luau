@@ -45,20 +45,20 @@ end
 -- Palette (raw colours). Names describe the colour, not the use.
 ---------------------------------------------------------------------------
 Theme.Palette = {
-	ink = hex("#160F2B"), -- outlines, text strokes, the darkest value in the kit
-	dusk = hex("#2D2852"), -- panel canvas
-	duskRaised = hex("#3B3566"), -- cards on the canvas
-	duskRaisedHi = hex("#4A437A"), -- top of a card's gradient
-	duskSunken = hex("#1F1B3D"), -- recessed tracks and text fields
-	line = hex("#57508F"), -- dividers on the canvas
-	textHi = hex("#FFFFFF"), -- titles and primary text (13.7:1 on dusk, 11.1:1 on cards)
-	textMid = hex("#D6D0F5"), -- body text (9.2:1 on dusk, 7.5:1 on cards)
-	textLow = hex("#B0A9DD"), -- captions, placeholders (6.2:1 on dusk, 5.1:1 on cards)
-	positive = hex("#7BF5A6"), -- success messages on dark surfaces (10.1:1 on dusk)
-	negative = hex("#FF8FA8"), -- error messages on dark surfaces (6.3:1 on dusk)
-	backdrop = hex("#0B0718"), -- modal dimmer
+	ink = hex("#090814"), -- deep obsidian outlines and text strokes
+	dusk = hex("#131226"), -- dark translucent arcade glass canvas
+	duskRaised = hex("#1D1B38"), -- cards on the canvas
+	duskRaisedHi = hex("#28254A"), -- top of a card's gradient
+	duskSunken = hex("#0D0C1C"), -- recessed tracks and text fields
+	line = hex("#3E3A6E"), -- subtle dividers on the canvas
+	textHi = hex("#FFFFFF"), -- titles and primary text
+	textMid = hex("#DCD8FA"), -- body text
+	textLow = hex("#B3ADE0"), -- captions, placeholders
+	positive = hex("#3DFFA2"), -- neon mint success messages
+	negative = hex("#FF6B8A"), -- neon coral error messages
+	backdrop = hex("#05040C"), -- modal dimmer
 	white = hex("#FFFFFF"),
-	gold = hex("#FFD24A"), -- featured outlines, sunburst
+	gold = hex("#FFCC33"), -- neon amber-gold highlights
 }
 
 ---------------------------------------------------------------------------
@@ -67,39 +67,39 @@ Theme.Palette = {
 ---------------------------------------------------------------------------
 local ROLES: { [RoleName]: Swatch } = {
 	go = { -- claim, buy, confirm, the one primary action on a screen
-		top = hex("#7BF5A6"),
-		bottom = hex("#25C773"),
-		shade = hex("#12804A"),
+		top = hex("#5CFFB5"),
+		bottom = hex("#1AD982"),
+		shade = hex("#0E7A4B"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
+		textStroke = hex("#090814"),
 	},
 	neutral = { -- secondary actions, tabs, back
-		top = hex("#9C94DB"),
-		bottom = hex("#6E66B3"),
-		shade = hex("#40397A"),
+		top = hex("#968CE8"),
+		bottom = hex("#5E56B0"),
+		shade = hex("#332D6B"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
+		textStroke = hex("#090814"),
 	},
 	premium = { -- Robux, skip, paid boosts
-		top = hex("#FFE27A"),
-		bottom = hex("#FFB224"),
-		shade = hex("#B06B00"),
+		top = hex("#FFE066"),
+		bottom = hex("#FFAA1D"),
+		shade = hex("#9E5E00"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
+		textStroke = hex("#090814"),
 	},
 	danger = { -- close, destructive, reset
-		top = hex("#FF7A98"),
-		bottom = hex("#EE3D66"),
-		shade = hex("#9A1838"),
+		top = hex("#FF6B8A"),
+		bottom = hex("#E82E5B"),
+		shade = hex("#8F1435"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
+		textStroke = hex("#090814"),
 	},
 	info = { -- help, header actions, links
-		top = hex("#7CC8FF"),
-		bottom = hex("#3D93F0"),
-		shade = hex("#1D58A8"),
+		top = hex("#6EE8FF"),
+		bottom = hex("#26B2E8"),
+		shade = hex("#115D85"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
+		textStroke = hex("#090814"),
 	},
 	done = { -- claimed, owned, equipped: pale, quiet, not interactive
 		top = hex("#ECE9FA"),
@@ -124,47 +124,47 @@ Theme.Roles = ROLES
 ---------------------------------------------------------------------------
 local MENUS: { [ThemeName]: Swatch } = {
 	shop = {
-		top = hex("#FFB54D"),
-		bottom = hex("#FF7B22"),
-		shade = hex("#B9480A"),
+		top = hex("#FFCC33"),
+		bottom = hex("#FF8E1F"),
+		shade = hex("#A84D00"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Tangerine
+		textStroke = hex("#090814"),
+	}, -- Neon Amber
 	codes = {
-		top = hex("#5DEBDB"),
-		bottom = hex("#18B5C6"),
-		shade = hex("#0C6F80"),
+		top = hex("#4CE8FF"),
+		bottom = hex("#14B8E0"),
+		shade = hex("#086882"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Lagoon
+		textStroke = hex("#090814"),
+	}, -- Electric Cyan
 	rebirth = {
-		top = hex("#CF9BFF"),
-		bottom = hex("#9257F2"),
-		shade = hex("#5A2AAE"),
+		top = hex("#C88BFF"),
+		bottom = hex("#9B4DFF"),
+		shade = hex("#5820A8"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Orchid
+		textStroke = hex("#090814"),
+	}, -- Neon Violet
 	settings = {
-		top = hex("#86AEFF"),
-		bottom = hex("#4F7BEA"),
-		shade = hex("#2B4CA3"),
+		top = hex("#6FA6FF"),
+		bottom = hex("#3E70E8"),
+		shade = hex("#1F3F99"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Denim
+		textStroke = hex("#090814"),
+	}, -- Arcade Blue
 	daily = {
-		top = hex("#FF9ACD"),
-		bottom = hex("#F25AA2"),
-		shade = hex("#A82568"),
+		top = hex("#FF75BE"),
+		bottom = hex("#F23892"),
+		shade = hex("#991656"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Bubblegum
+		textStroke = hex("#090814"),
+	}, -- Neon Magenta
 	neutral = {
-		top = hex("#9C94DB"),
-		bottom = hex("#6E66B3"),
-		shade = hex("#40397A"),
+		top = hex("#968CE8"),
+		bottom = hex("#5E56B0"),
+		shade = hex("#332D6B"),
 		text = hex("#FFFFFF"),
-		textStroke = hex("#160F2B"),
-	}, -- Lilac
+		textStroke = hex("#090814"),
+	}, -- Dusk Violet
 }
 Theme.Menus = MENUS
 

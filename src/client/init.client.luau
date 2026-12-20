@@ -41,8 +41,8 @@ local function bootstrap()
 
 	-- Wire controller callbacks
 	HudController.SetOnClawClicked(ClawController.ToggleClawMode)
-	HudController.AddLauncher("Inventory", "Figures", "star", "daily", 1)
-	HudController.AddLauncher("Machines", "Machines", "crown", "rebirth", 2)
+	HudController.AddLauncher("Inventory", "Figures", "figures", "daily", 1)
+	HudController.AddLauncher("Machines", "Machines", "machines", "rebirth", 2)
 	-- Any kit window opening leaves claw mode
 	UIController.onChanged(function(_name: string, isOpen: boolean)
 		if isOpen then
