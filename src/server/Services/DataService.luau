@@ -70,7 +70,13 @@ type ActiveProfile = {
 	Dirty: boolean,
 	LostLock: boolean,
 	IsMock: boolean,
+	Released: boolean,
+	LastLeaseRenewAt: number,
+	NextAutosaveAt: number,
 }
+
+local MAX_DATA_BYTES = 4_000_000
+local WARN_DATA_BYTES = 3_000_000
 
 local DataService = {}
 
@@ -83,6 +89,7 @@ local UseMockStore = false
 local MockStorage: { [string]: StoredEnvelope } = {}
 local Started = false
 local ShuttingDown = false
+local InFlightLeaveSaves = 0
 
 local function cloneTable<T>(tbl: T): T
 	if type(tbl) ~= "table" then
@@ -143,14 +150,66 @@ local Migrations: { [number]: (data: any) -> () } = {
 	-- [2] = function(data) data.NewField = data.NewField or 0 end,
 }
 
-local function reconcileAndMigrate(raw: any): PlayerData
+local function sanitizeNumber(value: any, fallback: number, minVal: number?): number
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return fallback
+	end
+	if minVal ~= nil and value < minVal then
+		return minVal
+	end
+	return value
+end
+
+local function sanitizePlayerData(data: PlayerData)
+	data.Cash = sanitizeNumber(data.Cash, GameConfig.StartingCash, 0)
+	data.BankCash = sanitizeNumber(data.BankCash, 0, 0)
+	data.Tokens = math.floor(sanitizeNumber(data.Tokens, GameConfig.StartingTokens, 0))
+	data.TotalCashEarned = sanitizeNumber(data.TotalCashEarned, 0, 0)
+	data.FloorsUnlocked = math.max(1, math.floor(sanitizeNumber(data.FloorsUnlocked, GameConfig.StartingFloors, 1)))
+	data.LastSavedAt = math.floor(sanitizeNumber(data.LastSavedAt, os.time(), 0))
+end
+
+local function getAutosaveInterval(): number
+	local maxSafe = math.max(10, math.floor(GameConfig.LeaseSeconds / 3))
+	return math.min(GameConfig.AutosaveIntervalSeconds, maxSafe)
+end
+
+local function getRetryDelay(attempt: number): number
+	local base = GameConfig.RetryBaseDelaySeconds * (2 ^ (attempt - 1))
+	local jitter = 0.85 + (math.random() * 0.3)
+	return base * jitter
+end
+
+local function mergeUserIds(keyInfo: DataStoreKeyInfo?, userId: number): { number }
+	local result: { number } = {}
+	local seen: { [number]: boolean } = {}
+	if keyInfo then
+		for _, id in keyInfo:GetUserIds() do
+			if type(id) == "number" and not seen[id] then
+				seen[id] = true
+				table.insert(result, id)
+			end
+		end
+	end
+	if not seen[userId] then
+		table.insert(result, userId)
+	end
+	return result
+end
+
+local function reconcileAndMigrate(raw: any): (PlayerData?, string?)
 	local defaults = createDefaultData()
 	if type(raw) ~= "table" then
-		return defaults
+		return defaults, nil
 	end
 
 	local data: any = cloneTable(raw)
 	local currentVersion = if type(data.Version) == "number" then data.Version else 1
+
+	-- Refuse to load profiles written by a newer server version to avoid destroying fields
+	if currentVersion > GameConfig.DataSchemaVersion then
+		return nil, "future_schema"
+	end
 
 	while currentVersion < GameConfig.DataSchemaVersion do
 		local nextVersion = currentVersion + 1
@@ -181,11 +240,9 @@ local function reconcileAndMigrate(raw: any): PlayerData
 		data.CurrentMachine = cloneTable(defaults.CurrentMachine)
 	end
 
-	if type(data.FloorsUnlocked) ~= "number" or data.FloorsUnlocked < 1 then
-		data.FloorsUnlocked = 1
-	end
+	sanitizePlayerData(data :: PlayerData)
 
-	return data :: PlayerData
+	return data :: PlayerData, nil
 end
 
 local function initDataStore()
@@ -194,8 +251,9 @@ local function initDataStore()
 		UseMockStore = true
 		return
 	end
+	local storeName = if RunService:IsStudio() then GameConfig.DataStoreName .. "_Studio" else GameConfig.DataStoreName
 	local ok, store = pcall(function()
-		return DataStoreService:GetDataStore(GameConfig.DataStoreName)
+		return DataStoreService:GetDataStore(storeName)
 	end)
 	if ok and store then
 		DataStore = store
@@ -221,16 +279,39 @@ local function isApiAccessDenied(err: any): boolean
 		or string.find(msg, "403", 1, true) ~= nil
 end
 
+local function isPermanentError(err: any): boolean
+	local msg = string.lower(tostring(err))
+	return string.find(msg, "invalid key", 1, true) ~= nil
+		or string.find(msg, "key name is too long", 1, true) ~= nil
+		or string.find(msg, "cannot store", 1, true) ~= nil
+		or string.find(msg, "utf-8", 1, true) ~= nil
+end
+
 local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?)
 	local userId = player.UserId
 	local key = getPlayerKey(userId)
 	local token = HttpService:GenerateGUID(false)
 	local jobId = if game.JobId ~= "" then game.JobId else "studio_local"
+	local interval = getAutosaveInterval()
+	local stagger = math.max(10, math.floor(interval * (0.5 + math.random() * 0.5)))
 
 	if UseMockStore or not DataStore then
 		local now = os.time()
 		local existing = MockStorage[key]
-		local data = if existing then reconcileAndMigrate(existing.Data) else createDefaultData()
+		local data: PlayerData?
+		local migrateErr: string?
+		if existing then
+			data, migrateErr = reconcileAndMigrate(existing.Data)
+		else
+			data, migrateErr = createDefaultData(), nil
+		end
+		if not data then
+			return false,
+				nil,
+				if migrateErr == "future_schema"
+					then "Your save uses a newer game version. Please rejoin an updated server."
+					else "Could not load your saved data right now. Please rejoin."
+		end
 		MockStorage[key] = {
 			Data = cloneTable(data),
 			SessionLock = {
@@ -248,6 +329,9 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 				Dirty = false,
 				LostLock = false,
 				IsMock = true,
+				Released = false,
+				LastLeaseRenewAt = now,
+				NextAutosaveAt = now + stagger,
 			},
 			nil
 	end
@@ -255,11 +339,16 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 	local store = DataStore :: GlobalDataStore
 	for attempt = 1, GameConfig.MaxDataRetries do
 		local blockedByLock = false
+		local futureSchema = false
 		local loadedData: PlayerData? = nil
 		local now = os.time()
 
 		local ok, err = pcall(function()
-			store:UpdateAsync(key, function(oldValue: any): any
+			store:UpdateAsync(key, function(oldValue: any, keyInfo: DataStoreKeyInfo?): any
+				blockedByLock = false
+				futureSchema = false
+				loadedData = nil
+
 				local envelope: StoredEnvelope? = if type(oldValue) == "table"
 						and type(oldValue.Data) == "table"
 					then oldValue :: StoredEnvelope
@@ -273,9 +362,26 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					end
 				end
 
-				local data = if envelope then reconcileAndMigrate(envelope.Data) else createDefaultData()
+				local data: PlayerData?
+				local migrateErr: string?
+				if envelope then
+					data, migrateErr = reconcileAndMigrate(envelope.Data)
+				else
+					data, migrateErr = createDefaultData(), nil
+				end
+
+				if not data then
+					if migrateErr == "future_schema" then
+						futureSchema = true
+					end
+					return nil
+				end
+
 				data.LastSavedAt = now
 				loadedData = data
+
+				local userIds = mergeUserIds(keyInfo, userId)
+				local metadata = if keyInfo then keyInfo:GetMetadata() else {}
 
 				return {
 					Data = data,
@@ -284,9 +390,15 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 						Token = token,
 						ExpiresAt = now + GameConfig.LeaseSeconds,
 					},
-				} :: StoredEnvelope
+				} :: StoredEnvelope,
+					userIds,
+					metadata
 			end)
 		end)
+
+		if futureSchema then
+			return false, nil, "Your save uses a newer game version. Please rejoin an updated server."
+		end
 
 		if ok and loadedData and not blockedByLock then
 			return true,
@@ -298,6 +410,9 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					Dirty = false,
 					LostLock = false,
 					IsMock = false,
+					Released = false,
+					LastLeaseRenewAt = now,
+					NextAutosaveAt = now + stagger,
 				},
 				nil
 		end
@@ -308,15 +423,20 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 			return acquireProfile(player)
 		end
 
+		if not ok and isPermanentError(err) then
+			warn(("[DataService] Permanent load error for %s: %s"):format(player.Name, tostring(err)))
+			return false, nil, "Could not load your saved data right now. Please rejoin."
+		end
+
 		if blockedByLock then
 			if attempt < GameConfig.MaxDataRetries then
-				task.wait(GameConfig.RetryBaseDelaySeconds * (2 ^ (attempt - 1)))
+				task.wait(getRetryDelay(attempt))
 			else
 				return false, nil, "Session locked on another server. Please try rejoining in a moment."
 			end
 		elseif attempt < GameConfig.MaxDataRetries then
 			warn(("[DataService] Load attempt %d failed for %s: %s"):format(attempt, player.Name, tostring(err)))
-			task.wait(GameConfig.RetryBaseDelaySeconds * (2 ^ (attempt - 1)))
+			task.wait(getRetryDelay(attempt))
 		else
 			return false, nil, "Could not load your saved data right now. Please rejoin."
 		end
@@ -330,12 +450,31 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 		return false
 	end
 
-	local now = os.time()
 	local snapshot = cloneTable(profile.Data)
-	snapshot.LastSavedAt = now
+	sanitizePlayerData(snapshot)
 	local jobId = if game.JobId ~= "" then game.JobId else "studio_local"
 
+	local encodeOk, encoded = pcall(function()
+		return HttpService:JSONEncode(snapshot)
+	end)
+	if encodeOk and type(encoded) == "string" then
+		local size = #encoded
+		if size > MAX_DATA_BYTES then
+			warn(
+				("[DataService] Profile for UserId %d exceeds safe size (%d bytes); aborting save."):format(
+					profile.UserId,
+					size
+				)
+			)
+			return false
+		elseif size > WARN_DATA_BYTES then
+			warn(("[DataService] Profile for UserId %d is large (%d bytes)."):format(profile.UserId, size))
+		end
+	end
+
 	if profile.IsMock or UseMockStore or not DataStore then
+		local now = os.time()
+		snapshot.LastSavedAt = now
 		MockStorage[profile.Key] = {
 			Data = snapshot,
 			SessionLock = if releaseLock
@@ -347,14 +486,21 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 				},
 		}
 		profile.Dirty = false
+		profile.LastLeaseRenewAt = now
+		profile.NextAutosaveAt = now + getAutosaveInterval()
 		return true
 	end
 
 	local store = DataStore :: GlobalDataStore
 	for attempt = 1, GameConfig.MaxDataRetries do
 		local lostOwnership = false
+		local now = os.time()
+		snapshot.LastSavedAt = now
+
 		local ok, err = pcall(function()
-			store:UpdateAsync(profile.Key, function(oldValue: any): any
+			store:UpdateAsync(profile.Key, function(oldValue: any, keyInfo: DataStoreKeyInfo?): any
+				lostOwnership = false
+
 				if type(oldValue) == "table" and oldValue.SessionLock then
 					local lock = oldValue.SessionLock :: SessionLock
 					if lock.Token ~= profile.Token then
@@ -362,6 +508,9 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 						return nil -- Fence: stop writing because we lost the lease
 					end
 				end
+
+				local userIds = mergeUserIds(keyInfo, profile.UserId)
+				local metadata = if keyInfo then keyInfo:GetMetadata() else {}
 
 				return {
 					Data = snapshot,
@@ -372,7 +521,9 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 							Token = profile.Token,
 							ExpiresAt = now + GameConfig.LeaseSeconds,
 						},
-				} :: StoredEnvelope
+				} :: StoredEnvelope,
+					userIds,
+					metadata
 			end)
 		end)
 
@@ -384,7 +535,14 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 
 		if ok then
 			profile.Dirty = false
+			profile.LastLeaseRenewAt = now
+			profile.NextAutosaveAt = now + getAutosaveInterval()
 			return true
+		end
+
+		if isPermanentError(err) then
+			warn(("[DataService] Permanent save error for UserId %d: %s"):format(profile.UserId, tostring(err)))
+			return false
 		end
 
 		if attempt < GameConfig.MaxDataRetries then
@@ -395,7 +553,7 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 					tostring(err)
 				)
 			)
-			task.wait(GameConfig.RetryBaseDelaySeconds * (2 ^ (attempt - 1)))
+			task.wait(getRetryDelay(attempt))
 		end
 	end
 
@@ -462,9 +620,12 @@ end
 
 local function handlePlayerRemoving(player: Player)
 	local profile = Profiles[player]
-	if not profile then
+	if not profile or profile.Released then
 		return
 	end
+	profile.Released = true
+	Profiles[player] = nil
+	InFlightLeaveSaves += 1
 
 	for _, cb in ReleasingCallbacks do
 		local ok, err = pcall(cb, player, profile.Data)
@@ -474,7 +635,7 @@ local function handlePlayerRemoving(player: Player)
 	end
 
 	writeProfile(profile, true)
-	Profiles[player] = nil
+	InFlightLeaveSaves -= 1
 end
 
 function DataService.Start()
@@ -492,21 +653,30 @@ function DataService.Start()
 		task.spawn(handlePlayerAdded, player)
 	end
 
-	-- Staggered autosave loop (interval < lease length)
+	-- Staggered, dirty-gated autosave loop (renews lease before expiry even if clean)
 	task.spawn(function()
+		local leaseRenewInterval = math.max(10, math.floor(GameConfig.LeaseSeconds / 3))
 		while not ShuttingDown do
-			task.wait(GameConfig.AutosaveIntervalSeconds)
+			task.wait(5)
+			local now = os.time()
 			for _, profile in Profiles do
-				if not profile.LostLock then
-					task.spawn(function()
-						writeProfile(profile, false)
-					end)
+				if not profile.LostLock and not profile.Released and now >= profile.NextAutosaveAt then
+					local needsSave = profile.Dirty or (now - profile.LastLeaseRenewAt >= leaseRenewInterval)
+					if needsSave then
+						-- Push deadline out immediately so the next tick won't spawn a duplicate write
+						profile.NextAutosaveAt = now + getAutosaveInterval()
+						task.spawn(function()
+							writeProfile(profile, false)
+						end)
+					else
+						profile.NextAutosaveAt = now + getAutosaveInterval()
+					end
 				end
 			end
 		end
 	end)
 
-	-- Parallel BindToClose with bounded deadline
+	-- Parallel BindToClose with bounded deadline (also waits for in-flight leave saves)
 	game:BindToClose(function()
 		ShuttingDown = true
 		if RunService:IsStudio() and UseMockStore then
@@ -515,32 +685,50 @@ function DataService.Start()
 
 		local remaining = 0
 		local doneEvent = Instance.new("BindableEvent")
+		local toSave: { { Player: Player, Profile: ActiveProfile } } = {}
 
 		for player, profile in Profiles do
+			if not profile.Released then
+				profile.Released = true
+				Profiles[player] = nil
+				table.insert(toSave, { Player = player, Profile = profile })
+			end
+		end
+
+		for _, entry in toSave do
 			remaining += 1
 			task.spawn(function()
 				for _, cb in ReleasingCallbacks do
-					pcall(cb, player, profile.Data)
+					pcall(cb, entry.Player, entry.Profile.Data)
 				end
-				writeProfile(profile, true)
+				writeProfile(entry.Profile, true)
 				remaining -= 1
-				if remaining <= 0 then
+				if remaining <= 0 and InFlightLeaveSaves <= 0 then
 					doneEvent:Fire()
 				end
 			end)
 		end
 
-		if remaining > 0 then
+		if remaining > 0 or InFlightLeaveSaves > 0 then
 			local timedOut = false
-			task.delay(GameConfig.BindToCloseTimeoutSeconds, function()
-				if remaining > 0 then
-					timedOut = true
-					doneEvent:Fire()
+			local deadline = os.clock() + GameConfig.BindToCloseTimeoutSeconds
+			task.spawn(function()
+				while (remaining > 0 or InFlightLeaveSaves > 0) and os.clock() < deadline do
+					task.wait(0.1)
 				end
+				if remaining > 0 or InFlightLeaveSaves > 0 then
+					timedOut = true
+				end
+				doneEvent:Fire()
 			end)
 			doneEvent.Event:Wait()
 			if timedOut then
-				warn("[DataService] BindToClose timed out with", remaining, "profiles remaining.")
+				warn(
+					("[DataService] BindToClose timed out with %d active and %d leave saves remaining."):format(
+						remaining,
+						InFlightLeaveSaves
+					)
+				)
 			end
 		end
 		doneEvent:Destroy()
