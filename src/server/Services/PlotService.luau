@@ -588,9 +588,11 @@ local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRe
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. tostring(index)
 	model:SetAttribute("PlotIndex", index)
-	model.Parent = parent
-
 	local plotColor = BuildKit.PlotColors[(index - 1) % #BuildKit.PlotColors + 1]
+	-- Saved on the model so the server can adopt the placed plot at runtime (see adoptPlot)
+	model:SetAttribute("Origin", origin)
+	model:SetAttribute("PlotColor", plotColor)
+	model.Parent = parent
 
 	-- Lot art: paving + machine pad, curb in the plot colour
 	ArtKit.Place("Plot_Lot", model, origin)
@@ -692,6 +694,50 @@ local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRe
 	PlotService.RebuildShowroom(record, { ["1"] = { ["1"] = true } }, 1)
 
 	return record
+end
+
+-- Builds a record from a plot saved in the place (made by BuildMap), finding its parts by name
+local function adoptPlot(model: Model): PlotRecord?
+	local index = model:GetAttribute("PlotIndex")
+	local origin = model:GetAttribute("Origin")
+	local color = model:GetAttribute("PlotColor")
+	local sign = model:FindFirstChild("SignBoard")
+	local atm = model:FindFirstChild("PlotATM")
+	local signLabel = sign and sign:FindFirstChild("Label", true)
+	local screen = atm and atm:FindFirstChild("Screen")
+	local screenLabel = screen and screen:FindFirstChild("Label", true)
+	local body = atm and atm:FindFirstChild("Body")
+	local prompt = body and body:FindFirstChild("AtmPrompt")
+	local claw = model:FindFirstChild("ClawMachine")
+	local showroom = model:FindFirstChild("Showroom")
+	local pad = model:FindFirstChild("MachinePad")
+	if
+		type(index) ~= "number"
+		or typeof(origin) ~= "CFrame"
+		or typeof(color) ~= "Color3"
+		or not (signLabel and signLabel:IsA("TextLabel"))
+		or not (screenLabel and screenLabel:IsA("TextLabel"))
+		or not (prompt and prompt:IsA("ProximityPrompt"))
+		or not (claw and claw:IsA("Folder"))
+		or not (showroom and showroom:IsA("Folder"))
+		or not (pad and pad:IsA("BasePart"))
+	then
+		warn("[PlotService] " .. model:GetFullName() .. " is missing parts; rebuild the map (see BuildMap)")
+		return nil
+	end
+	return {
+		Index = index,
+		Owner = nil,
+		Model = model,
+		Origin = origin,
+		Color = color,
+		SignLabel = signLabel,
+		AtmScreenLabel = screenLabel,
+		AtmPrompt = prompt,
+		ClawFolder = claw,
+		ShowroomFolder = showroom,
+		MachinePad = pad,
+	}
 end
 
 function PlotService.UpdateAtmDisplay(plot: PlotRecord, bankCash: number)
@@ -797,14 +843,14 @@ function PlotService.ReleasePlot(player: Player)
 	PlotService.RebuildShowroom(plot, { ["1"] = { ["1"] = true } }, 1)
 end
 
-function PlotService.Start()
-	if Started then
-		return
-	end
-	Started = true
-
-	PlazaFolder =
-		Plaza.Build(GameConfig.GameName, GameConfig.PlotSpacingX, GameConfig.PlotsPerRow, GameConfig.PlotSpacingZ / 2)
+-- EDIT-TIME ONLY. Builds the static map (plaza + 8 plot lots with their default preview) into Workspace,
+-- replacing any existing one. The map is saved in the place; the server never builds it. To rebuild after
+-- changing the art or layout, run in Studio's command bar (Edit mode), then save the place:
+--   local S = game.ServerScriptService.Server.Services
+--   require(S.Parent.World.ArtKit).Load(); require(S.PlotService).BuildMap()
+--   game.ReplicatedStorage.ArtKit:Destroy()
+function PlotService.BuildMap()
+	Plaza.Build(GameConfig.GameName, GameConfig.PlotSpacingX, GameConfig.PlotsPerRow, GameConfig.PlotSpacingZ / 2)
 
 	local existingPlots = Workspace:FindFirstChild("Plots")
 	if existingPlots then
@@ -812,10 +858,8 @@ function PlotService.Start()
 	end
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"
-	plotsFolder.Parent = Workspace
-	PlotsFolder = plotsFolder
 
-	-- Arrange 8 plots in 2 symmetric rows of 4 facing the central walkway
+	-- 8 plots in 2 symmetric rows of 4 facing the central walkway
 	local halfSpan = (GameConfig.PlotsPerRow - 1) * GameConfig.PlotSpacingX / 2
 	local plotIndex = 1
 	for row = 0, 1 do
@@ -826,10 +870,37 @@ function PlotService.Start()
 				break
 			end
 			local x = (col * GameConfig.PlotSpacingX) - halfSpan
-			local origin = CFrame.new(x, 0, z) * CFrame.Angles(0, facingAngle, 0)
-			table.insert(Plots, createPlot(plotsFolder, plotIndex, origin))
+			createPlot(plotsFolder, plotIndex, CFrame.new(x, 0, z) * CFrame.Angles(0, facingAngle, 0))
 			plotIndex += 1
 		end
+	end
+	plotsFolder.Parent = Workspace
+end
+
+-- Runtime: adopts the map saved in the place (Workspace.Plaza and Workspace.Plots)
+function PlotService.Start()
+	if Started then
+		return
+	end
+	Started = true
+
+	local plaza = Workspace:FindFirstChild("Plaza")
+	PlazaFolder = if plaza and plaza:IsA("Folder") then plaza else nil
+	local plotsFolder = Workspace:FindFirstChild("Plots")
+	if not PlazaFolder or not (plotsFolder and plotsFolder:IsA("Folder")) then
+		warn("[PlotService] The map is missing from Workspace (Plaza / Plots). Rebuild it with PlotService.BuildMap.")
+	end
+	if plotsFolder and plotsFolder:IsA("Folder") then
+		PlotsFolder = plotsFolder
+		for _, model in plotsFolder:GetChildren() do
+			local record = if model:IsA("Model") then adoptPlot(model) else nil
+			if record then
+				table.insert(Plots, record)
+			end
+		end
+		table.sort(Plots, function(a, b)
+			return a.Index < b.Index
+		end)
 	end
 
 	-- Respawn players onto their assigned plot
