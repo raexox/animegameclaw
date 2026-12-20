@@ -4,6 +4,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
+local UIController =
+	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI"):WaitForChild("FwjelaaUIController"))
 
 local Controllers = script:WaitForChild("Controllers")
 local HudController = require(Controllers:WaitForChild("HudController"))
@@ -38,23 +40,14 @@ local function bootstrap()
 	SoundJuiceController.Start()
 
 	-- Wire controller callbacks
-	HudController.SetOnClawClicked(function()
-		InventoryController.SetVisible(false)
-		IndexController.SetVisible(false)
-		ShowroomController.CloseAll()
-		ClawController.ToggleClawMode()
-	end)
-	HudController.SetOnInventoryClicked(function()
-		ClawController.ExitClawMode()
-		IndexController.SetVisible(false)
-		ShowroomController.CloseAll()
-		InventoryController.Toggle()
-	end)
-	HudController.SetOnIndexClicked(function()
-		ClawController.ExitClawMode()
-		InventoryController.SetVisible(false)
-		ShowroomController.CloseAll()
-		IndexController.Toggle()
+	HudController.SetOnClawClicked(ClawController.ToggleClawMode)
+	HudController.AddLauncher("Inventory", "Figures", "star", "daily", 1)
+	HudController.AddLauncher("Machines", "Machines", "crown", "rebirth", 2)
+	-- Any kit window opening leaves claw mode
+	UIController.onChanged(function(_name: string, isOpen: boolean)
+		if isOpen then
+			ClawController.ExitClawMode()
+		end
 	end)
 	InventoryController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnToast(HudController.ShowToast)

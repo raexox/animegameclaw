@@ -1,0 +1,96 @@
+--!strict
+-- "My Figures" window layout (fwjelaa UI kit, theme daily / Bubblegum). Layout only: InventoryController
+-- fills the grid and decides each card's action.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local FigureConfig = Shared.FigureConfig
+local Format = Shared.Format
+local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
+local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
+local C = require(UI:WaitForChild("FwjelaaUIComponents"))
+
+export type Refs = {
+	Window: C.Window,
+	Grid: Frame,
+	Empty: TextLabel,
+}
+
+local CARD = Vector2.new(200, 214)
+
+local InventoryView = {}
+
+function InventoryView.build(name: string): Refs
+	local window = C.Window({ name = name, title = "My Figures", theme = "daily", icon = "star" })
+
+	local empty = C.Text("body", "No figures yet! Win a capsule from your claw machine.", {
+		color = Theme.Palette.textMid,
+		size = UDim2.new(1, 0, 0, 60),
+		wrap = true,
+		layoutOrder = 1,
+		parent = window.body,
+	})
+
+	local grid = Instance.new("Frame")
+	grid.Name = "Grid"
+	grid.BackgroundTransparency = 1
+	grid.Size = UDim2.fromScale(1, 0)
+	grid.AutomaticSize = Enum.AutomaticSize.Y
+	grid.LayoutOrder = 2
+	grid.Parent = window.body
+	C.Grid(grid, CARD, Theme.Space.md)
+
+	return { Window = window, Grid = grid, Empty = empty }
+end
+
+-- Rarity pill in the rarity's own colour, always with its name (never colour alone). Shared by every view.
+function InventoryView.rarityPill(rarityId: FigureConfig.RarityId, props: C.PillProps?): Frame
+	local rarity = FigureConfig.Rarities[rarityId]
+	local pill = C.Pill(rarity.DisplayName:upper(), props)
+	local gradient = pill:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient:Destroy()
+	end
+	pill.BackgroundColor3 = rarity.Color
+	local label = pill:FindFirstChildOfClass("TextLabel")
+	if label then
+		label.TextColor3 = Theme.Palette.textHi
+	end
+	return pill
+end
+
+-- One figure card: rarity pill (colour + name, never colour alone), name, income, and an action button
+-- the controller configures. Returns the button.
+function InventoryView.card(parent: Instance, order: number, fig: FigureConfig.FigureDefinition): C.Button
+	local rarity = FigureConfig.Rarities[fig.Rarity]
+	local card = C.Card({
+		name = "Card_" .. order,
+		size = UDim2.fromOffset(CARD.X, CARD.Y),
+		featured = rarity.Order >= 4,
+		layoutOrder = order,
+		parent = parent,
+	})
+	InventoryView.rarityPill(fig.Rarity, { layoutOrder = 1, parent = card.content })
+	C.Text("title", fig.DisplayName, {
+		size = UDim2.new(1, 0, 0, 56),
+		wrap = true,
+		layoutOrder = 2,
+		parent = card.content,
+	})
+	C.Text("small", Format.CashPerSec(fig.BaseIncomePerSec), {
+		color = Theme.Roles.go.top,
+		size = UDim2.new(1, 0, 0, 22),
+		layoutOrder = 3,
+		parent = card.content,
+	})
+	return C.Button({
+		text = "",
+		role = "neutral",
+		size = UDim2.fromOffset(172, 48),
+		layoutOrder = 4,
+		parent = card.content,
+	})
+end
+
+return InventoryView

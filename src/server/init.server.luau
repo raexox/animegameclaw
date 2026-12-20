@@ -6,6 +6,7 @@ local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
 
 local Services = script:WaitForChild("Services")
+local ArtKit = require(script:WaitForChild("World"):WaitForChild("ArtKit"))
 local RemoteService = require(Services:WaitForChild("RemoteService"))
 local DataService = require(Services:WaitForChild("DataService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
@@ -46,7 +47,8 @@ local function bootstrap()
 	-- 1. Create remotes first so clients never infinite-yield
 	RemoteService.Start()
 
-	-- 2. Build arcade plaza and 8 plot shells
+	-- 2. Load the Blender art kit by asset id, then build the plaza and 8 plot shells from it
+	ArtKit.Load()
 	PlotService.Start()
 	ClawService.Start()
 	ShowroomService.Start()

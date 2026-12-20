@@ -8,6 +8,7 @@ local MachineConfig = require(Modules:WaitForChild("MachineConfig"))
 local FigureConfig = require(Modules:WaitForChild("FigureConfig"))
 local Remotes = require(Modules:WaitForChild("Remotes"))
 local Format = require(Modules:WaitForChild("Format"))
+local ArtConfig = require(Modules:WaitForChild("ArtConfig"))
 
 local Shared = {
 	Config = Config,
@@ -16,6 +17,7 @@ local Shared = {
 	FigureConfig = FigureConfig,
 	Remotes = Remotes,
 	Format = Format,
+	ArtConfig = ArtConfig,
 }
 
 return Shared

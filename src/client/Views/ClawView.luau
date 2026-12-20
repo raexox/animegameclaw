@@ -1,0 +1,251 @@
+--!strict
+-- Claw-mode screen (fwjelaa UI kit): machine plate top-centre, EXIT/REFILL top-right, d-pad bottom-left,
+-- DROP bottom-right (the one green action), and the prize reveal. Layout only: ClawController drives it.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local FigureConfig = Shared.FigureConfig
+local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
+local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
+local C = require(UI:WaitForChild("FwjelaaUIComponents"))
+local InventoryView = require(script.Parent:WaitForChild("InventoryView"))
+
+local P = Theme.Palette
+
+export type Refs = {
+	Gui: ScreenGui,
+	MachineName: TextLabel,
+	Capsules: TextLabel,
+	Tries: TextLabel,
+	Tutorial: Frame,
+	Exit: C.Button,
+	Refill: C.Button,
+	Up: C.Button,
+	Down: C.Button,
+	Left: C.Button,
+	Right: C.Button,
+	Drop: C.Button,
+	Reveal: Frame,
+	RevealCard: C.Card,
+	RevealScale: UIScale,
+	RevealRays: C.Sunburst,
+	RevealPillSlot: Frame,
+	RevealNew: Frame,
+	RevealName: TextLabel,
+	RevealIncome: TextLabel,
+	RevealOk: C.Button,
+}
+
+local ClawView = {}
+
+local function pillLabel(pill: Frame): TextLabel
+	return pill:FindFirstChildOfClass("TextLabel") :: TextLabel
+end
+
+local function padButton(parent: Instance, glyph: string, x: number, y: number): C.Button
+	return C.Button({
+		text = glyph,
+		role = "neutral",
+		textStyle = "title",
+		size = UDim2.fromOffset(68, 68),
+		position = UDim2.fromOffset(x, y),
+		parent = parent,
+	})
+end
+
+function ClawView.build(): Refs
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ClawanimeClawUI"
+	gui.DisplayOrder = 20
+	gui.Enabled = false
+	gui.ResetOnSpawn = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	-- Machine plate: name on a dusk slab, capsule and try counts as pills underneath
+	local plate = Instance.new("Frame")
+	plate.Name = "MachinePlate"
+	plate.AnchorPoint = Vector2.new(0.5, 0)
+	plate.Position = UDim2.new(0.5, 0, 0, 12)
+	plate.Size = UDim2.new(1, -372, 0, 52) -- clears EXIT/REFILL on both sides
+	plate.BackgroundColor3 = P.dusk
+	plate.Parent = gui
+	local plateMax = Instance.new("UISizeConstraint")
+	plateMax.MaxSize = Vector2.new(460, 52)
+	plateMax.Parent = plate
+	C.corner(plate, UDim.new(0, 16))
+	local plateStroke = C.outline(plate, 3)
+	plateStroke.Color = P.gold
+	local machineName = C.Text("title", "", {
+		size = UDim2.new(1, -24, 1, -10),
+		position = UDim2.fromOffset(12, 5),
+		scaled = true,
+		parent = plate,
+	})
+
+	local counts = Instance.new("Frame")
+	counts.Name = "Counts"
+	counts.AnchorPoint = Vector2.new(0.5, 0)
+	counts.Position = UDim2.new(0.5, 0, 0, 72)
+	counts.Size = UDim2.new(1, -372, 0, 30)
+	counts.BackgroundTransparency = 1
+	counts.Parent = gui
+	C.list(counts, Enum.FillDirection.Horizontal, Theme.Space.sm)
+	local capsules = C.Pill("", { role = "info", layoutOrder = 1, parent = counts })
+	local tries = C.Pill("", { role = "premium", layoutOrder = 2, parent = counts })
+	local tutorial = C.Pill("\u{2605} FIRST GRAB GUARANTEED!", {
+		role = "go",
+		anchor = Vector2.new(0.5, 0),
+		position = UDim2.new(0.5, 0, 0, 112),
+		parent = gui,
+	})
+
+	-- Top-right actions
+	local exit = C.Button({
+		name = "Exit",
+		text = "EXIT",
+		role = "danger",
+		icon = "close",
+		size = UDim2.fromOffset(150, 56),
+		anchor = Vector2.new(1, 0),
+		position = UDim2.new(1, -16, 0, 12),
+		parent = gui,
+	})
+	local refill = C.Button({
+		name = "Refill",
+		text = "REFILL",
+		role = "info",
+		icon = "gem",
+		size = UDim2.fromOffset(150, 56),
+		anchor = Vector2.new(1, 0),
+		position = UDim2.new(1, -16, 0, 80),
+		parent = gui,
+	})
+
+	-- D-pad
+	local dpad = Instance.new("Frame")
+	dpad.Name = "DPad"
+	dpad.AnchorPoint = Vector2.new(0, 1)
+	dpad.Position = UDim2.new(0, 16, 1, -16)
+	dpad.Size = UDim2.fromOffset(212, 212)
+	dpad.BackgroundTransparency = 1
+	dpad.Parent = gui
+	local hub = Instance.new("Frame")
+	hub.Size = UDim2.fromOffset(60, 60)
+	hub.Position = UDim2.fromOffset(76, 76)
+	hub.BackgroundColor3 = P.duskSunken
+	hub.Parent = dpad
+	C.corner(hub, UDim.new(1, 0))
+	C.outline(hub, 3)
+
+	-- Drop: the focal action
+	local drop = C.Button({
+		name = "Drop",
+		text = "DROP!",
+		role = "go",
+		textStyle = "display",
+		size = UDim2.fromOffset(220, 100),
+		depth = 8,
+		anchor = Vector2.new(1, 1),
+		position = UDim2.new(1, -16, 1, -16),
+		parent = gui,
+	})
+
+	-- Prize reveal: dimmer that swallows input, sunburst, featured card
+	local reveal = Instance.new("TextButton")
+	reveal.Name = "Reveal"
+	reveal.Text = ""
+	reveal.AutoButtonColor = false
+	reveal.Size = UDim2.fromScale(1, 1)
+	reveal.BackgroundColor3 = P.ink
+	reveal.BackgroundTransparency = 0.35
+	reveal.Visible = false
+	reveal.ZIndex = 10
+	reveal.Parent = gui
+	local rays = C.Sunburst({ size = UDim2.fromOffset(620, 620), parent = reveal })
+	local card = C.Card({ name = "PrizeCard", size = UDim2.fromOffset(380, 300), featured = true, layout = "none" })
+	card.root.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.root.Position = UDim2.fromScale(0.5, 0.5)
+	card.root.Parent = reveal
+	local revealScale = Instance.new("UIScale")
+	revealScale.Parent = card.root
+	local pillSlot = Instance.new("Frame")
+	pillSlot.Name = "RarityPill"
+	pillSlot.BackgroundTransparency = 1
+	pillSlot.AnchorPoint = Vector2.new(0.5, 0)
+	pillSlot.Position = UDim2.new(0.5, 0, 0, 6)
+	pillSlot.Size = UDim2.new(1, 0, 0, 30)
+	pillSlot.Parent = card.content
+	C.list(pillSlot, Enum.FillDirection.Horizontal, Theme.Space.sm)
+	local new = C.Pill("NEW!", { role = "danger", rotation = -8, position = UDim2.fromOffset(-24, -26) })
+	new.Parent = card.root
+	new.ZIndex = 5
+	local revealName = C.Text("display", "", {
+		size = UDim2.new(1, 0, 0, 84),
+		position = UDim2.fromOffset(0, 46),
+		wrap = true,
+		parent = card.content,
+	})
+	local revealIncome = C.Text("small", "", {
+		color = Theme.Roles.go.top,
+		size = UDim2.new(1, 0, 0, 26),
+		position = UDim2.fromOffset(0, 136),
+		parent = card.content,
+	})
+	local ok = C.Button({
+		text = "AWESOME!",
+		role = "go",
+		icon = "check",
+		size = UDim2.fromOffset(240, 60),
+		anchor = Vector2.new(0.5, 1),
+		position = UDim2.fromScale(0.5, 1),
+		parent = card.content,
+	})
+
+	local refs: Refs = {
+		Gui = gui,
+		MachineName = machineName,
+		Capsules = pillLabel(capsules),
+		Tries = pillLabel(tries),
+		Tutorial = tutorial,
+		Exit = exit,
+		Refill = refill,
+		Up = padButton(dpad, "\u{25B2}", 72, 0),
+		Down = padButton(dpad, "\u{25BC}", 72, 144),
+		Left = padButton(dpad, "\u{25C0}", 0, 72),
+		Right = padButton(dpad, "\u{25B6}", 144, 72),
+		Drop = drop,
+		Reveal = reveal,
+		RevealCard = card,
+		RevealScale = revealScale,
+		RevealRays = rays,
+		RevealPillSlot = pillSlot,
+		RevealNew = new,
+		RevealName = revealName,
+		RevealIncome = revealIncome,
+		RevealOk = ok,
+	}
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return refs
+end
+
+-- Recolours the reveal for a rarity: pill in the rarity colour (with its name) and rays to match
+function ClawView.setRarity(refs: Refs, rarityId: FigureConfig.RarityId)
+	for _, child in refs.RevealPillSlot:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	InventoryView.rarityPill(rarityId, { parent = refs.RevealPillSlot })
+	local color = FigureConfig.Rarities[rarityId].Color
+	for _, ray in refs.RevealRays.spinner:GetChildren() do
+		if ray:IsA("Frame") then
+			ray.BackgroundColor3 = color
+		end
+	end
+end
+
+return ClawView

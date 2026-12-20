@@ -1,6 +1,5 @@
 --!strict
 
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -11,11 +10,17 @@ local Format = Shared.Format
 local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 
+local World = script.Parent.Parent:WaitForChild("World")
+local ArtKit = require(World:WaitForChild("ArtKit"))
+local BuildKit = require(World:WaitForChild("BuildKit"))
+local Plaza = require(World:WaitForChild("Plaza"))
+
 export type PlotRecord = {
 	Index: number,
 	Owner: Player?,
 	Model: Model,
 	Origin: CFrame,
+	Color: Color3,
 	SignLabel: TextLabel,
 	AtmScreenLabel: TextLabel,
 	AtmPrompt: ProximityPrompt,
@@ -31,22 +36,6 @@ local PlayerPlotMap: { [Player]: PlotRecord } = {}
 local PlazaFolder: Folder? = nil
 local PlotsFolder: Folder? = nil
 local Started = false
-
-local PALETTE = {
-	PlazaFloor = Color3.fromRGB(238, 241, 248),
-	PlazaTrim = Color3.fromRGB(84, 178, 255),
-	PlazaGrass = Color3.fromRGB(108, 206, 118),
-	Pathway = Color3.fromRGB(255, 248, 232),
-	PlotBase = Color3.fromRGB(252, 252, 255),
-	PlotBorderUnclaimed = Color3.fromRGB(168, 178, 198),
-	PlotBorderClaimed = Color3.fromRGB(72, 196, 255),
-	ShowroomFloor = Color3.fromRGB(246, 248, 252),
-	ShowroomWall = Color3.fromRGB(232, 238, 250),
-	BuiltPedestal = Color3.fromRGB(255, 255, 255),
-	BuiltTrim = Color3.fromRGB(82, 188, 255),
-	UnbuiltPad = Color3.fromRGB(205, 214, 230),
-	UnbuiltTrim = Color3.fromRGB(255, 196, 72),
-}
 
 local function makePart(props: {
 	Name: string,
@@ -77,194 +66,6 @@ local function makePart(props: {
 	return part
 end
 
-local function makeSurfaceText(
-	parent: BasePart,
-	face: Enum.NormalId,
-	text: string,
-	textColor: Color3,
-	bgColor: Color3?
-): TextLabel
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "LabelGui"
-	gui.Face = face
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 36
-	gui.LightInfluence = 0.15
-	gui.Parent = parent
-
-	local label = Instance.new("TextLabel")
-	label.Name = "Label"
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = if bgColor then 0 else 1
-	label.BackgroundColor3 = bgColor or Color3.new(1, 1, 1)
-	label.Text = text
-	label.TextColor3 = textColor
-	label.TextScaled = true
-	label.Font = Enum.Font.FredokaOne
-	label.Parent = gui
-
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0.06, 0)
-	pad.PaddingRight = UDim.new(0.06, 0)
-	pad.PaddingTop = UDim.new(0.08, 0)
-	pad.PaddingBottom = UDim.new(0.08, 0)
-	pad.Parent = label
-
-	return label
-end
-
--- Stylized sunny cartoon lighting recipe (warm sun, cool ambient, bloom threshold > 1.2)
-local function applyCartoonLighting()
-	Lighting.ClockTime = 13.5
-	Lighting.Brightness = 2.6
-	Lighting.ColorShift_Top = Color3.fromRGB(255, 240, 214)
-	Lighting.Ambient = Color3.fromRGB(118, 134, 162)
-	Lighting.OutdoorAmbient = Color3.fromRGB(128, 152, 188)
-	Lighting.EnvironmentDiffuseScale = 0.65
-	Lighting.EnvironmentSpecularScale = 0.5
-	Lighting.GlobalShadows = true
-
-	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
-	if not atmosphere then
-		atmosphere = Instance.new("Atmosphere")
-		atmosphere.Parent = Lighting
-	end
-	atmosphere.Density = 0.22
-	atmosphere.Offset = 0.15
-	atmosphere.Color = Color3.fromRGB(186, 224, 255)
-	atmosphere.Decay = Color3.fromRGB(120, 176, 238)
-	atmosphere.Glare = 0.15
-	atmosphere.Haze = 0.4
-
-	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
-	if not bloom then
-		bloom = Instance.new("BloomEffect")
-		bloom.Parent = Lighting
-	end
-	bloom.Intensity = 0.35
-	bloom.Size = 20
-	bloom.Threshold = 1.4
-end
-
-local function buildLeaderboardPedestal(parent: Instance, title: string, accent: Color3, cf: CFrame)
-	local model = Instance.new("Model")
-	model.Name = "Leaderboard_" .. title:gsub("%s+", "")
-	model.Parent = parent
-
-	makePart({
-		Name = "Base",
-		Size = Vector3.new(10, 1.5, 4),
-		CFrame = cf * CFrame.new(0, 0.75, 0),
-		Color = Color3.fromRGB(245, 248, 255),
-		Parent = model,
-	})
-
-	local board = makePart({
-		Name = "Board",
-		Size = Vector3.new(9, 10, 1.2),
-		CFrame = cf * CFrame.new(0, 6.5, 0),
-		Color = Color3.fromRGB(36, 44, 68),
-		Parent = model,
-	})
-
-	local header = makePart({
-		Name = "Header",
-		Size = Vector3.new(9.4, 2, 1.6),
-		CFrame = cf * CFrame.new(0, 12.2, 0),
-		Color = accent,
-		Parent = model,
-	})
-
-	makeSurfaceText(header, Enum.NormalId.Front, title, Color3.new(1, 1, 1))
-	makeSurfaceText(header, Enum.NormalId.Back, title, Color3.new(1, 1, 1))
-	makeSurfaceText(board, Enum.NormalId.Front, "Rankings Loading...\n(Phase 5)", Color3.fromRGB(215, 228, 255))
-end
-
-local function buildPlaza()
-	local existing = Workspace:FindFirstChild("Plaza")
-	if existing then
-		existing:Destroy()
-	end
-
-	local folder = Instance.new("Folder")
-	folder.Name = "Plaza"
-	folder.Parent = Workspace
-	PlazaFolder = folder
-
-	-- Main lush grass ground
-	makePart({
-		Name = "GrassGround",
-		Size = Vector3.new(420, 2, 320),
-		CFrame = CFrame.new(0, -1.2, 0),
-		Color = PALETTE.PlazaGrass,
-		Parent = folder,
-	})
-
-	-- Central walkway between the two rows of 4 plots
-	makePart({
-		Name = "CentralWalkway",
-		Size = Vector3.new(250, 0.4, 34),
-		CFrame = CFrame.new(0, 0.05, 0),
-		Color = PALETTE.Pathway,
-		Parent = folder,
-	})
-
-	makePart({
-		Name = "WalkwayTrimNorth",
-		Size = Vector3.new(250, 0.5, 1.2),
-		CFrame = CFrame.new(0, 0.08, -17.4),
-		Color = PALETTE.PlazaTrim,
-		Parent = folder,
-	})
-	makePart({
-		Name = "WalkwayTrimSouth",
-		Size = Vector3.new(250, 0.5, 1.2),
-		CFrame = CFrame.new(0, 0.08, 17.4),
-		Color = PALETTE.PlazaTrim,
-		Parent = folder,
-	})
-
-	-- Central circular plaza hub
-	makePart({
-		Name = "HubCircle",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.6, 28, 28),
-		CFrame = CFrame.new(0, 0.15, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = PALETTE.PlazaFloor,
-		Parent = folder,
-	})
-
-	-- Spawn location at hub
-	local spawn = Workspace:FindFirstChildOfClass("SpawnLocation")
-	if not spawn then
-		local newSpawn = Instance.new("SpawnLocation")
-		newSpawn.Name = "PlazaSpawn"
-		newSpawn.Anchored = true
-		newSpawn.Neutral = true
-		newSpawn.Size = Vector3.new(10, 0.6, 10)
-		newSpawn.CFrame = CFrame.new(0, 0.55, 0)
-		newSpawn.Color = PALETTE.PlazaTrim
-		newSpawn.Material = Enum.Material.SmoothPlastic
-		newSpawn.TopSurface = Enum.SurfaceType.Smooth
-		newSpawn.Parent = folder
-		spawn = newSpawn
-	else
-		spawn.CFrame = CFrame.new(0, 0.55, 0)
-	end
-
-	-- 4 Global Leaderboard pedestals at the west end of the plaza walkway
-	local boardDefs = {
-		{ Title = "TOP CASH", Color = Color3.fromRGB(58, 198, 112), Offset = Vector3.new(-118, 0, -10) },
-		{ Title = "TOTAL FIGURES", Color = Color3.fromRGB(72, 168, 255), Offset = Vector3.new(-118, 0, 10) },
-		{ Title = "INCOME / SEC", Color = Color3.fromRGB(255, 174, 42), Offset = Vector3.new(118, 0, -10) },
-		{ Title = "HIGHEST FLOOR", Color = Color3.fromRGB(178, 92, 255), Offset = Vector3.new(118, 0, 10) },
-	}
-	for i, def in boardDefs do
-		local rotY = if i <= 2 then math.rad(-90) else math.rad(90)
-		buildLeaderboardPedestal(folder, def.Title, def.Color, CFrame.new(def.Offset) * CFrame.Angles(0, rotY, 0))
-	end
-end
-
 local function buildClawCabinetShell(
 	clawFolder: Folder,
 	origin: CFrame,
@@ -278,94 +79,68 @@ local function buildClawCabinetShell(
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
 	local baseCF = origin * CFrame.new(0, 0.5, -13)
 
-	-- Cabinet base
+	-- Blender art (art/blender/cabinet.py): body = pool colour, frame = tier primary, marquee = tier accent
+	ArtKit.Place("Cab_Body", clawFolder, baseCF, { Color = accent })
+	ArtKit.Place("Cab_Frame", clawFolder, baseCF, { Color = tier.PrimaryColor })
+	ArtKit.Place("Cab_Marquee", clawFolder, baseCF, { Color = tier.AccentColor })
+	ArtKit.Place("Cab_Details", clawFolder, baseCF)
+
+	-- Invisible colliders; ControlDeck also hosts the ClawPrompt (ClawService)
 	makePart({
 		Name = "CabinetBase",
 		Size = Vector3.new(12, 4.2, 9),
 		CFrame = baseCF * CFrame.new(0, 2.1, 0),
 		Color = accent,
+		Transparency = 1,
 		Parent = clawFolder,
 	})
-
-	-- Control deck
 	makePart({
 		Name = "ControlDeck",
 		Size = Vector3.new(12, 1.2, 2.5),
 		CFrame = baseCF * CFrame.new(0, 3.6, -5.2),
-		Color = Color3.fromRGB(255, 255, 255),
+		Color = accent,
+		Transparency = 1,
 		Parent = clawFolder,
 	})
 
-	-- Corner pillars
-	local pillarOffsets = {
-		Vector3.new(-5.6, 8.2, -4.1),
-		Vector3.new(5.6, 8.2, -4.1),
-		Vector3.new(-5.6, 8.2, 4.1),
-		Vector3.new(5.6, 8.2, 4.1),
-	}
-	for i, offset in pillarOffsets do
-		makePart({
-			Name = "Pillar_" .. i,
-			Size = Vector3.new(0.8, 8.2, 0.8),
-			CFrame = baseCF * CFrame.new(offset),
-			Color = tier.PrimaryColor,
+	-- Glass stays a Part so it can be real see-through glass
+	local glass = Color3.fromRGB(214, 244, 255)
+	for _, g in
+		{
+			{ "GlassFront", Vector3.new(10.8, 7.6, 0.2), Vector3.new(0, 8.0, -4.1) },
+			{ "GlassBack", Vector3.new(10.8, 7.6, 0.2), Vector3.new(0, 8.0, 4.1) },
+			{ "GlassLeft", Vector3.new(0.2, 7.6, 7.8), Vector3.new(-5.6, 8.0, 0) },
+			{ "GlassRight", Vector3.new(0.2, 7.6, 7.8), Vector3.new(5.6, 8.0, 0) },
+		}
+	do
+		local pane = makePart({
+			Name = g[1],
+			Size = g[2],
+			CFrame = baseCF * CFrame.new(g[3]),
+			Color = glass,
+			Material = Enum.Material.Glass,
+			Transparency = 0.8,
+			CanCollide = false,
 			Parent = clawFolder,
 		})
+		pane.CastShadow = false
 	end
 
-	-- Clear glass walls
-	makePart({
-		Name = "GlassFront",
-		Size = Vector3.new(10.8, 7.6, 0.25),
-		CFrame = baseCF * CFrame.new(0, 8.0, -4.1),
-		Color = Color3.fromRGB(210, 240, 255),
-		Material = Enum.Material.Glass,
-		Transparency = 0.72,
+	-- Marquee sign sits in the recess modelled into Cab_Details
+	local sign = makePart({
+		Name = "MarqueeSign",
+		Size = Vector3.new(9.6, 1.7, 0.1),
+		CFrame = baseCF * CFrame.new(0, 13, -4.86),
+		Color = BuildKit.Palette.Ink,
 		CanCollide = false,
 		Parent = clawFolder,
 	})
-	makePart({
-		Name = "GlassBack",
-		Size = Vector3.new(10.8, 7.6, 0.25),
-		CFrame = baseCF * CFrame.new(0, 8.0, 4.1),
-		Color = Color3.fromRGB(210, 240, 255),
-		Material = Enum.Material.Glass,
-		Transparency = 0.72,
-		CanCollide = false,
-		Parent = clawFolder,
-	})
-	makePart({
-		Name = "GlassLeft",
-		Size = Vector3.new(0.25, 7.6, 7.8),
-		CFrame = baseCF * CFrame.new(-5.6, 8.0, 0),
-		Color = Color3.fromRGB(210, 240, 255),
-		Material = Enum.Material.Glass,
-		Transparency = 0.72,
-		CanCollide = false,
-		Parent = clawFolder,
-	})
-	makePart({
-		Name = "GlassRight",
-		Size = Vector3.new(0.25, 7.6, 7.8),
-		CFrame = baseCF * CFrame.new(5.6, 8.0, 0),
-		Color = Color3.fromRGB(210, 240, 255),
-		Material = Enum.Material.Glass,
-		Transparency = 0.72,
-		CanCollide = false,
-		Parent = clawFolder,
-	})
-
-	-- Marquee roof
-	local marquee = makePart({
-		Name = "Marquee",
-		Size = Vector3.new(12.8, 2.4, 9.6),
-		CFrame = baseCF * CFrame.new(0, 13.0, 0),
-		Color = tier.AccentColor,
-		Parent = clawFolder,
-	})
-	local title = MachineConfig.GetMachineDisplayName(poolId, subRosterId, tierId)
-	makeSurfaceText(marquee, Enum.NormalId.Front, title, Color3.new(1, 1, 1))
-	makeSurfaceText(marquee, Enum.NormalId.Back, title, Color3.new(1, 1, 1))
+	BuildKit.surfaceText(
+		sign,
+		Enum.NormalId.Front,
+		MachineConfig.GetMachineDisplayName(poolId, subRosterId, tierId):upper(),
+		{ Color = tier.AccentColor, PixelsPerStud = 40 }
+	)
 end
 
 local function getCaseTrimColor(level: number): Color3
@@ -378,7 +153,7 @@ local function getCaseTrimColor(level: number): Color3
 	elseif level >= 2 then
 		return Color3.fromRGB(64, 204, 128)
 	end
-	return PALETTE.BuiltTrim
+	return Color3.fromRGB(82, 188, 255)
 end
 
 local function makePrompt(
@@ -414,6 +189,22 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 	local figModel = Instance.new("Model")
 	figModel.Name = "FigurePreview"
 	figModel.Parent = slotModel
+
+	-- Finished chibi art stands on the case trim; stand tinted by rarity, outfit by the figure accent
+	local art = Shared.ArtConfig.Figures[fig.Id]
+	if art and ArtKit.Has("Fig_Chibi") then
+		local figCF = slotCF * CFrame.new(0, 3.4, 0)
+		ArtKit.Place("Fig_Stand", figModel, figCF, { Color = rarity.Color })
+		local body = ArtKit.Place("Fig_Chibi", figModel, figCF)
+		ArtKit.Place("Fig_ChibiOutfit", figModel, figCF, { Color = fig.AccentColor })
+		ArtKit.Place("Fig_ChibiHair", figModel, figCF, { Color = art.Hair })
+		local glow = Instance.new("PointLight")
+		glow.Color = rarity.Color
+		glow.Brightness = math.min(2.2, 0.6 + (rarity.Order * 0.2) + (level * 0.08))
+		glow.Range = 8
+		glow.Parent = body
+		return
+	end
 
 	-- Glowing rarity base ring
 	makePart({
@@ -482,6 +273,33 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 	light.Parent = torso
 end
 
+-- Floating label for cases and pads: readable from the walkway, unlike text on a horizontal top face
+local function billboard(adornee: BasePart, text: string, offsetY: number, color: Color3?): TextLabel
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "LabelGui"
+	gui.Size = UDim2.fromScale(6, 1.6)
+	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.MaxDistance = 60
+	gui.LightInfluence = 0
+	gui.Adornee = adornee
+	gui.Parent = adornee
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = color or Color3.new(1, 1, 1)
+	label.TextScaled = true
+	label.Font = Enum.Font.FredokaOne
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = BuildKit.Palette.Ink
+	stroke.Thickness = 2.5
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Parent = label
+	return label
+end
+
 local function buildCaseSlot(
 	floorFolder: Folder,
 	floorOrigin: CFrame,
@@ -506,48 +324,33 @@ local function buildCaseSlot(
 	slotModel:SetAttribute("CaseLevel", level)
 	slotModel.Parent = floorFolder
 
+	local caseAttrs = { FloorNumber = floorNumber, CaseIndex = caseIndex }
+
 	if isBuilt then
-		local trimColor = getCaseTrimColor(level)
+		ArtKit.Place("Case_Base", slotModel, slotCF)
+		ArtKit.Place("Case_Trim", slotModel, slotCF, { Color = getCaseTrimColor(level) })
+		local glass = ArtKit.Place("Case_Glass", slotModel, slotCF, { Material = Enum.Material.Glass, Shadow = false })
+		if glass then
+			glass.Transparency = 0.75
+		end
+		-- Invisible collider that also hosts the prompt and the label
 		local pedestal = makePart({
 			Name = "Pedestal",
-			Size = Vector3.new(5.4, 3.2, 5.4),
-			CFrame = slotCF * CFrame.new(0, 1.6, 0),
-			Color = PALETTE.BuiltPedestal,
-			Parent = slotModel,
-		})
-		makePart({
-			Name = "Trim",
-			Size = Vector3.new(5.8, 0.5, 5.8),
-			CFrame = slotCF * CFrame.new(0, 3.2, 0),
-			Color = trimColor,
-			Parent = slotModel,
-		})
-		makePart({
-			Name = "GlassCover",
-			Size = Vector3.new(4.8, 5.4, 4.8),
-			CFrame = slotCF * CFrame.new(0, 6.1, 0),
-			Color = Color3.fromRGB(214, 244, 255),
-			Material = Enum.Material.Glass,
-			Transparency = 0.78,
-			CanCollide = false,
-			Parent = slotModel,
-		})
-		local cap = makePart({
-			Name = "Cap",
-			Size = Vector3.new(5.2, 0.4, 5.2),
-			CFrame = slotCF * CFrame.new(0, 9.0, 0),
-			Color = trimColor,
+			Size = Vector3.new(5.2, 9.6, 5.2),
+			CFrame = slotCF * CFrame.new(0, 4.8, 0),
+			Color = Color3.new(1, 1, 1),
+			Transparency = 1,
 			Parent = slotModel,
 		})
 
 		if placedFig then
 			buildFigurePreview(slotModel, slotCF, placedFig, level)
 			local rate = math.floor(placedFig.BaseIncomePerSec * GameConfig.GetCaseLevelIncomeMultiplier(level) + 0.5)
-			makeSurfaceText(
-				cap,
-				Enum.NormalId.Top,
+			billboard(
+				pedestal,
 				("%s\nLv.%d • %s"):format(placedFig.DisplayName, level, Format.CashPerSec(rate)),
-				Color3.new(1, 1, 1)
+				6.2,
+				FigureConfig.Rarities[placedFig.Rarity].Color
 			)
 			if ownerUserId then
 				makePrompt(
@@ -556,45 +359,34 @@ local function buildCaseSlot(
 					"Manage Case",
 					placedFig.DisplayName .. " (Lv." .. level .. ")",
 					ownerUserId,
-					{
-						FloorNumber = floorNumber,
-						CaseIndex = caseIndex,
-					}
+					caseAttrs
 				)
 			end
 		else
-			makeSurfaceText(cap, Enum.NormalId.Top, "OPEN\nLv." .. tostring(level), Color3.new(1, 1, 1))
+			billboard(pedestal, "EMPTY\nLv." .. tostring(level), 6.2)
 			if ownerUserId then
 				makePrompt(
 					pedestal,
 					"ManageCasePrompt",
 					"Place Figure",
-					"Display Case #" .. tostring(caseIndex),
+					"Display Case #" .. caseIndex,
 					ownerUserId,
-					{
-						FloorNumber = floorNumber,
-						CaseIndex = caseIndex,
-					}
+					caseAttrs
 				)
 			end
 		end
 	else
+		ArtKit.Place("Case_Pad", slotModel, slotCF)
 		local pad = makePart({
 			Name = "UnbuiltPad",
 			Size = Vector3.new(5.4, 0.6, 5.4),
 			CFrame = slotCF * CFrame.new(0, 0.3, 0),
-			Color = PALETTE.UnbuiltPad,
-			Parent = slotModel,
-		})
-		makePart({
-			Name = "Trim",
-			Size = Vector3.new(5.8, 0.3, 5.8),
-			CFrame = slotCF * CFrame.new(0, 0.15, 0),
-			Color = PALETTE.UnbuiltTrim,
+			Color = Color3.new(1, 1, 1),
+			Transparency = 1,
 			Parent = slotModel,
 		})
 		local cost = GameConfig.GetDisplayCaseBuildCost(floorNumber, caseIndex)
-		makeSurfaceText(pad, Enum.NormalId.Top, "BUY\n" .. Format.Cash(cost), Color3.fromRGB(54, 62, 82))
+		billboard(pad, "BUILD\n" .. Format.Cash(cost), 2.6, BuildKit.Palette.Gold)
 		if ownerUserId then
 			makePrompt(
 				pad,
@@ -602,13 +394,46 @@ local function buildCaseSlot(
 				"Build " .. Format.Cash(cost),
 				"Display Case #" .. tostring(caseIndex),
 				ownerUserId,
-				{
-					FloorNumber = floorNumber,
-					CaseIndex = caseIndex,
-				}
+				caseAttrs
 			)
 		end
 	end
+end
+
+local WALL_H = 15.2 -- matches art/blender/plot.py H
+
+-- Invisible box colliders for one showroom floor (the floor mesh itself never collides)
+local function floorColliders(folder: Folder, floorOrigin: CFrame, withHatch: boolean)
+	local function box(name: string, size: Vector3, pos: Vector3)
+		makePart({
+			Name = name,
+			Size = size,
+			CFrame = floorOrigin * CFrame.new(pos),
+			Color = Color3.new(1, 1, 1),
+			Transparency = 1,
+			Parent = folder,
+		})
+	end
+	if withHatch then
+		-- Leave a 3x3 hole over the ladder below (ladder at x -15.7, z -6)
+		box("Slab", Vector3.new(31, 0.8, 26), Vector3.new(1.5, -0.4, 2.5))
+		box("SlabHatchFront", Vector3.new(3, 0.8, 3.0), Vector3.new(-15.5, -0.4, -9))
+		box("SlabHatchBack", Vector3.new(3, 0.8, 20), Vector3.new(-15.5, -0.4, 5.5))
+		local hatch = makePart({
+			Name = "LadderHatch",
+			Size = Vector3.new(2.8, 0.06, 2.8),
+			CFrame = floorOrigin * CFrame.new(-15.5, 0.04, -6),
+			Color = BuildKit.Palette.Ink,
+			CanCollide = false,
+			Parent = folder,
+		})
+		hatch.CastShadow = false
+	else
+		box("Slab", Vector3.new(34, 0.8, 26), Vector3.new(0, -0.4, 2.5))
+	end
+	box("BackWall", Vector3.new(34, WALL_H, 1), Vector3.new(0, WALL_H / 2, 15))
+	box("WallLeft", Vector3.new(1, WALL_H, 26), Vector3.new(-16.5, WALL_H / 2, 2.5))
+	box("WallRight", Vector3.new(1, WALL_H, 26), Vector3.new(16.5, WALL_H / 2, 2.5))
 end
 
 function PlotService.RebuildShowroom(
@@ -634,23 +459,9 @@ function PlotService.RebuildShowroom(
 		local floorY = (floorNum - 1) * GameConfig.FloorHeight
 		local floorOrigin = plot.Origin * baseOffset * CFrame.new(0, floorY, 0)
 
-		-- Floor slab
-		makePart({
-			Name = "Slab",
-			Size = Vector3.new(34, 0.8, 26),
-			CFrame = floorOrigin * CFrame.new(0, -0.4, 2.5),
-			Color = PALETTE.ShowroomFloor,
-			Parent = floorFolder,
-		})
-
-		-- Back accent wall
-		makePart({
-			Name = "BackWall",
-			Size = Vector3.new(34, GameConfig.FloorHeight - 0.8, 1),
-			CFrame = floorOrigin * CFrame.new(0, (GameConfig.FloorHeight - 0.8) / 2, 15),
-			Color = PALETTE.ShowroomWall,
-			Parent = floorFolder,
-		})
+		ArtKit.Place("Show_Floor", floorFolder, floorOrigin)
+		ArtKit.Place("Show_Accent", floorFolder, floorOrigin, { Color = plot.Color })
+		floorColliders(floorFolder, floorOrigin, floorNum > 1)
 
 		local floorKey = tostring(floorNum)
 		local floorBuilt = builtCases[floorKey] or {}
@@ -674,44 +485,56 @@ function PlotService.RebuildShowroom(
 			buildCaseSlot(floorFolder, floorOrigin, floorNum, caseIdx, isBuilt, placedFig, level, ownerUserId)
 		end
 
-		-- Free Ladder on left wall when multi-story (connects upward to next floor)
+		-- Free ladder up the left wall into the hatch of the floor above
 		if floorNum < totalFloors then
-			local ladder = Instance.new("TrussPart")
-			ladder.Name = "FreeLadder_" .. tostring(floorNum)
-			ladder.Anchored = true
-			ladder.Size = Vector3.new(2, GameConfig.FloorHeight, 2)
-			ladder.CFrame = floorOrigin * CFrame.new(-15.6, GameConfig.FloorHeight / 2, -6)
-			ladder.Color = Color3.fromRGB(255, 198, 64)
-			ladder.Parent = floorFolder
+			local ladderCF = floorOrigin * CFrame.new(-15.7, 0, -6) * CFrame.Angles(0, math.rad(90), 0)
+			ArtKit.Place("Ladder", floorFolder, ladderCF)
+			local truss = Instance.new("TrussPart")
+			truss.Name = "FreeLadder_" .. tostring(floorNum)
+			truss.Anchored = true
+			truss.Size = Vector3.new(2, GameConfig.FloorHeight, 2)
+			truss.CFrame = floorOrigin * CFrame.new(-15, GameConfig.FloorHeight / 2, -6)
+			truss.Transparency = 1
+			truss.Parent = floorFolder
 		end
 
-		-- Elevator door on right back corner
-		local elevColor = if elevatorUnlocked then Color3.fromRGB(64, 178, 255) else Color3.fromRGB(132, 142, 162)
+		-- Elevator in the right back corner: mesh door, invisible prompt host, sign above
+		local elevCF = floorOrigin * CFrame.new(13.5, 0, 13.8)
+		ArtKit.Place("Elev_Door", floorFolder, elevCF)
 		local elevDoor = makePart({
 			Name = "ElevatorDoor_" .. tostring(floorNum),
 			Size = Vector3.new(5.2, 8.5, 1.2),
-			CFrame = floorOrigin * CFrame.new(13.5, 4.25, 13.8),
-			Color = elevColor,
+			CFrame = elevCF * CFrame.new(0, 4.25, 0),
+			Color = Color3.new(1, 1, 1),
+			Transparency = 1,
+			Parent = floorFolder,
+		})
+		local elevSign = makePart({
+			Name = "ElevatorSign",
+			Size = Vector3.new(5.6, 1.8, 0.1),
+			CFrame = elevCF * CFrame.new(0, 10.2, -0.3),
+			Color = BuildKit.Palette.Ink,
+			CanCollide = false,
 			Parent = floorFolder,
 		})
 		if elevatorUnlocked then
-			makeSurfaceText(
-				elevDoor,
+			BuildKit.surfaceText(
+				elevSign,
 				Enum.NormalId.Front,
-				"ELEVATOR\nFLOOR " .. tostring(floorNum),
-				Color3.new(1, 1, 1)
+				"ELEVATOR • " .. floorNum,
+				{ Color = BuildKit.Palette.Gold }
 			)
 			if ownerUserId then
-				makePrompt(elevDoor, "ElevatorPrompt", "Use Elevator", "Floor " .. tostring(floorNum), ownerUserId, {
+				makePrompt(elevDoor, "ElevatorPrompt", "Use Elevator", "Floor " .. floorNum, ownerUserId, {
 					FloorNumber = floorNum,
 				})
 			end
 		else
-			makeSurfaceText(
-				elevDoor,
+			BuildKit.surfaceText(
+				elevSign,
 				Enum.NormalId.Front,
-				"ELEVATOR\nLOCKED\n" .. Format.Cash(GameConfig.ElevatorUnlockCost),
-				Color3.new(1, 1, 1)
+				"LOCKED " .. Format.Cash(GameConfig.ElevatorUnlockCost),
+				{ Color = Color3.fromRGB(176, 169, 221) }
 			)
 			if ownerUserId then
 				makePrompt(
@@ -720,28 +543,25 @@ function PlotService.RebuildShowroom(
 					"Unlock " .. Format.Cash(GameConfig.ElevatorUnlockCost),
 					"Cash Elevator",
 					ownerUserId,
-					{
-						FloorNumber = floorNum,
-					}
+					{ FloorNumber = floorNum }
 				)
 			end
 		end
 
-		-- Next floor expansion sign at back center of top floor once all 6 cases on this floor are built
+		-- Next floor expansion sign on the back wall once all 6 cases on the top floor are built
 		if floorNum == totalFloors and builtCount >= GameConfig.CasesPerFloor and ownerUserId then
 			local nextCost = GameConfig.GetFloorCost(totalFloors)
 			local floorSign = makePart({
 				Name = "BuyFloorPad",
-				Size = Vector3.new(8.5, 4.2, 1.2),
-				CFrame = floorOrigin * CFrame.new(0, 3.2, 13.8),
-				Color = Color3.fromRGB(58, 198, 112),
+				Size = Vector3.new(8.5, 4.2, 0.6),
+				CFrame = floorOrigin * CFrame.new(0, 3.2, 14.2),
+				Color = Color3.fromRGB(37, 199, 115),
 				Parent = floorFolder,
 			})
-			makeSurfaceText(
+			BuildKit.surfaceText(
 				floorSign,
 				Enum.NormalId.Front,
-				("BUY FLOOR %d\n%s"):format(totalFloors + 1, Format.Cash(nextCost)),
-				Color3.new(1, 1, 1)
+				("BUY FLOOR %d\n%s"):format(totalFloors + 1, Format.Cash(nextCost))
 			)
 			makePrompt(
 				floorSign,
@@ -750,6 +570,16 @@ function PlotService.RebuildShowroom(
 				"Floor Expansion",
 				ownerUserId
 			)
+		end
+
+		-- Roof and name billboard sit on the top floor; the SignBoard part moves up with it
+		if floorNum == totalFloors then
+			ArtKit.Place("Show_Roof", floorFolder, floorOrigin)
+			ArtKit.Place("Show_RoofTint", floorFolder, floorOrigin, { Color = plot.Color })
+			local signBoard = plot.Model:FindFirstChild("SignBoard")
+			if signBoard and signBoard:IsA("BasePart") then
+				signBoard.CFrame = floorOrigin * CFrame.new(0, WALL_H + 7, -7.5)
+			end
 		end
 	end
 end
@@ -760,89 +590,73 @@ local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRe
 	model:SetAttribute("PlotIndex", index)
 	model.Parent = parent
 
-	-- Ground pad & border
+	local plotColor = BuildKit.PlotColors[(index - 1) % #BuildKit.PlotColors + 1]
+
+	-- Lot art: paving + machine pad, curb in the plot colour
+	ArtKit.Place("Plot_Lot", model, origin)
+	ArtKit.Place("Plot_LotTrim", model, origin, { Color = plotColor })
+
+	-- BasePad is the walkable collider; ClawController and ConstructionFx derive the plot frame from it
 	makePart({
 		Name = "BasePad",
 		Size = Vector3.new(GameConfig.PlotWidth, 0.5, GameConfig.PlotDepth),
 		CFrame = origin * CFrame.new(0, 0.25, 0),
-		Color = PALETTE.PlotBase,
+		Color = Color3.new(1, 1, 1),
+		Transparency = 1,
 		Parent = model,
 	})
 
-	local border = makePart({
-		Name = "FrontBorder",
-		Size = Vector3.new(GameConfig.PlotWidth + 1.2, 0.6, 1.2),
-		CFrame = origin * CFrame.new(0, 0.25, -GameConfig.PlotDepth / 2),
-		Color = PALETTE.PlotBorderUnclaimed,
-		Parent = model,
-	})
-
-	-- Front sign arch (raised & positioned cleanly so it never blocks the claw camera)
-	makePart({
-		Name = "SignPostLeft",
-		Size = Vector3.new(0.8, 16, 0.8),
-		CFrame = origin * CFrame.new(-10.5, 8, -22.5),
-		Color = Color3.fromRGB(255, 255, 255),
-		Parent = model,
-	})
-	makePart({
-		Name = "SignPostRight",
-		Size = Vector3.new(0.8, 16, 0.8),
-		CFrame = origin * CFrame.new(10.5, 8, -22.5),
-		Color = Color3.fromRGB(255, 255, 255),
-		Parent = model,
-	})
+	-- Owner name: sits in the roof billboard frame (RebuildShowroom moves it to the top floor)
 	local signBoard = makePart({
 		Name = "SignBoard",
-		Size = Vector3.new(22, 3.2, 1.0),
-		CFrame = origin * CFrame.new(0, 16.5, -22.5),
-		Color = PALETTE.PlotBorderClaimed,
+		Size = Vector3.new(21.6, 4.8, 0.1),
+		CFrame = origin * CFrame.new(0, 23, 1.5),
+		Color = BuildKit.Palette.Ink,
+		CanCollide = false,
 		Parent = model,
 	})
-	if not model:GetAttribute("OwnerUserId") then
-		signBoard.Color = PALETTE.PlotBorderUnclaimed
-	end
-	local signLabel = makeSurfaceText(signBoard, Enum.NormalId.Front, "OPEN PLOT " .. index, Color3.new(1, 1, 1))
-	makeSurfaceText(signBoard, Enum.NormalId.Back, "PLOT " .. index, Color3.new(1, 1, 1))
+	local signLabel = BuildKit.surfaceText(signBoard, Enum.NormalId.Front, "OPEN PLOT " .. index, {
+		Color = plotColor,
+		PixelsPerStud = 24,
+		StrokeThickness = 4,
+	})
 
 	local machinePad = makePart({
 		Name = "MachinePad",
 		Size = Vector3.new(14, 0.3, 11),
-		CFrame = origin * CFrame.new(0, 0.6, -13),
-		Color = Color3.fromRGB(228, 236, 250),
+		CFrame = origin * CFrame.new(0, 0.65, -13),
+		Color = Color3.new(1, 1, 1),
+		Transparency = 1,
 		Parent = model,
 	})
 
-	-- Stylized Plot ATM Kiosk (passive income bank account withdrawal)
+	-- Plot ATM kiosk (passive income bank withdrawal)
 	local atmModel = Instance.new("Model")
 	atmModel.Name = "PlotATM"
 	atmModel.Parent = model
 
 	local atmCF = origin * CFrame.new(-13.5, 0.5, -13)
+	ArtKit.Place("Atm_Body", atmModel, atmCF)
 	local atmBody = makePart({
 		Name = "Body",
 		Size = Vector3.new(4.2, 7.6, 3.0),
 		CFrame = atmCF * CFrame.new(0, 3.8, 0),
-		Color = Color3.fromRGB(58, 198, 112),
-		Parent = atmModel,
-	})
-	makePart({
-		Name = "TrimTop",
-		Size = Vector3.new(4.6, 1.0, 3.4),
-		CFrame = atmCF * CFrame.new(0, 7.9, 0),
-		Color = Color3.fromRGB(36, 46, 68),
+		Color = Color3.new(1, 1, 1),
+		Transparency = 1,
 		Parent = atmModel,
 	})
 	local atmScreen = makePart({
 		Name = "Screen",
-		Size = Vector3.new(3.4, 2.8, 0.3),
-		CFrame = atmCF * CFrame.new(0, 5.1, -1.48),
-		Color = Color3.fromRGB(28, 42, 62),
+		Size = Vector3.new(3.3, 2.6, 0.1),
+		CFrame = atmCF * CFrame.new(0, 5.1, -1.7),
+		Color = BuildKit.Palette.Ink,
+		CanCollide = false,
 		Parent = atmModel,
 	})
-	local atmScreenLabel =
-		makeSurfaceText(atmScreen, Enum.NormalId.Front, "ATM BANK\n$0", Color3.fromRGB(118, 255, 168))
-	makeSurfaceText(atmBody, Enum.NormalId.Back, "ATM", Color3.new(1, 1, 1))
+	local atmScreenLabel = BuildKit.surfaceText(atmScreen, Enum.NormalId.Front, "ATM BANK\n$0", {
+		Color = Color3.fromRGB(123, 245, 166),
+		StrokeThickness = 2,
+	})
 	local atmPrompt = makePrompt(atmBody, "AtmPrompt", "Withdraw Cash", "Plot ATM", nil)
 
 	local clawFolder = Instance.new("Folder")
@@ -858,6 +672,7 @@ local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRe
 		Owner = nil,
 		Model = model,
 		Origin = origin,
+		Color = plotColor,
 		SignLabel = signLabel,
 		AtmScreenLabel = atmScreenLabel,
 		AtmPrompt = atmPrompt,
@@ -876,7 +691,6 @@ local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRe
 	)
 	PlotService.RebuildShowroom(record, { ["1"] = { ["1"] = true } }, 1)
 
-	border:SetAttribute("Role", "PlotBorder")
 	return record
 end
 
@@ -931,15 +745,6 @@ function PlotService.AssignPlot(
 			plot.AtmPrompt:SetAttribute("OwnerUserId", player.UserId)
 			PlotService.UpdateAtmDisplay(plot, data.BankCash or 0)
 
-			local signBoard = plot.Model:FindFirstChild("SignBoard")
-			if signBoard and signBoard:IsA("BasePart") then
-				signBoard.Color = PALETTE.PlotBorderClaimed
-			end
-			local border = plot.Model:FindFirstChild("FrontBorder")
-			if border and border:IsA("BasePart") then
-				border.Color = PALETTE.PlotBorderClaimed
-			end
-
 			PlotService.UpdateMachineShell(
 				plot,
 				data.CurrentMachine.PoolId,
@@ -982,15 +787,6 @@ function PlotService.ReleasePlot(player: Player)
 	plot.AtmPrompt:SetAttribute("OwnerUserId", nil)
 	PlotService.UpdateAtmDisplay(plot, 0)
 
-	local signBoard = plot.Model:FindFirstChild("SignBoard")
-	if signBoard and signBoard:IsA("BasePart") then
-		signBoard.Color = PALETTE.PlotBorderUnclaimed
-	end
-	local border = plot.Model:FindFirstChild("FrontBorder")
-	if border and border:IsA("BasePart") then
-		border.Color = PALETTE.PlotBorderUnclaimed
-	end
-
 	buildClawCabinetShell(
 		plot.ClawFolder,
 		plot.Origin,
@@ -1007,8 +803,8 @@ function PlotService.Start()
 	end
 	Started = true
 
-	applyCartoonLighting()
-	buildPlaza()
+	PlazaFolder =
+		Plaza.Build(GameConfig.GameName, GameConfig.PlotSpacingX, GameConfig.PlotsPerRow, GameConfig.PlotSpacingZ / 2)
 
 	local existingPlots = Workspace:FindFirstChild("Plots")
 	if existingPlots then

@@ -15,6 +15,9 @@ local Services = script.Parent
 local DataService = require(Services:WaitForChild("DataService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
 local RemoteService = require(Services:WaitForChild("RemoteService"))
+local World = Services.Parent:WaitForChild("World")
+local ArtKit = require(World:WaitForChild("ArtKit"))
+local BuildKit = require(World:WaitForChild("BuildKit"))
 
 type SpawnedBox = {
 	Id: string,
@@ -68,47 +71,13 @@ local function syncLeaderstats(player: Player, data: DataService.PlayerData)
 	end
 end
 
-local function makeBoxPart(
-	parent: Instance,
-	boxId: string,
-	worldCF: CFrame,
-	accentColor: Color3,
-	tierColor: Color3
-): Part
-	local part = Instance.new("Part")
-	part.Name = boxId
-	part.Anchored = true
-	part.CanCollide = false
-	part.Size = BOX_SIZE
-	part.CFrame = worldCF
-	part.Color = accentColor
-	part.Material = Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
+-- Prize capsule from the Blender kit: white bottom half is the BoxId part, tinted top half is its child.
+-- Both halves pivot on the capsule centre, so the client moves them with PivotTo.
+local function makeBoxPart(parent: Instance, boxId: string, worldCF: CFrame, accentColor: Color3): BasePart
+	local part: BasePart = ArtKit.Place("Capsule_Bottom", parent, worldCF, { Name = boxId })
+		or BuildKit.ball(parent, boxId, BOX_SIZE.X, worldCF, accentColor, { Collide = false })
 	part:SetAttribute("BoxId", boxId)
-	part.Parent = parent
-
-	-- Cross ribbon stripe on top
-	local ribbonX = Instance.new("Part")
-	ribbonX.Name = "RibbonX"
-	ribbonX.Anchored = true
-	ribbonX.CanCollide = false
-	ribbonX.Size = Vector3.new(BOX_SIZE.X + 0.08, BOX_SIZE.Y + 0.08, 0.28)
-	ribbonX.CFrame = worldCF
-	ribbonX.Color = tierColor
-	ribbonX.Material = Enum.Material.Neon
-	ribbonX.Parent = part
-
-	local ribbonZ = Instance.new("Part")
-	ribbonZ.Name = "RibbonZ"
-	ribbonZ.Anchored = true
-	ribbonZ.CanCollide = false
-	ribbonZ.Size = Vector3.new(0.28, BOX_SIZE.Y + 0.08, BOX_SIZE.Z + 0.08)
-	ribbonZ.CFrame = worldCF
-	ribbonZ.Color = tierColor
-	ribbonZ.Material = Enum.Material.Neon
-	ribbonZ.Parent = part
-
+	ArtKit.Place("Capsule_Top", part, worldCF, { Color = accentColor })
 	return part
 end
 
@@ -127,8 +96,8 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		rail.CanCollide = false
 		rail.Size = Vector3.new(10.4, 0.35, 0.45)
 		rail.CFrame = baseCF * CFrame.new(0, 11.4, 0)
-		rail.Color = Color3.fromRGB(235, 240, 248)
-		rail.Material = Enum.Material.Metal
+		rail.Color = BuildKit.Palette.Dusk
+		rail.Material = Enum.Material.SmoothPlastic
 		rail.Parent = rig
 
 		local carriage = Instance.new("Part")
@@ -137,7 +106,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		carriage.CanCollide = false
 		carriage.Size = Vector3.new(1.3, 0.65, 1.3)
 		carriage.CFrame = baseCF * CFrame.new(0, 11.0, 0)
-		carriage.Color = Color3.fromRGB(64, 178, 255)
+		carriage.Color = BuildKit.Palette.Gold
 		carriage.Material = Enum.Material.SmoothPlastic
 		carriage.Parent = rig
 
@@ -151,15 +120,17 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
-		local head = Instance.new("Part")
-		head.Name = "ClawHead"
-		head.Anchored = true
-		head.CanCollide = false
-		head.Size = Vector3.new(1.5, 0.9, 1.5)
-		head.CFrame = baseCF * CFrame.new(0, 9.25, 0)
-		head.Color = Color3.fromRGB(255, 212, 74)
-		head.Material = Enum.Material.SmoothPlastic
-		head.Parent = rig
+		local headCF = baseCF * CFrame.new(0, 9.25, 0)
+		if not ArtKit.Place("Claw_Head", rig, headCF, { Name = "ClawHead" }) then
+			BuildKit.part(
+				rig,
+				"ClawHead",
+				Vector3.new(1.5, 0.9, 1.5),
+				headCF,
+				BuildKit.Palette.Gold,
+				{ Collide = false }
+			)
+		end
 	end
 
 	-- Ensure ProximityPrompt on control deck
@@ -203,7 +174,6 @@ function ClawService.RespawnBoxes(player: Player)
 
 	local machine = data.CurrentMachine
 	local accent = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
-	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
 	local baseCF = getCabinetBaseCF(plot)
 
 	local list: { SpawnedBox } = {}
@@ -232,10 +202,12 @@ function ClawService.RespawnBoxes(player: Player)
 			end
 		end
 
-		local yaw = rng:NextNumber(-0.45, 0.45)
-		local worldCF = baseCF * CFrame.new(localX, CABINET_FLOOR_Y, localZ) * CFrame.Angles(0, yaw, 0)
+		-- Capsules rest at a slight tumble so the pile reads as loose prizes
+		local worldCF = baseCF
+			* CFrame.new(localX, CABINET_FLOOR_Y, localZ)
+			* CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.35, 0.35))
 		local boxId = "Box_" .. tostring(i) .. "_" .. HttpService:GenerateGUID(false):sub(1, 6)
-		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, tier.PrimaryColor)
+		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent)
 		table.insert(list, {
 			Id = boxId,
 			LocalX = localX,
