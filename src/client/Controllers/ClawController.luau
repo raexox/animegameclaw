@@ -694,14 +694,14 @@ function ClawController.Start()
 		local moveX = 0
 		local moveZ = 0
 		if HoldLeft or UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
-			moveX -= 1
+			moveX += 1 -- Camera faces +Z from -Z, so screen-left is +X in cabinet space
 		end
 		if
 			HoldRight
 			or UserInputService:IsKeyDown(Enum.KeyCode.D)
 			or UserInputService:IsKeyDown(Enum.KeyCode.Right)
 		then
-			moveX += 1
+			moveX -= 1 -- Screen-right is -X in cabinet space
 		end
 		if HoldUp or UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
 			moveZ += 1
