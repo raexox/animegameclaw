@@ -1,0 +1,7 @@
+std = "roblox"
+
+[lints]
+unused_variable = "warn"
+shadowing = "warn"
+empty_if = "warn"
+unscoped_variables = "deny"

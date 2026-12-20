@@ -1,0 +1,72 @@
+{
+	"name": "Clawanime",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"$className": "ReplicatedStorage",
+			"$ignoreUnknownInstances": true,
+			"Shared": {
+				"$path": "src/shared",
+				"$ignoreUnknownInstances": true
+			},
+			"Packages": {
+				"$path": {
+					"optional": "Packages"
+				}
+			}
+		},
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"$ignoreUnknownInstances": true,
+			"Server": {
+				"$path": "src/server",
+				"$ignoreUnknownInstances": true
+			},
+			"DevPackages": {
+				"$path": {
+					"optional": "DevPackages"
+				}
+			}
+		},
+		"ServerStorage": {
+			"$className": "ServerStorage",
+			"$ignoreUnknownInstances": true,
+			"ServerAssets": {
+				"$path": {
+					"optional": "assets/server"
+				},
+				"$ignoreUnknownInstances": true
+			}
+		},
+		"StarterPlayer": {
+			"$className": "StarterPlayer",
+			"$ignoreUnknownInstances": true,
+			"StarterPlayerScripts": {
+				"$className": "StarterPlayerScripts",
+				"$ignoreUnknownInstances": true,
+				"Client": {
+					"$path": "src/client",
+					"$ignoreUnknownInstances": true
+				}
+			}
+		},
+		"StarterGui": {
+			"$className": "StarterGui",
+			"$ignoreUnknownInstances": true
+		},
+		"Workspace": {
+			"$className": "Workspace",
+			"$ignoreUnknownInstances": true,
+			"$properties": {
+				"FilteringEnabled": true
+			}
+		},
+		"SoundService": {
+			"$className": "SoundService",
+			"$ignoreUnknownInstances": true,
+			"$properties": {
+				"RespectFilteringEnabled": true
+			}
+		}
+	}
+}

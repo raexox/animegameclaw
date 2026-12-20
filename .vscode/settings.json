@@ -1,0 +1,21 @@
+{
+	"editor.formatOnSave": true,
+	"editor.codeActionsOnSave": {},
+	"files.eol": "\n",
+	"files.exclude": {
+		"build": false,
+		"docs/.obsidian/workspace*.json": true,
+		"docs/.obsidian/cache": true,
+		"docs/.trash": true
+	},
+	"[luau]": {
+		"editor.defaultFormatter": "JohnnyMorganz.stylua"
+	},
+	"[lua]": {
+		"editor.defaultFormatter": "JohnnyMorganz.stylua"
+	},
+	"luau-lsp.sourcemap.enabled": true,
+	"luau-lsp.sourcemap.rojoProjectFile": "default.project.json",
+	"luau-lsp.sourcemap.autogenerate": true,
+	"rojo.defaultProject": "default.project.json"
+}
