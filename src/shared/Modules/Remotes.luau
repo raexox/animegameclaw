@@ -1,0 +1,103 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = {}
+
+Remotes.FolderName = "Remotes"
+
+Remotes.EventNames = {
+	StateUpdated = "StateUpdated",
+	Toast = "Toast",
+	ClawResult = "ClawResult",
+	ConstructionFx = "ConstructionFx",
+	PlotAssigned = "PlotAssigned",
+}
+
+Remotes.FunctionNames = {
+	GetInitialState = "GetInitialState",
+	DropClaw = "DropClaw",
+	RefillMachine = "RefillMachine",
+	RerollMachine = "RerollMachine",
+	ConstructMachine = "ConstructMachine",
+	DirectSelectMachine = "DirectSelectMachine",
+	BuyDisplayCase = "BuyDisplayCase",
+	PlaceFigure = "PlaceFigure",
+	RemoveFigure = "RemoveFigure",
+	UpgradeDisplayCase = "UpgradeDisplayCase",
+	BuyFloor = "BuyFloor",
+	BuyElevator = "BuyElevator",
+	UseElevator = "UseElevator",
+	SellFigure = "SellFigure",
+	WithdrawBank = "WithdrawBank",
+}
+
+function Remotes.GetFolder(): Folder
+	local existing = ReplicatedStorage:FindFirstChild(Remotes.FolderName)
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	return ReplicatedStorage:WaitForChild(Remotes.FolderName) :: Folder
+end
+
+-- Runtime validation helpers (never trust client arguments)
+function Remotes.isFiniteNumber(value: unknown): boolean
+	if typeof(value) ~= "number" then
+		return false
+	end
+	local n = value :: number
+	return n == n and n ~= math.huge and n ~= -math.huge
+end
+
+function Remotes.isNumberInRange(value: unknown, minVal: number, maxVal: number): boolean
+	if not Remotes.isFiniteNumber(value) then
+		return false
+	end
+	local n = value :: number
+	return n >= minVal and n <= maxVal
+end
+
+function Remotes.isPositiveInt(value: unknown, maxVal: number?): boolean
+	if not Remotes.isFiniteNumber(value) then
+		return false
+	end
+	local n = value :: number
+	if n < 1 or math.floor(n) ~= n then
+		return false
+	end
+	if maxVal and n > maxVal then
+		return false
+	end
+	return true
+end
+
+function Remotes.isNonEmptyString(value: unknown, maxLength: number?): boolean
+	if typeof(value) ~= "string" then
+		return false
+	end
+	local s = value :: string
+	local len = #s
+	if len == 0 then
+		return false
+	end
+	if maxLength and len > maxLength then
+		return false
+	end
+	return true
+end
+
+function Remotes.isOptionalString(value: unknown, maxLength: number?): boolean
+	if value == nil then
+		return true
+	end
+	if typeof(value) ~= "string" then
+		return false
+	end
+	local s = value :: string
+	if maxLength and #s > maxLength then
+		return false
+	end
+	return true
+end
+
+return Remotes

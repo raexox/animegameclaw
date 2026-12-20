@@ -3,9 +3,99 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local Remotes = Shared.Remotes
+
+local Controllers = script:WaitForChild("Controllers")
+local HudController = require(Controllers:WaitForChild("HudController"))
+local InventoryController = require(Controllers:WaitForChild("InventoryController"))
+local ClawController = require(Controllers:WaitForChild("ClawController"))
+local ShowroomController = require(Controllers:WaitForChild("ShowroomController"))
+
+local LastIncomePerSec = 0
+
+local function applyState(data: { [string]: any }, incomePerSec: number?)
+	if incomePerSec ~= nil then
+		LastIncomePerSec = incomePerSec
+	end
+	HudController.UpdateState(data, LastIncomePerSec)
+	InventoryController.UpdateState(data)
+	ClawController.UpdateState(data)
+	ShowroomController.UpdateState(data)
+end
 
 local function bootstrap()
-	print(("[%s] Client started (v%s)"):format(Shared.Config.GameName, Shared.Config.Version))
+	-- Start UI controllers
+	HudController.Start()
+	InventoryController.Start()
+	ClawController.Start()
+	ShowroomController.Start()
+
+	-- Wire controller callbacks
+	HudController.SetOnClawClicked(function()
+		InventoryController.SetVisible(false)
+		ShowroomController.CloseAll()
+		ClawController.ToggleClawMode()
+	end)
+	HudController.SetOnInventoryClicked(function()
+		ClawController.ExitClawMode()
+		ShowroomController.CloseAll()
+		InventoryController.Toggle()
+	end)
+	InventoryController.SetOnToast(HudController.ShowToast)
+	ClawController.SetOnToast(HudController.ShowToast)
+	ShowroomController.SetOnToast(HudController.ShowToast)
+	ClawController.SetOnModeChanged(function(inClawMode: boolean)
+		HudController.SetBottomVisible(not inClawMode)
+	end)
+
+	local folder = Remotes.GetFolder()
+	local getInitialState = folder:WaitForChild(Remotes.FunctionNames.GetInitialState) :: RemoteFunction
+	local stateUpdated = folder:WaitForChild(Remotes.EventNames.StateUpdated) :: RemoteEvent
+	local plotAssigned = folder:WaitForChild(Remotes.EventNames.PlotAssigned) :: RemoteEvent
+	local toastEvent = folder:WaitForChild(Remotes.EventNames.Toast) :: RemoteEvent
+
+	plotAssigned.OnClientEvent:Connect(function(plotIndex: number)
+		ClawController.SetPlotIndex(plotIndex)
+		print(("[%s] Assigned to Plot %d"):format(Shared.GameConfig.GameName, plotIndex))
+	end)
+
+	stateUpdated.OnClientEvent:Connect(function(data: { [string]: any }, incomePerSec: number?)
+		if type(data) == "table" then
+			applyState(data, incomePerSec)
+		end
+	end)
+
+	toastEvent.OnClientEvent:Connect(function(text: string, color: Color3?)
+		HudController.ShowToast(text, color)
+	end)
+
+	-- Fetch initial state handshake
+	task.spawn(function()
+		for _ = 1, 10 do
+			local ok, result = pcall(function()
+				return getInitialState:InvokeServer()
+			end)
+			if ok and type(result) == "table" and result.Ok then
+				if result.PlotIndex then
+					ClawController.SetPlotIndex(result.PlotIndex)
+				end
+				applyState(result.Data, tonumber(result.IncomePerSec) or 0)
+				local machine = result.Data.CurrentMachine
+				print(
+					("[%s] Client Phase 3 ready! Plot=%s | Cash=%s | Tokens=%d | Machine=%s"):format(
+						Shared.GameConfig.GameName,
+						tostring(result.PlotIndex),
+						Shared.Format.Cash(result.Data.Cash),
+						result.Data.Tokens,
+						Shared.MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId)
+					)
+				)
+				return
+			end
+			task.wait(0.5)
+		end
+		warn(("[%s] Timed out waiting for initial state from server."):format(Shared.GameConfig.GameName))
+	end)
 end
 
 bootstrap()
