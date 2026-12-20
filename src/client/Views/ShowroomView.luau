@@ -10,7 +10,7 @@ local Format = Shared.Format
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
-local InventoryView = require(script.Parent:WaitForChild("InventoryView"))
+local FiguresView = require(script.Parent:WaitForChild("FiguresView"))
 
 export type CaseRefs = {
 	Window: C.Window,
@@ -115,7 +115,7 @@ function ShowroomView.pickerRow(parent: Instance, order: number, fig: FigureConf
 		layoutOrder = order,
 		parent = parent,
 	})
-	InventoryView.rarityPill(fig.Rarity, { parent = card.content })
+	FiguresView.rarityPill(fig.Rarity, { parent = card.content })
 	C.Text("title", fig.DisplayName, {
 		size = UDim2.new(1, -330, 0, 28),
 		position = UDim2.fromOffset(0, 32),

@@ -149,11 +149,21 @@ local function stepPendulum(
 	end
 
 	-- Snap tiny residual oscillations to dead-zero so stationary drops go perfectly straight
-	if math.abs(accelX) < 0.01 and math.abs(vx) < 0.01 and math.abs(SwayAngleX) < 0.002 and math.abs(SwayVelX) < 0.01 then
+	if
+		math.abs(accelX) < 0.01
+		and math.abs(vx) < 0.01
+		and math.abs(SwayAngleX) < 0.002
+		and math.abs(SwayVelX) < 0.01
+	then
 		SwayAngleX = 0
 		SwayVelX = 0
 	end
-	if math.abs(accelZ) < 0.01 and math.abs(vz) < 0.01 and math.abs(SwayAngleZ) < 0.002 and math.abs(SwayVelZ) < 0.01 then
+	if
+		math.abs(accelZ) < 0.01
+		and math.abs(vz) < 0.01
+		and math.abs(SwayAngleZ) < 0.002
+		and math.abs(SwayVelZ) < 0.01
+	then
 		SwayAngleZ = 0
 		SwayVelZ = 0
 	end
@@ -622,7 +632,7 @@ local function setCharacterFrozen(frozen: boolean)
 	if not char or not hum then
 		return
 	end
-	hum.WalkSpeed = if frozen then 0 else 16
+	hum.WalkSpeed = if frozen then 0 else (tonumber(LocalPlayer:GetAttribute("WalkSpeed")) or 16) -- set by ProgressionService
 	hum.JumpPower = if frozen then 0 else 50
 	-- Hide the avatar locally so hats and accessories never poke into the cabinet shot
 	for _, part in char:GetDescendants() do

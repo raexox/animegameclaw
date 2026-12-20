@@ -10,7 +10,13 @@ local UIController =
 
 local Controllers = script:WaitForChild("Controllers")
 local HudController = require(Controllers:WaitForChild("HudController"))
+local FiguresController = require(Controllers:WaitForChild("FiguresController"))
+local MachinesController = require(Controllers:WaitForChild("MachinesController"))
 local InventoryController = require(Controllers:WaitForChild("InventoryController"))
+local ShopController = require(Controllers:WaitForChild("ShopController"))
+local RewardsController = require(Controllers:WaitForChild("RewardsController"))
+local UpgradesController = require(Controllers:WaitForChild("UpgradesController"))
+local SettingsController = require(Controllers:WaitForChild("SettingsController"))
 local ClawController = require(Controllers:WaitForChild("ClawController"))
 local ShowroomController = require(Controllers:WaitForChild("ShowroomController"))
 local ConstructionFxController = require(Controllers:WaitForChild("ConstructionFxController"))
@@ -25,20 +31,30 @@ local function applyState(data: { [string]: any }, incomePerSec: number?)
 		LastIncomePerSec = incomePerSec
 	end
 	HudController.UpdateState(data, LastIncomePerSec)
-	InventoryController.UpdateState(data)
+	FiguresController.UpdateState(data)
 	ClawController.UpdateState(data)
 	ShowroomController.UpdateState(data)
+	MachinesController.UpdateState(data)
 	IndexController.UpdateState(data)
+	InventoryController.UpdateState(data)
+	RewardsController.UpdateState(data)
+	UpgradesController.UpdateState(data)
 end
 
 local function bootstrap()
 	-- Start UI controllers
 	HudController.Start()
-	InventoryController.Start()
+	FiguresController.Start()
 	ClawController.Start()
 	ShowroomController.Start()
 	ConstructionFxController.Start()
+	MachinesController.Start()
 	IndexController.Start()
+	InventoryController.Start()
+	ShopController.Start()
+	RewardsController.Start(HudController.ShowToast, HudController.SetRewardsBadge)
+	UpgradesController.Start(HudController.ShowToast)
+	SettingsController.Start()
 	SoundJuiceController.Start()
 	if RunService:IsStudio() then
 		DebugController.Start()
@@ -46,18 +62,16 @@ local function bootstrap()
 
 	-- Wire controller callbacks
 	HudController.SetOnClawClicked(ClawController.ToggleClawMode)
-	HudController.AddLauncher("Inventory", "Figures", "figures", "daily", 1)
-	HudController.AddLauncher("Machines", "Machines", "machines", "rebirth", 2)
 	-- Any kit window opening leaves claw mode
 	UIController.onChanged(function(_name: string, isOpen: boolean)
 		if isOpen then
 			ClawController.ExitClawMode()
 		end
 	end)
-	InventoryController.SetOnToast(HudController.ShowToast)
+	FiguresController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnToast(HudController.ShowToast)
 	ShowroomController.SetOnToast(HudController.ShowToast)
-	IndexController.SetOnToast(HudController.ShowToast)
+	MachinesController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnModeChanged(function(inClawMode: boolean)
 		HudController.SetBottomVisible(not inClawMode)
 	end)

@@ -310,7 +310,8 @@ local function buildCaseSlot(
 	level: number,
 	ownerUserId: number?
 )
-	local col = if caseIndex <= 3 then -1 else 1
+	-- Cases 1-3 left column, 4-6 right, 7-9 (Expand Base upgrades) down the middle
+	local col = if caseIndex <= 3 then -1 elseif caseIndex <= 6 then 1 else 0
 	local row = ((caseIndex - 1) % 3) -- 0, 1, 2
 	local x = col * 11
 	local z = -5 + (row * 7.5)
@@ -444,9 +445,11 @@ function PlotService.RebuildShowroom(
 	caseLevels: { [string]: { [string]: number } }?,
 	inventory: { [string]: { FigureId: string } }?,
 	elevatorUnlocked: boolean?,
-	ownerUserId: number?
+	ownerUserId: number?,
+	casesPerFloor: number?
 )
 	plot.ShowroomFolder:ClearAllChildren()
+	local caseCount = casesPerFloor or GameConfig.CasesPerFloor
 
 	local totalFloors = math.max(1, floorsUnlocked)
 	local baseOffset = CFrame.new(0, 0.5, 9)
@@ -469,7 +472,7 @@ function PlotService.RebuildShowroom(
 		local floorLevels = if caseLevels then caseLevels[floorKey] or {} else {}
 		local builtCount = 0
 
-		for caseIdx = 1, GameConfig.CasesPerFloor do
+		for caseIdx = 1, caseCount do
 			local caseKey = tostring(caseIdx)
 			local isBuilt = floorBuilt[caseKey] == true
 			if isBuilt then
@@ -549,7 +552,7 @@ function PlotService.RebuildShowroom(
 		end
 
 		-- Next floor expansion sign on the back wall once all 6 cases on the top floor are built
-		if floorNum == totalFloors and builtCount >= GameConfig.CasesPerFloor and ownerUserId then
+		if floorNum == totalFloors and builtCount >= caseCount and ownerUserId then
 			local nextCost = GameConfig.GetFloorCost(totalFloors)
 			local floorSign = makePart({
 				Name = "BuyFloorPad",
@@ -774,6 +777,7 @@ function PlotService.AssignPlot(
 		Inventory: { [string]: { FigureId: string } }?,
 		ElevatorUnlocked: boolean?,
 		BankCash: number?,
+		Upgrades: { [string]: number }?,
 		CurrentMachine: { PoolId: MachineConfig.PoolId, SubRosterId: string?, TierId: MachineConfig.TierId },
 	}
 ): PlotRecord?
@@ -789,6 +793,16 @@ function PlotService.AssignPlot(
 			plot.Model:SetAttribute("OwnerUserId", player.UserId)
 			plot.SignLabel.Text = player.DisplayName .. "'s Arcade"
 			plot.AtmPrompt:SetAttribute("OwnerUserId", player.UserId)
+			-- My Figures (view / sell) sits on the ATM too; added at runtime so the saved map needs no rebuild
+			local atmBody = plot.AtmPrompt.Parent :: BasePart
+			local figuresPrompt = atmBody:FindFirstChild("FiguresPrompt") :: ProximityPrompt?
+			if not figuresPrompt then
+				local prompt = makePrompt(atmBody, "FiguresPrompt", "My Figures", "View & Sell", nil)
+				prompt.KeyboardKeyCode = Enum.KeyCode.F
+				prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+				figuresPrompt = prompt
+			end
+			(figuresPrompt :: ProximityPrompt):SetAttribute("OwnerUserId", player.UserId)
 			PlotService.UpdateAtmDisplay(plot, data.BankCash or 0)
 
 			PlotService.UpdateMachineShell(
@@ -805,7 +819,8 @@ function PlotService.AssignPlot(
 				data.CaseLevels,
 				data.Inventory,
 				data.ElevatorUnlocked,
-				player.UserId
+				player.UserId,
+				GameConfig.GetCasesPerFloor(data)
 			)
 
 			-- Move player's character onto their front walkway if already spawned
@@ -831,6 +846,10 @@ function PlotService.ReleasePlot(player: Player)
 	plot.Model:SetAttribute("OwnerUserId", nil)
 	plot.SignLabel.Text = "OPEN PLOT " .. plot.Index
 	plot.AtmPrompt:SetAttribute("OwnerUserId", nil)
+	local figuresPrompt = (plot.AtmPrompt.Parent :: Instance):FindFirstChild("FiguresPrompt")
+	if figuresPrompt then
+		figuresPrompt:SetAttribute("OwnerUserId", nil)
+	end
 	PlotService.UpdateAtmDisplay(plot, 0)
 
 	buildClawCabinetShell(

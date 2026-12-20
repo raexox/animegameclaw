@@ -10,7 +10,7 @@ local FigureConfig = Shared.FigureConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
-local InventoryView = require(script.Parent:WaitForChild("InventoryView"))
+local FiguresView = require(script.Parent:WaitForChild("FiguresView"))
 
 local P = Theme.Palette
 
@@ -241,7 +241,7 @@ function ClawView.setRarity(refs: Refs, rarityId: FigureConfig.RarityId)
 			child:Destroy()
 		end
 	end
-	InventoryView.rarityPill(rarityId, { parent = refs.RevealPillSlot })
+	FiguresView.rarityPill(rarityId, { parent = refs.RevealPillSlot })
 	local color = FigureConfig.Rarities[rarityId].Color
 	for _, ray in refs.RevealRays.spinner:GetChildren() do
 		if ray:IsA("Frame") then

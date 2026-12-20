@@ -1,96 +1,58 @@
 --!strict
--- "My Figures" window layout (fwjelaa UI kit, theme daily / Bubblegum). Layout only: InventoryController
--- fills the grid and decides each card's action.
+-- "Inventory" window layout (fwjelaa UI kit, theme daily): one section per item category (tokens now; potions,
+-- auras, titles and plot styles later). Figures live in the Index and the "My Figures" window on the plot ATM.
+-- Layout only: InventoryController fills the counts.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
-local FigureConfig = Shared.FigureConfig
-local Format = Shared.Format
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
+local Icons = require(UI:WaitForChild("FwjelaaUIIcons"))
 
 export type Refs = {
 	Window: C.Window,
-	Grid: Frame,
-	Empty: TextLabel,
+	Tokens: TextLabel,
 }
-
-local CARD = Vector2.new(200, 214)
 
 local InventoryView = {}
 
-function InventoryView.build(name: string): Refs
-	local window = C.Window({ name = name, title = "My Figures", theme = "daily", icon = "star" })
-
-	local empty = C.Text("body", "No figures yet! Win a capsule from your claw machine.", {
-		color = Theme.Palette.textMid,
-		size = UDim2.new(1, 0, 0, 60),
-		wrap = true,
-		layoutOrder = 1,
-		parent = window.body,
-	})
-
-	local grid = Instance.new("Frame")
-	grid.Name = "Grid"
-	grid.BackgroundTransparency = 1
-	grid.Size = UDim2.fromScale(1, 0)
-	grid.AutomaticSize = Enum.AutomaticSize.Y
-	grid.LayoutOrder = 2
-	grid.Parent = window.body
-	C.Grid(grid, CARD, Theme.Space.md)
-
-	return { Window = window, Grid = grid, Empty = empty }
+local function section(window: C.Window, order: number, title: string): Frame
+	C.SectionHeader(title, "daily", order * 2, window.body)
+	local card =
+		C.Card({ size = UDim2.new(1, 0, 0, 72), layout = "none", layoutOrder = order * 2 + 1, parent = window.body })
+	return card.content
 end
 
--- Rarity pill in the rarity's own colour, always with its name (never colour alone). Shared by every view.
-function InventoryView.rarityPill(rarityId: FigureConfig.RarityId, props: C.PillProps?): Frame
-	local rarity = FigureConfig.Rarities[rarityId]
-	local pill = C.Pill(rarity.DisplayName:upper(), props)
-	local gradient = pill:FindFirstChildOfClass("UIGradient")
-	if gradient then
-		gradient:Destroy()
-	end
-	pill.BackgroundColor3 = rarity.Color
-	local label = pill:FindFirstChildOfClass("TextLabel")
-	if label then
-		label.TextColor3 = Theme.Palette.textHi
-	end
-	return pill
-end
-
--- One figure card: rarity pill (colour + name, never colour alone), name, income, and an action button
--- the controller configures. Returns the button.
-function InventoryView.card(parent: Instance, order: number, fig: FigureConfig.FigureDefinition): C.Button
-	local rarity = FigureConfig.Rarities[fig.Rarity]
-	local card = C.Card({
-		name = "Card_" .. order,
-		size = UDim2.fromOffset(CARD.X, CARD.Y),
-		featured = rarity.Order >= 4,
-		layoutOrder = order,
+local function empty(parent: Instance, text: string)
+	C.Text("body", text, {
+		color = Theme.Palette.textLow,
+		size = UDim2.fromScale(1, 1),
+		scaled = true,
 		parent = parent,
 	})
-	InventoryView.rarityPill(fig.Rarity, { layoutOrder = 1, parent = card.content })
-	C.Text("title", fig.DisplayName, {
-		size = UDim2.new(1, 0, 0, 56),
-		wrap = true,
-		layoutOrder = 2,
-		parent = card.content,
+end
+
+function InventoryView.build(name: string): Refs
+	local window = C.Window({ name = name, title = "Inventory", theme = "daily", icon = "inventory" })
+
+	local tokenBox = section(window, 1, "Tokens")
+	local icon = Icons.make("token", UDim2.fromOffset(48, 48))
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.fromScale(0, 0.5)
+	icon.Parent = tokenBox
+	local tokens = C.Text("number", "0", {
+		size = UDim2.new(1, -60, 1, 0),
+		position = UDim2.fromOffset(60, 0),
+		align = Enum.TextXAlignment.Left,
+		scaled = true,
+		parent = tokenBox,
 	})
-	C.Text("small", Format.CashPerSec(fig.BaseIncomePerSec), {
-		color = Theme.Roles.go.top,
-		size = UDim2.new(1, 0, 0, 22),
-		layoutOrder = 3,
-		parent = card.content,
-	})
-	return C.Button({
-		text = "",
-		role = "neutral",
-		size = UDim2.fromOffset(172, 48),
-		layoutOrder = 4,
-		parent = card.content,
-	})
+
+	for i, title in { "Potions", "Auras", "Titles", "Plot Styles" } do
+		empty(section(window, i + 1, title), "Nothing here yet. Coming soon!")
+	end
+	return { Window = window, Tokens = tokens }
 end
 
 return InventoryView

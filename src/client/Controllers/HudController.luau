@@ -1,12 +1,13 @@
 --!strict
--- HUD logic: fills the stat chips, plays toasts, wires PLAY CLAW and the menu launchers.
--- Layout lives in Views/HudView.
+-- HUD logic: fills cash / tokens / income, plays toasts, wires the left menu, travel buttons, system buttons
+-- and PLAY CLAW. Layout lives in Views/HudView.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Format = Shared.Format
+local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
@@ -17,20 +18,24 @@ local HudController = {}
 local View: HudView.Refs? = nil
 local ToastToken = 0
 local OnClawClicked: (() -> ())? = nil
-local Launchers: { Frame } = {}
+local LastCash: number? = nil
 
 function HudController.SetOnClawClicked(cb: () -> ())
 	OnClawClicked = cb
 end
 
--- Claw mode hides the HUD (stats, play slab, launchers) so nothing covers the cabinet
+-- Claw mode hides the whole HUD so nothing covers the cabinet
 function HudController.SetBottomVisible(visible: boolean)
 	if View then
-		View.BottomBar.Visible = visible
-		View.TopStats.Visible = visible
+		for _, frame in View.Clusters do
+			frame.Visible = visible
+		end
 	end
-	for _, root in Launchers do
-		root.Visible = visible
+end
+
+function HudController.SetRewardsBadge(visible: boolean)
+	if View then
+		View.Rewards.setBadge(visible)
 	end
 end
 
@@ -70,22 +75,30 @@ function HudController.ShowToast(text: string, color: Color3?)
 	end)
 end
 
+-- Cash "pops" when it goes up
+local function popCash(view: HudView.Refs)
+	if Theme.isReducedMotion() then
+		return
+	end
+	view.CashPop.Scale = 1.12
+	TweenService:Create(view.CashPop, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = 1,
+	}):Play()
+end
+
 function HudController.UpdateState(data: { [string]: any }, incomePerSec: number?)
 	local view = View
 	if not view then
 		return
 	end
-	view.Cash.Text = Format.Cash(tonumber(data.Cash) or 0)
-	view.Income.Text = Format.CashPerSec(incomePerSec or 0)
-	view.Bank.Text = Format.Cash(math.floor(tonumber(data.BankCash) or 0))
+	local cash = tonumber(data.Cash) or 0
+	if LastCash and cash > LastCash then
+		popCash(view)
+	end
+	LastCash = cash
+	view.Cash.Text = Format.Cash(cash)
 	view.Tokens.Text = Format.Number(tonumber(data.Tokens) or 0)
-end
-
--- Launchers toggle kit windows registered by InventoryController ("Inventory") and IndexController ("Machines")
-function HudController.AddLauncher(window: string, label: string, icon: string, theme: Theme.ThemeName, order: number)
-	local hud =
-		Controller.addHudButton({ window = window, label = label, icon = icon, theme = theme, layoutOrder = order })
-	table.insert(Launchers, hud.root)
+	view.Income.Text = if (incomePerSec or 0) > 0 then "+" .. Format.CashPerSec(incomePerSec :: number) else ""
 end
 
 function HudController.Start()
@@ -95,6 +108,41 @@ function HudController.Start()
 	Controller.start()
 	local view = HudView.build()
 	View = view
+
+	local function soon(what: string)
+		return function()
+			HudController.ShowToast(what .. " is coming soon!", Theme.Roles.info.bottom)
+		end
+	end
+	local function opens(window: string)
+		return function()
+			Controller.toggle(window)
+		end
+	end
+
+	-- Left menu
+	view.Shop.setCallback(opens("Shop"))
+	view.Inventory.button.setCallback(opens("Inventory"))
+	view.Index.button.setCallback(opens("Index"))
+	view.Rewards.button.setCallback(opens("Rewards"))
+	view.Upgrades.button.setCallback(opens("Upgrades"))
+
+	-- Travel
+	view.Sell.setCallback(soon("The Sell shop"))
+	view.Plaza.setCallback(soon("Plaza travel"))
+	view.Home.setCallback(function()
+		Controller.closeAll()
+		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportHome)
+		if not ok then
+			HudController.ShowToast(res and res.Error or "Could not go home.", Theme.Roles.danger.bottom)
+		end
+	end)
+
+	-- System
+	view.Settings.Activated:Connect(opens("Settings"))
+	view.Profile.Activated:Connect(soon("Your profile"))
+	view.Calendar.Activated:Connect(soon("The daily streak calendar"))
+
 	view.PlayButton.setCallback(function()
 		Controller.closeAll()
 		if OnClawClicked then

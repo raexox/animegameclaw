@@ -61,17 +61,17 @@ function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): numb
 			end
 		end
 	end
-	return math.floor(total + 0.5)
+	return math.floor(total * GameConfig.GetIncomeMultiplier(data) + 0.5)
 end
 
-local function pushState(player: Player, data: DataService.PlayerData)
+function ShowroomService.PushState(player: Player, data: DataService.PlayerData)
 	DataService.MarkDirty(player)
 	syncLeaderstats(player, data)
 	local income = ShowroomService.ComputeIncomePerSec(data)
 	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data, income)
 end
 
-local function rebuildPlotShowroom(player: Player, data: DataService.PlayerData)
+function ShowroomService.RebuildPlot(player: Player, data: DataService.PlayerData)
 	local plot = PlotService.GetPlayerPlot(player)
 	if not plot then
 		return
@@ -84,9 +84,13 @@ local function rebuildPlotShowroom(player: Player, data: DataService.PlayerData)
 		data.CaseLevels,
 		data.Inventory,
 		data.ElevatorUnlocked,
-		player.UserId
+		player.UserId,
+		GameConfig.GetCasesPerFloor(data)
 	)
 end
+
+local pushState = ShowroomService.PushState
+local rebuildPlotShowroom = ShowroomService.RebuildPlot
 
 local function countBuiltCasesOnFloor(data: DataService.PlayerData, floorNumber: number): number
 	local floorBuilt = data.BuiltCases[tostring(floorNumber)]
@@ -94,7 +98,7 @@ local function countBuiltCasesOnFloor(data: DataService.PlayerData, floorNumber:
 		return 0
 	end
 	local count = 0
-	for caseIdx = 1, GameConfig.CasesPerFloor do
+	for caseIdx = 1, GameConfig.GetCasesPerFloor(data) do
 		if floorBuilt[tostring(caseIdx)] == true then
 			count += 1
 		end
@@ -110,7 +114,7 @@ local function handleBuyDisplayCase(player: Player, floorRaw: any, caseRaw: any)
 	if not Remotes.isPositiveInt(floorRaw, data.FloorsUnlocked) then
 		return { Ok = false, Error = "Invalid floor number." }
 	end
-	if not Remotes.isPositiveInt(caseRaw, GameConfig.CasesPerFloor) then
+	if not Remotes.isPositiveInt(caseRaw, GameConfig.GetCasesPerFloor(data)) then
 		return { Ok = false, Error = "Invalid display case slot." }
 	end
 
@@ -153,7 +157,7 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 	if not Remotes.isPositiveInt(floorRaw, data.FloorsUnlocked) then
 		return { Ok = false, Error = "Invalid floor number." }
 	end
-	if not Remotes.isPositiveInt(caseRaw, GameConfig.CasesPerFloor) then
+	if not Remotes.isPositiveInt(caseRaw, GameConfig.GetCasesPerFloor(data)) then
 		return { Ok = false, Error = "Invalid display case slot." }
 	end
 	if not Remotes.isNonEmptyString(instanceIdRaw, 64) then
@@ -208,7 +212,7 @@ local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
 	if not Remotes.isPositiveInt(floorRaw, data.FloorsUnlocked) then
 		return { Ok = false, Error = "Invalid floor number." }
 	end
-	if not Remotes.isPositiveInt(caseRaw, GameConfig.CasesPerFloor) then
+	if not Remotes.isPositiveInt(caseRaw, GameConfig.GetCasesPerFloor(data)) then
 		return { Ok = false, Error = "Invalid display case slot." }
 	end
 
@@ -238,7 +242,7 @@ local function handleUpgradeDisplayCase(player: Player, floorRaw: any, caseRaw: 
 	if not Remotes.isPositiveInt(floorRaw, data.FloorsUnlocked) then
 		return { Ok = false, Error = "Invalid floor number." }
 	end
-	if not Remotes.isPositiveInt(caseRaw, GameConfig.CasesPerFloor) then
+	if not Remotes.isPositiveInt(caseRaw, GameConfig.GetCasesPerFloor(data)) then
 		return { Ok = false, Error = "Invalid display case slot." }
 	end
 
@@ -285,10 +289,10 @@ local function handleBuyFloor(player: Player)
 	end
 
 	local topFloor = data.FloorsUnlocked
-	if countBuiltCasesOnFloor(data, topFloor) < GameConfig.CasesPerFloor then
+	if countBuiltCasesOnFloor(data, topFloor) < GameConfig.GetCasesPerFloor(data) then
 		return {
 			Ok = false,
-			Error = ("Build all %d cases on Floor %d first!"):format(GameConfig.CasesPerFloor, topFloor),
+			Error = ("Build all %d cases on Floor %d first!"):format(GameConfig.GetCasesPerFloor(data), topFloor),
 		}
 	end
 

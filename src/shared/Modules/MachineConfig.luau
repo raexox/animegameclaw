@@ -257,4 +257,39 @@ function MachineConfig.IsValidMachine(poolId: string, subRosterId: string?, tier
 	return subRosterId == nil or subRosterId == ""
 end
 
+export type RosterGroup = {
+	PoolId: PoolId,
+	SubRosterId: string?,
+	Name: string,
+	Accent: Color3,
+}
+
+-- Every roster the Index and Machines windows list: sub-rosters expanded, in pool order
+function MachineConfig.GetRosterGroups(): { RosterGroup }
+	local groups: { RosterGroup } = {}
+	for _, poolId in MachineConfig.PoolOrder do
+		local pool = MachineConfig.Pools[poolId]
+		if pool then
+			if pool.SubRosters and #pool.SubRosters > 0 then
+				for _, sub in pool.SubRosters do
+					table.insert(groups, {
+						PoolId = pool.Id,
+						SubRosterId = sub.Id,
+						Name = sub.DisplayName,
+						Accent = sub.AccentColor,
+					})
+				end
+			else
+				table.insert(groups, {
+					PoolId = pool.Id,
+					SubRosterId = nil,
+					Name = pool.DisplayName,
+					Accent = pool.AccentColor,
+				})
+			end
+		end
+	end
+	return groups
+end
+
 return MachineConfig

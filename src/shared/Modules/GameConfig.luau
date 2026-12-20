@@ -14,6 +14,24 @@ export type TokenPack = {
 	Label: string,
 }
 
+export type UpgradeKey = "WalkSpeed" | "Income" | "ExpandBase"
+
+export type UpgradeDef = {
+	Key: UpgradeKey,
+	Name: string,
+	Description: string,
+	BaseCost: number,
+	CostMultiplier: number,
+	MaxLevel: number,
+	PerLevel: number, -- WalkSpeed: studs/s, Income: fraction, ExpandBase: case slots
+}
+
+export type PlaytimeReward = {
+	Minutes: number,
+	Cash: number,
+	Tokens: number,
+}
+
 local GameConfig = {
 	GameName = "Clawanime",
 	Version = "0.1.0",
@@ -27,7 +45,7 @@ local GameConfig = {
 	PlotWidth = 44,
 	PlotDepth = 48,
 	FloorHeight = 16,
-	CasesPerFloor = 6,
+	CasesPerFloor = 6, -- before ExpandBase upgrades (each adds one, up to 9)
 
 	-- Economy baselines
 	StartingCash = 0,
@@ -47,6 +65,53 @@ local GameConfig = {
 	CaseUpgradeLevelMultiplier = 1.65,
 	CaseUpgradeIncomePerLevel = 0.35, -- +35% income per level above 1
 	MaxCaseLevel = 10,
+
+	-- Index: tokens for each figure discovered for the first time
+	IndexDiscoverTokens = 2,
+
+	-- Upgrades menu (cost = BaseCost * CostMultiplier ^ level)
+	BaseWalkSpeed = 16,
+	Upgrades = {
+		{
+			Key = "WalkSpeed",
+			Name = "Walk Speed",
+			Description = "+2 walk speed",
+			BaseCost = 150,
+			CostMultiplier = 1.9,
+			MaxLevel = 10,
+			PerLevel = 2,
+		},
+		{
+			Key = "Income",
+			Name = "Cash Boost",
+			Description = "+10% cash from figures",
+			BaseCost = 300,
+			CostMultiplier = 2.2,
+			MaxLevel = 10,
+			PerLevel = 0.1,
+		},
+		{
+			Key = "ExpandBase",
+			Name = "Expand Base",
+			Description = "+1 display case slot per floor",
+			BaseCost = 2000,
+			CostMultiplier = 6,
+			MaxLevel = 3, -- the showroom floor fits 9 cases (3 rows of 3)
+			PerLevel = 1,
+		},
+	} :: { UpgradeDef },
+
+	-- Rewards menu: unlocked by playtime, reset every 24 h (UTC day)
+	PlaytimeRewards = {
+		{ Minutes = 5, Cash = 250, Tokens = 0 },
+		{ Minutes = 10, Cash = 0, Tokens = 3 },
+		{ Minutes = 20, Cash = 1000, Tokens = 0 },
+		{ Minutes = 30, Cash = 0, Tokens = 6 },
+		{ Minutes = 45, Cash = 4000, Tokens = 0 },
+		{ Minutes = 60, Cash = 0, Tokens = 10 },
+		{ Minutes = 90, Cash = 12000, Tokens = 0 },
+		{ Minutes = 120, Cash = 0, Tokens = 20 },
+	} :: { PlaytimeReward },
 
 	-- Elevator
 	ElevatorUnlockCost = 150,
@@ -144,6 +209,44 @@ end
 function GameConfig.GetCaseLevelIncomeMultiplier(level: number): number
 	local clamped = math.max(1, level)
 	return 1 + ((clamped - 1) * GameConfig.CaseUpgradeIncomePerLevel)
+end
+
+function GameConfig.GetUpgrade(key: string): UpgradeDef?
+	for _, def in GameConfig.Upgrades do
+		if def.Key == key then
+			return def
+		end
+	end
+	return nil
+end
+
+function GameConfig.GetUpgradeCost(def: UpgradeDef, level: number): number
+	return math.floor(def.BaseCost * def.CostMultiplier ^ level)
+end
+
+-- Player data -> upgrade level (missing table on old profiles reads as 0)
+function GameConfig.GetUpgradeLevel(data: { [string]: any }, key: UpgradeKey): number
+	local upgrades = data.Upgrades
+	return if type(upgrades) == "table" then tonumber(upgrades[key]) or 0 else 0
+end
+
+function GameConfig.GetCasesPerFloor(data: { [string]: any }): number
+	return GameConfig.CasesPerFloor + GameConfig.GetUpgradeLevel(data, "ExpandBase")
+end
+
+function GameConfig.GetWalkSpeed(data: { [string]: any }): number
+	local def = GameConfig.GetUpgrade("WalkSpeed") :: UpgradeDef
+	return GameConfig.BaseWalkSpeed + GameConfig.GetUpgradeLevel(data, "WalkSpeed") * def.PerLevel
+end
+
+function GameConfig.GetIncomeMultiplier(data: { [string]: any }): number
+	local def = GameConfig.GetUpgrade("Income") :: UpgradeDef
+	return 1 + GameConfig.GetUpgradeLevel(data, "Income") * def.PerLevel
+end
+
+-- Playtime rewards reset on this key (UTC day number)
+function GameConfig.GetPlaytimeDay(): number
+	return math.floor(os.time() / 86400)
 end
 
 function GameConfig.GetRefillTokenCost(tierId: string): number

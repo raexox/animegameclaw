@@ -239,6 +239,22 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		else
 			existingPrompt:SetAttribute("OwnerUserId", player.UserId)
 		end
+		-- Machines window (reroll / build / roster select) lives on the cabinet, not the HUD
+		local machinePrompt = deck:FindFirstChild("MachinePrompt") :: ProximityPrompt?
+		if not machinePrompt then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "MachinePrompt"
+			prompt.ActionText = "Change Machine"
+			prompt.ObjectText = "Reroll / Build"
+			prompt.KeyboardKeyCode = Enum.KeyCode.F
+			prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 11
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = deck
+			machinePrompt = prompt
+		end
+		(machinePrompt :: ProximityPrompt):SetAttribute("OwnerUserId", player.UserId)
 	end
 end
 
@@ -556,6 +572,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			}
 			if not data.DiscoveredFigures[rolled.Id] then
 				data.DiscoveredFigures[rolled.Id] = true
+				data.Tokens += GameConfig.IndexDiscoverTokens -- Index reward for a first find
 				isNewDiscovery = true
 			end
 		end

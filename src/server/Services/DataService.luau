@@ -48,6 +48,8 @@ export type PlayerData = {
 	CurrentMachine: MachineState,
 	DiscoveredFigures: { [string]: boolean },
 	ProcessedReceipts: { [string]: boolean },
+	Upgrades: { [string]: number },
+	Playtime: { Day: number, Seconds: number, Claimed: { [string]: boolean } },
 	LastSavedAt: number,
 }
 
@@ -140,6 +142,8 @@ local function createDefaultData(): PlayerData
 		},
 		DiscoveredFigures = {},
 		ProcessedReceipts = {},
+		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0 },
+		Playtime = { Day = 0, Seconds = 0, Claimed = {} },
 		LastSavedAt = os.time(),
 	}
 end

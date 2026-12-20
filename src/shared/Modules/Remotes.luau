@@ -30,6 +30,9 @@ Remotes.FunctionNames = {
 	UseElevator = "UseElevator",
 	SellFigure = "SellFigure",
 	WithdrawBank = "WithdrawBank",
+	BuyUpgrade = "BuyUpgrade",
+	ClaimPlaytimeReward = "ClaimPlaytimeReward",
+	TeleportHome = "TeleportHome",
 	DebugAction = "DebugAction",
 }
 
@@ -39,6 +42,19 @@ function Remotes.GetFolder(): Folder
 		return existing
 	end
 	return ReplicatedStorage:WaitForChild(Remotes.FolderName) :: Folder
+end
+
+-- Client: call a RemoteFunction that answers { Ok, Message?, Error? }. Returns (ok, result table or nil).
+function Remotes.Invoke(name: string, ...: any): (boolean, any)
+	local remote = Remotes.GetFolder():WaitForChild(name) :: RemoteFunction
+	local args = table.pack(...)
+	local ok, res = pcall(function()
+		return remote:InvokeServer(table.unpack(args, 1, args.n))
+	end)
+	if ok and type(res) == "table" and res.Ok then
+		return true, res
+	end
+	return false, if ok and type(res) == "table" then res else nil
 end
 
 -- Runtime validation helpers (never trust client arguments)

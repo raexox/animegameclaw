@@ -120,6 +120,15 @@ local FALLBACKS: { [string]: Fallback } = {
 	motion = { glyph = "~", shape = "circle", color = Theme.Menus.settings.bottom },
 	eye = { glyph = "o", shape = "circle", color = Theme.Menus.settings.bottom },
 	scale = { glyph = "A", shape = "circle", color = Theme.Menus.settings.bottom },
+	-- HUD overhaul (drawn until art is uploaded)
+	inventory = { glyph = "B", shape = "square", color = Theme.Menus.daily.bottom },
+	index = { glyph = "i", shape = "square", color = Theme.Menus.rebirth.bottom },
+	upgrades = { glyph = "^", shape = "circle", color = Theme.Menus.settings.bottom },
+	sell = { glyph = "$", shape = "diamond", color = Color3.fromHex("#FF4D6D") },
+	home = { glyph = "H", shape = "square", color = Color3.fromHex("#E266FF") },
+	plaza = { glyph = "P", shape = "square", color = Color3.fromHex("#FFB833") },
+	friends = { glyph = "+", shape = "circle", color = Color3.fromHex("#FFC21F") },
+	weather = { glyph = "~", shape = "circle", color = Color3.fromHex("#8FB8FF") },
 }
 Icons.Fallbacks = FALLBACKS
 

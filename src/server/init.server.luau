@@ -16,6 +16,7 @@ local ClawService = require(Services:WaitForChild("ClawService"))
 local ShowroomService = require(Services:WaitForChild("ShowroomService"))
 local MonetizationService = require(Services:WaitForChild("MonetizationService"))
 local LeaderboardService = require(Services:WaitForChild("LeaderboardService"))
+local ProgressionService = require(Services:WaitForChild("ProgressionService"))
 
 local function syncLeaderstats(player: Player, data: DataService.PlayerData)
 	local leaderstats = player:FindFirstChild("leaderstats")
@@ -56,6 +57,7 @@ local function bootstrap()
 	ShowroomService.Start()
 	MonetizationService.Start()
 	LeaderboardService.Start()
+	ProgressionService.Start()
 
 	-- 3. Wire profile lifecycle hooks
 	DataService.OnProfileLoaded(function(player: Player, data: DataService.PlayerData)
