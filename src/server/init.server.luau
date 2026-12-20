@@ -11,6 +11,8 @@ local DataService = require(Services:WaitForChild("DataService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
 local ClawService = require(Services:WaitForChild("ClawService"))
 local ShowroomService = require(Services:WaitForChild("ShowroomService"))
+local MonetizationService = require(Services:WaitForChild("MonetizationService"))
+local LeaderboardService = require(Services:WaitForChild("LeaderboardService"))
 
 local function syncLeaderstats(player: Player, data: DataService.PlayerData)
 	local leaderstats = player:FindFirstChild("leaderstats")
@@ -48,6 +50,8 @@ local function bootstrap()
 	PlotService.Start()
 	ClawService.Start()
 	ShowroomService.Start()
+	MonetizationService.Start()
+	LeaderboardService.Start()
 
 	-- 3. Wire profile lifecycle hooks
 	DataService.OnProfileLoaded(function(player: Player, data: DataService.PlayerData)
@@ -90,7 +94,7 @@ local function bootstrap()
 	-- 5. Start DataService last so all OnProfileLoaded listeners are registered
 	DataService.Start()
 
-	print(("[%s] Server Phase 1 ready (v%s)"):format(Shared.GameConfig.GameName, Shared.GameConfig.Version))
+	print(("[%s] Server MVP (Phases 1-5) ready (v%s)"):format(Shared.GameConfig.GameName, Shared.GameConfig.Version))
 end
 
 bootstrap()

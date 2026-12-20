@@ -462,6 +462,211 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 	}
 end
 
+local function weightedPick<T>(items: { T }, getWeight: (item: T) -> number): T
+	local total = 0
+	for _, item in items do
+		total += math.max(0, getWeight(item))
+	end
+	local roll = rng:NextNumber(0, total)
+	local sum = 0
+	for _, item in items do
+		sum += math.max(0, getWeight(item))
+		if roll <= sum then
+			return item
+		end
+	end
+	return items[#items]
+end
+
+local function isMasteryUnlocked(
+	data: DataService.PlayerData,
+	poolId: MachineConfig.PoolId,
+	subRosterId: string?
+): boolean
+	local roster = FigureConfig.GetRoster(poolId, subRosterId)
+	if #roster == 0 then
+		return false
+	end
+	for _, fig in roster do
+		if not data.DiscoveredFigures[fig.Id] then
+			return false
+		end
+	end
+	return true
+end
+
+local function applyMachineSwap(
+	player: Player,
+	data: DataService.PlayerData,
+	poolId: MachineConfig.PoolId,
+	subRosterId: string?,
+	tierId: MachineConfig.TierId,
+	instant: boolean
+)
+	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	data.CurrentMachine = {
+		PoolId = poolId,
+		SubRosterId = subRosterId,
+		TierId = tierId,
+		BoxesRemaining = tier.BoxCount,
+		TriesRemaining = tier.ClawTries,
+	}
+	data.PendingRoll = nil
+
+	local plot = PlotService.GetPlayerPlot(player)
+	if plot then
+		RemoteService.FireAllClients(
+			Remotes.EventNames.ConstructionFx,
+			plot.Index,
+			poolId,
+			subRosterId,
+			tierId,
+			instant
+		)
+		local swapDelay = if instant then 0 else 1.8
+		if swapDelay > 0 then
+			BusyPlayers[player] = os.clock() + 3.6
+			task.delay(swapDelay, function()
+				if player.Parent and PlotService.GetPlayerPlot(player) == plot then
+					PlotService.UpdateMachineShell(plot, poolId, subRosterId, tierId)
+					ClawService.RespawnBoxes(player)
+				end
+			end)
+		else
+			PlotService.UpdateMachineShell(plot, poolId, subRosterId, tierId)
+			ClawService.RespawnBoxes(player)
+		end
+	end
+
+	DataService.MarkDirty(player)
+	syncLeaderstats(player, data)
+	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+end
+
+local function handleRerollMachine(player: Player)
+	local data = DataService.GetData(player)
+	if not data then
+		return { Ok = false, Error = "Data not loaded." }
+	end
+
+	-- Weighted pool roll
+	local pools: { MachineConfig.PoolConfig } = {}
+	for _, poolId in MachineConfig.PoolOrder do
+		local p = MachineConfig.Pools[poolId]
+		if p then
+			table.insert(pools, p)
+		end
+	end
+	local pickedPool = weightedPick(pools, function(p)
+		return p.RollWeight
+	end)
+
+	local pickedSubId: string? = nil
+	if pickedPool.SubRosters and #pickedPool.SubRosters > 0 then
+		local pickedSub = weightedPick(pickedPool.SubRosters, function(s)
+			return s.RollWeight
+		end)
+		pickedSubId = pickedSub.Id
+	end
+
+	-- Weighted tier roll
+	local tiers: { MachineConfig.TierConfig } = {}
+	for _, tierId in MachineConfig.TierOrder do
+		local t = MachineConfig.Tiers[tierId]
+		if t then
+			table.insert(tiers, t)
+		end
+	end
+	local pickedTier = weightedPick(tiers, function(t)
+		return t.RollWeight
+	end)
+
+	local constructCost = MachineConfig.GetConstructCost(pickedPool.Id, pickedSubId, pickedTier.Id)
+	data.PendingRoll = {
+		PoolId = pickedPool.Id,
+		SubRosterId = pickedSubId,
+		TierId = pickedTier.Id,
+		ConstructCost = constructCost,
+	}
+
+	DataService.MarkDirty(player)
+	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+
+	return {
+		Ok = true,
+		PendingRoll = data.PendingRoll,
+		DisplayName = MachineConfig.GetMachineDisplayName(pickedPool.Id, pickedSubId, pickedTier.Id),
+		Message = ("Rolled %s (%s to build)!"):format(
+			MachineConfig.GetMachineDisplayName(pickedPool.Id, pickedSubId, pickedTier.Id),
+			Format.Cash(constructCost)
+		),
+	}
+end
+
+local function handleConstructMachine(player: Player)
+	local data = DataService.GetData(player)
+	if not data then
+		return { Ok = false, Error = "Data not loaded." }
+	end
+	local pending = data.PendingRoll
+	if not pending then
+		return { Ok = false, Error = "Reroll a machine first!" }
+	end
+	if data.Cash < pending.ConstructCost then
+		return {
+			Ok = false,
+			Error = ("Need %s to construct this machine!"):format(Format.Cash(pending.ConstructCost)),
+		}
+	end
+
+	data.Cash -= pending.ConstructCost
+	local name = MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.TierId)
+	applyMachineSwap(player, data, pending.PoolId, pending.SubRosterId, pending.TierId, false)
+
+	return {
+		Ok = true,
+		Message = ("Construction crew installing %s!"):format(name),
+	}
+end
+
+local function handleDirectSelectMachine(player: Player, poolIdRaw: any, subRosterIdRaw: any)
+	if not Remotes.isNonEmptyString(poolIdRaw, 32) or not Remotes.isOptionalString(subRosterIdRaw, 32) then
+		return { Ok = false, Error = "Invalid machine selection." }
+	end
+	local poolId = poolIdRaw :: MachineConfig.PoolId
+	local subRosterId: string? = if subRosterIdRaw == "" then nil else subRosterIdRaw :: string?
+
+	if not MachineConfig.IsValidMachine(poolId, subRosterId, "Normal") then
+		return { Ok = false, Error = "Unknown machine roster." }
+	end
+
+	local data = DataService.GetData(player)
+	if not data then
+		return { Ok = false, Error = "Data not loaded." }
+	end
+
+	if not isMasteryUnlocked(data, poolId, subRosterId) then
+		return { Ok = false, Error = "Unlock 100% of this roster first to direct-select!" }
+	end
+
+	local cost = MachineConfig.GetConstructCost(poolId, subRosterId, "Normal")
+	if data.Cash < cost then
+		return {
+			Ok = false,
+			Error = ("Need %s to construct this Normal machine!"):format(Format.Cash(cost)),
+		}
+	end
+
+	data.Cash -= cost
+	local name = MachineConfig.GetMachineDisplayName(poolId, subRosterId, "Normal")
+	applyMachineSwap(player, data, poolId, subRosterId, "Normal", false)
+
+	return {
+		Ok = true,
+		Message = ("Installing %s (Mastery Select)!"):format(name),
+	}
+end
+
 function ClawService.Start()
 	if Started then
 		return
@@ -471,6 +676,9 @@ function ClawService.Start()
 	RemoteService.OnFunction(Remotes.FunctionNames.DropClaw, handleDropClaw, 1.0, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.RefillMachine, handleRefillMachine, 1.0, 3)
 	RemoteService.OnFunction(Remotes.FunctionNames.SellFigure, handleSellFigure, 0.5, 5)
+	RemoteService.OnFunction(Remotes.FunctionNames.RerollMachine, handleRerollMachine, 0.5, 4)
+	RemoteService.OnFunction(Remotes.FunctionNames.ConstructMachine, handleConstructMachine, 1.0, 2)
+	RemoteService.OnFunction(Remotes.FunctionNames.DirectSelectMachine, handleDirectSelectMachine, 1.0, 2)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		SpawnedBoxes[player] = nil

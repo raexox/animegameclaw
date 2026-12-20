@@ -10,6 +10,9 @@ local HudController = require(Controllers:WaitForChild("HudController"))
 local InventoryController = require(Controllers:WaitForChild("InventoryController"))
 local ClawController = require(Controllers:WaitForChild("ClawController"))
 local ShowroomController = require(Controllers:WaitForChild("ShowroomController"))
+local ConstructionFxController = require(Controllers:WaitForChild("ConstructionFxController"))
+local IndexController = require(Controllers:WaitForChild("IndexController"))
+local SoundJuiceController = require(Controllers:WaitForChild("SoundJuiceController"))
 
 local LastIncomePerSec = 0
 
@@ -21,6 +24,7 @@ local function applyState(data: { [string]: any }, incomePerSec: number?)
 	InventoryController.UpdateState(data)
 	ClawController.UpdateState(data)
 	ShowroomController.UpdateState(data)
+	IndexController.UpdateState(data)
 end
 
 local function bootstrap()
@@ -29,21 +33,33 @@ local function bootstrap()
 	InventoryController.Start()
 	ClawController.Start()
 	ShowroomController.Start()
+	ConstructionFxController.Start()
+	IndexController.Start()
+	SoundJuiceController.Start()
 
 	-- Wire controller callbacks
 	HudController.SetOnClawClicked(function()
 		InventoryController.SetVisible(false)
+		IndexController.SetVisible(false)
 		ShowroomController.CloseAll()
 		ClawController.ToggleClawMode()
 	end)
 	HudController.SetOnInventoryClicked(function()
 		ClawController.ExitClawMode()
+		IndexController.SetVisible(false)
 		ShowroomController.CloseAll()
 		InventoryController.Toggle()
+	end)
+	HudController.SetOnIndexClicked(function()
+		ClawController.ExitClawMode()
+		InventoryController.SetVisible(false)
+		ShowroomController.CloseAll()
+		IndexController.Toggle()
 	end)
 	InventoryController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnToast(HudController.ShowToast)
 	ShowroomController.SetOnToast(HudController.ShowToast)
+	IndexController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnModeChanged(function(inClawMode: boolean)
 		HudController.SetBottomVisible(not inClawMode)
 	end)
@@ -82,7 +98,7 @@ local function bootstrap()
 				applyState(result.Data, tonumber(result.IncomePerSec) or 0)
 				local machine = result.Data.CurrentMachine
 				print(
-					("[%s] Client Phase 3 ready! Plot=%s | Cash=%s | Tokens=%d | Machine=%s"):format(
+					("[%s] Client MVP (Phases 1-5) ready! Plot=%s | Cash=%s | Tokens=%d | Machine=%s"):format(
 						Shared.GameConfig.GameName,
 						tostring(result.PlotIndex),
 						Shared.Format.Cash(result.Data.Cash),

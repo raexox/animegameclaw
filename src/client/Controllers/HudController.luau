@@ -19,6 +19,7 @@ local ToastToken = 0
 
 local OnClawClicked: (() -> ())? = nil
 local OnInventoryClicked: (() -> ())? = nil
+local OnIndexClicked: (() -> ())? = nil
 local BottomBar: Frame? = nil
 local Started = false
 
@@ -105,6 +106,10 @@ end
 
 function HudController.SetOnInventoryClicked(cb: () -> ())
 	OnInventoryClicked = cb
+end
+
+function HudController.SetOnIndexClicked(cb: () -> ())
+	OnIndexClicked = cb
 end
 
 function HudController.SetBottomVisible(visible: boolean)
@@ -217,7 +222,7 @@ function HudController.Start()
 	bottomBar.Name = "BottomActions"
 	bottomBar.AnchorPoint = Vector2.new(0.5, 1)
 	bottomBar.Position = UDim2.new(0.5, 0, 1, -14)
-	bottomBar.Size = UDim2.fromOffset(288, 52)
+	bottomBar.Size = UDim2.fromOffset(430, 52)
 	bottomBar.BackgroundTransparency = 1
 	bottomBar.Parent = gui
 	BottomBar = bottomBar
@@ -241,6 +246,13 @@ function HudController.Start()
 	invBtn.MouseButton1Click:Connect(function()
 		if OnInventoryClicked then
 			OnInventoryClicked()
+		end
+	end)
+
+	local idxBtn = makeActionButton(bottomBar, "IndexBtn", "MACHINES", Color3.fromRGB(168, 92, 255), 3)
+	idxBtn.MouseButton1Click:Connect(function()
+		if OnIndexClicked then
+			OnIndexClicked()
 		end
 	end)
 end
