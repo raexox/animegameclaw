@@ -13,6 +13,7 @@ local Remotes = Shared.Remotes
 
 local Services = script.Parent
 local DataService = require(Services:WaitForChild("DataService"))
+local MonetizationService = require(Services:WaitForChild("MonetizationService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
 local RemoteService = require(Services:WaitForChild("RemoteService"))
 local World = Services.Parent:WaitForChild("World")
@@ -28,15 +29,19 @@ type SpawnedBox = {
 
 local ClawService = {}
 
-local BOX_AREA_HALF_X = 3.8
-local BOX_AREA_HALF_Z = 2.5
-local GRAB_RADIUS = 2.45
+local ClawCfg = GameConfig.Claw
+local BOX_AREA_HALF_X = ClawCfg.BoxAreaHalfX
+local BOX_AREA_HALF_Z = ClawCfg.BoxAreaHalfZ
+local CHUTE_LOCAL_X = ClawCfg.ChuteLocalX
+local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
+local GRAB_RADIUS = ClawCfg.GrabRadius
 local BOX_SIZE = Vector3.new(1.55, 1.55, 1.55)
 local CABINET_FLOOR_Y = 4.95
-local DROP_COOLDOWN = 2.2
 
 local SpawnedBoxes: { [Player]: { SpawnedBox } } = {}
 local BusyPlayers: { [Player]: number } = {}
+local MissStreak: { [Player]: number } = {}
+local ActiveDropToken: { [Player]: number } = {}
 local Started = false
 
 local rng = Random.new()
@@ -121,8 +126,12 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		cable.Parent = rig
 
 		local headCF = baseCF * CFrame.new(0, 9.25, 0)
-		if not ArtKit.Place("Claw_Head", rig, headCF, { Name = "ClawHead" }) then
-			BuildKit.part(
+		local headInst: Instance
+		local placedHead = ArtKit.Place("Claw_Head", rig, headCF, { Name = "ClawHead" })
+		if placedHead then
+			headInst = placedHead
+		else
+			headInst = BuildKit.part(
 				rig,
 				"ClawHead",
 				Vector3.new(1.5, 0.9, 1.5),
@@ -131,6 +140,43 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 				{ Collide = false }
 			)
 		end
+
+		-- Small invisible center hitbox part matching the server grab radius visually
+		if not headInst:FindFirstChild("GrabHitbox") then
+			local hbSize = ClawCfg.HitboxSize
+			local hitbox = Instance.new("Part")
+			hitbox.Name = "GrabHitbox"
+			hitbox.Anchored = true
+			hitbox.CanCollide = false
+			hitbox.CanTouch = false
+			hitbox.CanQuery = false
+			hitbox.Transparency = 1
+			hitbox.Size = Vector3.new(hbSize, hbSize, hbSize)
+			hitbox.CFrame = headCF * CFrame.new(0, -0.55, 0)
+			hitbox.Parent = headInst
+		end
+	end
+
+	-- Ensure visible deposit funnel/chute marker in the front-left corner towards the player
+	if not plot.ClawFolder:FindFirstChild("DepositChute") then
+		local chuteCF = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.55, CHUTE_LOCAL_Z)
+		local chute = BuildKit.part(
+			plot.ClawFolder,
+			"DepositChute",
+			Vector3.new(2.2, 0.35, 2.2),
+			chuteCF,
+			Color3.fromRGB(30, 34, 48),
+			{ Collide = false }
+		)
+		local rim = BuildKit.part(
+			chute,
+			"ChuteRim",
+			Vector3.new(2.4, 0.22, 2.4),
+			chuteCF * CFrame.new(0, 0.14, 0),
+			BuildKit.Palette.Gold,
+			{ Collide = false }
+		)
+		rim.Transparency = 0.25
 	end
 
 	-- Ensure ProximityPrompt on control deck
@@ -161,6 +207,7 @@ function ClawService.RespawnBoxes(player: Player)
 		return
 	end
 
+	ActiveDropToken[player] = (ActiveDropToken[player] or 0) + 1
 	ensureClawVisuals(plot, player)
 
 	local existingFolder = plot.ClawFolder:FindFirstChild("Boxes")
@@ -178,14 +225,20 @@ function ClawService.RespawnBoxes(player: Player)
 
 	local list: { SpawnedBox } = {}
 	local count = math.max(0, math.floor(machine.BoxesRemaining))
+	local chuteExclSq = ClawCfg.ChuteExclusionRadius * ClawCfg.ChuteExclusionRadius
 
 	for i = 1, count do
 		local localX = 0
 		local localZ = 0
-		-- Try to space boxes cleanly so they read nicely inside the glass
-		for _ = 1, 18 do
+		-- Try to space boxes cleanly inside the glass and away from the deposit chute corner
+		for _ = 1, 24 do
 			local candX = rng:NextNumber(-BOX_AREA_HALF_X, BOX_AREA_HALF_X)
 			local candZ = rng:NextNumber(-BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
+			local cdx = candX - CHUTE_LOCAL_X
+			local cdz = candZ - CHUTE_LOCAL_Z
+			if (cdx * cdx) + (cdz * cdz) < chuteExclSq then
+				continue
+			end
 			local ok = true
 			for _, other in list do
 				local dx = candX - other.LocalX
@@ -232,7 +285,50 @@ local function rollFigureFromMachine(machine: DataService.MachineState): FigureC
 	return odds[#odds].Figure
 end
 
-local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any)
+local function rollHiddenVoltage(player: Player, tierId: string): number
+	local vMin = ClawCfg.VoltageMin
+	local vMax = ClawCfg.VoltageMax
+	local peak = ClawCfg.VoltageRef + (ClawCfg.TierVoltageBias[tierId] or 0)
+
+	if MonetizationService.OwnsPass(player, "LuckyClaw") then
+		peak += ClawCfg.LuckyClawVoltageBonus
+	end
+
+	if (MissStreak[player] or 0) >= ClawCfg.PityMissThreshold then
+		peak += ClawCfg.PityVoltageBonus
+	end
+
+	peak = math.clamp(peak, vMin, vMax)
+
+	-- Weighted triangular roll peaking at `peak` (default 13) while keeping 1..20 all possible
+	local weights: { number } = {}
+	local total = 0
+	for v = vMin, vMax do
+		local w = math.max(1, 20 - math.abs(v - peak) * 1.4)
+		weights[v] = w
+		total += w
+	end
+
+	local r = rng:NextNumber(0, total)
+	local cumulative = 0
+	for v = vMin, vMax do
+		cumulative += weights[v]
+		if r <= cumulative then
+			return v
+		end
+	end
+	return peak
+end
+
+local function computeVoltageDropChance(voltage: number): number
+	-- Linear slope from (VoltageRef=13, 0.30) to (VoltageMax=20, 0.10)
+	local refSpan = math.max(1, ClawCfg.VoltageMax - ClawCfg.VoltageRef)
+	local slope = (ClawCfg.DropChanceAtRef - ClawCfg.DropChanceAtMax) / refSpan
+	local chance = ClawCfg.DropChanceAtMax + ((ClawCfg.VoltageMax - voltage) * slope)
+	return math.clamp(chance, 0.05, 0.9)
+end
+
+local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, swayOffsetXRaw: any, swayOffsetZRaw: any)
 	if not Remotes.isNumberInRange(normXRaw, -1, 1) or not Remotes.isNumberInRange(normZRaw, -1, 1) then
 		return { Ok = false, Error = "Invalid aim coordinates." }
 	end
@@ -249,8 +345,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any)
 		return { Ok = false, Error = "Claw is already moving!" }
 	end
 
+	local wasTutorial = not data.TutorialGrabCompleted
 	local machine = data.CurrentMachine
-	if machine.TriesRemaining <= 0 then
+	if not wasTutorial and machine.TriesRemaining <= 0 then
 		return { Ok = false, Error = "Out of tries! Refill or reroll a new machine." }
 	end
 	if machine.BoxesRemaining <= 0 then
@@ -266,14 +363,26 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any)
 		return { Ok = false, Error = "No boxes available." }
 	end
 
-	BusyPlayers[player] = now + DROP_COOLDOWN
+	local maxSway = ClawCfg.SwayMaxOffsetStuds
+	local swayX = 0
+	local swayZ = 0
+	if ClawCfg.SwayAffectsHitbox then
+		if Remotes.isNumberInRange(swayOffsetXRaw, -maxSway, maxSway) then
+			swayX = swayOffsetXRaw :: number
+		end
+		if Remotes.isNumberInRange(swayOffsetZRaw, -maxSway, maxSway) then
+			swayZ = swayOffsetZRaw :: number
+		end
+	end
 
 	local normX = normXRaw :: number
 	local normZ = normZRaw :: number
-	local targetX = normX * BOX_AREA_HALF_X
-	local targetZ = normZ * BOX_AREA_HALF_Z
+	local aimLocalX = normX * BOX_AREA_HALF_X
+	local aimLocalZ = normZ * BOX_AREA_HALF_Z
+	local targetX = math.clamp(aimLocalX + swayX, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
+	local targetZ = math.clamp(aimLocalZ + swayZ, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
 
-	-- Find closest box in X/Z plane
+	-- Find closest box in X/Z plane using the tight center hitbox (no tutorial snap/teleport)
 	local closestIdx: number? = nil
 	local closestDistSq = math.huge
 	for i, box in boxes do
@@ -286,71 +395,150 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any)
 		end
 	end
 
-	local wasTutorial = not data.TutorialGrabCompleted
 	local hit = false
 	local grabbedBox: SpawnedBox? = nil
-
-	if closestIdx then
-		local dist = math.sqrt(closestDistSq)
-		if wasTutorial or dist <= GRAB_RADIUS then
-			hit = true
-			grabbedBox = boxes[closestIdx]
-			-- For guaranteed first grab, snap claw visually onto the grabbed box
-			if wasTutorial and grabbedBox then
-				targetX = grabbedBox.LocalX
-				targetZ = grabbedBox.LocalZ
-			end
-		end
+	if closestIdx and math.sqrt(closestDistSq) <= GRAB_RADIUS then
+		hit = true
+		grabbedBox = boxes[closestIdx]
 	end
 
-	machine.TriesRemaining = math.max(0, machine.TriesRemaining - 1)
-	if wasTutorial then
-		data.TutorialGrabCompleted = true
+	-- Tutorial drops never consume tries; tries begin counting after the first confirmed grab
+	if not wasTutorial then
+		machine.TriesRemaining = math.max(0, machine.TriesRemaining - 1)
+	end
+
+	local dropToken = (ActiveDropToken[player] or 0) + 1
+	ActiveDropToken[player] = dropToken
+
+	local dxChute = CHUTE_LOCAL_X - targetX
+	local dzChute = CHUTE_LOCAL_Z - targetZ
+	local distToChute = math.sqrt((dxChute * dxChute) + (dzChute * dzChute))
+	local maxDist = math.sqrt(((BOX_AREA_HALF_X * 2) ^ 2) + ((BOX_AREA_HALF_Z * 2) ^ 2))
+	local returnDuration = math.clamp(ClawCfg.ReturnCarryDuration * (0.5 + 0.65 * (distToChute / maxDist)), 0.45, 1.15)
+
+	-- Reserve cooldown covering glide + drop + grab + lift + return + settle
+	local animCooldown = if hit then (1.75 + returnDuration + 0.35) else 1.65
+	BusyPlayers[player] = now + animCooldown
+
+	local slippedEarly = false
+	local chuteBounceWin = false
+	local slipFraction: number? = nil
+	local landLocalX: number? = nil
+	local landLocalZ: number? = nil
+
+	-- Hidden claw voltage roll (tutorial grab is guaranteed to hold once grabbed)
+	if hit and not wasTutorial then
+		local voltage = rollHiddenVoltage(player, machine.TierId)
+		local dropChance = computeVoltageDropChance(voltage)
+		if rng:NextNumber(0, 1) < dropChance then
+			local maxDropWindow = returnDuration * ClawCfg.DropWindowMultiplier
+			local dropAtTime = rng:NextNumber(0.08, maxDropWindow)
+			-- If the random release time is after deposit, forget the drop attempt
+			if dropAtTime <= returnDuration then
+				local frac = math.clamp(dropAtTime / returnDuration, 0.08, 0.96)
+				local lx = math.clamp(targetX + dxChute * frac, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
+				local lz = math.clamp(targetZ + dzChute * frac, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
+				slipFraction = frac
+				landLocalX = lx
+				landLocalZ = lz
+
+				local cdx = lx - CHUTE_LOCAL_X
+				local cdz = lz - CHUTE_LOCAL_Z
+				if
+					math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius
+					and rng:NextNumber(0, 1) < ClawCfg.ChuteBounceChance
+				then
+					chuteBounceWin = true
+				else
+					slippedEarly = true
+				end
+			end
+		end
 	end
 
 	local awardedFigure: FigureConfig.FigureDefinition? = nil
 	local newInstanceId: string? = nil
 	local isNewDiscovery = false
 	local grabbedBoxId: string? = nil
+	local baseCF = getCabinetBaseCF(plot)
 
 	if hit and grabbedBox and closestIdx then
-		machine.BoxesRemaining = math.max(0, machine.BoxesRemaining - 1)
 		grabbedBoxId = grabbedBox.Id
-		table.remove(boxes, closestIdx)
-		-- Remove box visually after short delay so client can animate lifting it
 		local boxPart = grabbedBox.Part
-		task.delay(1.65, function()
-			if boxPart and boxPart.Parent then
-				boxPart:Destroy()
-			end
-		end)
 
-		local rolled = rollFigureFromMachine(machine)
-		awardedFigure = rolled
-		local instanceId = "fig_" .. HttpService:GenerateGUID(false):sub(1, 10)
-		newInstanceId = instanceId
-		data.Inventory[instanceId] = {
-			InstanceId = instanceId,
-			FigureId = rolled.Id,
-			ObtainedAt = os.time(),
-		}
-		if not data.DiscoveredFigures[rolled.Id] then
-			data.DiscoveredFigures[rolled.Id] = true
-			isNewDiscovery = true
+		if slippedEarly and landLocalX and landLocalZ then
+			-- Dropped mid-return: keep box in machine at its exact landing position
+			MissStreak[player] = (MissStreak[player] or 0) + 1
+			grabbedBox.LocalX = landLocalX
+			grabbedBox.LocalZ = landLocalZ
+			local settleDelay = 1.43 + (returnDuration * (slipFraction or 0.5)) + 0.35
+			local targetCF = baseCF
+				* CFrame.new(landLocalX, CABINET_FLOOR_Y, landLocalZ)
+				* CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.3, 0.3))
+			task.delay(settleDelay, function()
+				if ActiveDropToken[player] ~= dropToken then
+					return
+				end
+				if boxPart and boxPart.Parent then
+					boxPart:PivotTo(targetCF)
+					for _, child in boxPart:GetChildren() do
+						if child:IsA("BasePart") then
+							child:PivotTo(targetCF)
+						end
+					end
+				end
+			end)
+		else
+			-- Successful grab & deposit (including tutorial or lucky chute bounce)
+			MissStreak[player] = 0
+			if wasTutorial then
+				data.TutorialGrabCompleted = true
+			end
+			machine.BoxesRemaining = math.max(0, machine.BoxesRemaining - 1)
+			table.remove(boxes, closestIdx)
+			local destroyDelay = 1.43 + returnDuration + 0.45
+			task.delay(destroyDelay, function()
+				if boxPart and boxPart.Parent then
+					boxPart:Destroy()
+				end
+			end)
+
+			local rolled = rollFigureFromMachine(machine)
+			awardedFigure = rolled
+			local instanceId = "fig_" .. HttpService:GenerateGUID(false):sub(1, 10)
+			newInstanceId = instanceId
+			data.Inventory[instanceId] = {
+				InstanceId = instanceId,
+				FigureId = rolled.Id,
+				ObtainedAt = os.time(),
+			}
+			if not data.DiscoveredFigures[rolled.Id] then
+				data.DiscoveredFigures[rolled.Id] = true
+				isNewDiscovery = true
+			end
 		end
+	else
+		MissStreak[player] = (MissStreak[player] or 0) + 1
 	end
 
 	DataService.MarkDirty(player)
 	syncLeaderstats(player, data)
 	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
 
+	-- Note: hidden voltage and drop chance are intentionally omitted from the response
 	return {
 		Ok = true,
 		Hit = hit,
+		SlippedEarly = slippedEarly,
+		ChuteBounceWin = chuteBounceWin,
 		WasTutorial = wasTutorial,
 		TargetLocalX = targetX,
 		TargetLocalZ = targetZ,
 		GrabbedBoxId = grabbedBoxId,
+		ReturnDuration = returnDuration,
+		SlipFraction = slipFraction,
+		LandLocalX = landLocalX,
+		LandLocalZ = landLocalZ,
 		FigureId = if awardedFigure then awardedFigure.Id else nil,
 		InstanceId = newInstanceId,
 		IsNewDiscovery = isNewDiscovery,
@@ -655,6 +843,8 @@ function ClawService.Start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		SpawnedBoxes[player] = nil
 		BusyPlayers[player] = nil
+		MissStreak[player] = nil
+		ActiveDropToken[player] = nil
 	end)
 end
 

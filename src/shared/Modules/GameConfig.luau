@@ -68,6 +68,38 @@ local GameConfig = {
 	MaxDataRetries = 4,
 	RetryBaseDelaySeconds = 0.6,
 
+	-- Claw machine difficulty & physics (voltage is hidden server-side)
+	Claw = {
+		BoxAreaHalfX = 3.8,
+		BoxAreaHalfZ = 2.5,
+		ChuteLocalX = 3.8, -- Front-left corner towards player (camera faces +Z from -Z)
+		ChuteLocalZ = -2.5,
+		ChuteExclusionRadius = 1.65,
+		GrabRadius = 1.15, -- Tight center-hitbox grab radius
+		HitboxSize = 0.55,
+		SwayMaxOffsetStuds = 1.25,
+		SwayAffectsHitbox = true,
+		ReturnCarryDuration = 0.85,
+		DropWindowMultiplier = 1.15, -- Max random drop time slightly exceeds return duration
+		SlipTellLeadSeconds = 0.2,
+		ChuteBounceRadius = 1.55,
+		ChuteBounceChance = 0.3,
+		PityMissThreshold = 3,
+		PityVoltageBonus = 4,
+		LuckyClawVoltageBonus = 3,
+		VoltageMin = 1,
+		VoltageMax = 20,
+		VoltageRef = 13, -- Most probable voltage (MVP baseline)
+		DropChanceAtMax = 0.1, -- 10% drop at voltage 20
+		DropChanceAtRef = 0.3, -- 30% drop at voltage 13
+		TierVoltageBias = {
+			Normal = 0,
+			Gold = -1,
+			Diamond = -2,
+			Cosmic = -2,
+		} :: { [string]: number },
+	},
+
 	-- Rate limiting defaults (requests per window)
 	DefaultRateLimitWindow = 1.0,
 	DefaultRateLimitMax = 6,

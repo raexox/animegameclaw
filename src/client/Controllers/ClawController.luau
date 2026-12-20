@@ -23,8 +23,14 @@ local ClawController = {}
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
-local BOX_AREA_HALF_X = 3.8
-local BOX_AREA_HALF_Z = 2.5
+local ClawCfg = GameConfig.Claw
+local BOX_AREA_HALF_X = ClawCfg.BoxAreaHalfX
+local BOX_AREA_HALF_Z = ClawCfg.BoxAreaHalfZ
+local CHUTE_LOCAL_X = ClawCfg.ChuteLocalX
+local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
+local CABINET_FLOOR_Y = 4.95
+local TOP_Y = 11.0
+local IDLE_HEAD_Y = 9.25
 
 local AssignedPlotIndex: number? = nil
 local LatestData: { [string]: any }? = nil
@@ -32,6 +38,14 @@ local InClawMode = false
 local IsDropping = false
 local AimX = 0 -- -1..1
 local AimZ = 0 -- -1..1
+
+-- Damped 2D pendulum sway state
+local SwayAngleX = 0
+local SwayAngleZ = 0
+local SwayVelX = 0
+local SwayVelZ = 0
+local PrevCarriageVelX = 0
+local PrevCarriageVelZ = 0
 
 local HoldLeft = false
 local HoldRight = false
@@ -84,17 +98,71 @@ end
 local CAPSULE_HANG = 1.25
 local DROP_BOTTOM_Y = 4.95 + CAPSULE_HANG
 
-local function updateClawRigVisual(localX: number, localZ: number, headY: number)
+local function getSwayOffset(cableLen: number, angX: number, angZ: number): (number, number)
+	local maxOff = ClawCfg.SwayMaxOffsetStuds
+	local ox = math.clamp(math.sin(angX) * cableLen, -maxOff, maxOff)
+	local oz = math.clamp(math.sin(angZ) * cableLen, -maxOff, maxOff)
+	return ox, oz
+end
+
+local function stepPendulum(dt: number, accelX: number, accelZ: number, stiffness: number?, damping: number?)
+	local k = stiffness or 24
+	local c = damping or 5.5
+	local clampedDt = math.min(dt, 0.05)
+
+	-- Acceleration kicks the pendulum opposite the carriage direction
+	local forceX = (-accelX * 0.032) - (k * SwayAngleX) - (c * SwayVelX)
+	local forceZ = (-accelZ * 0.032) - (k * SwayAngleZ) - (c * SwayVelZ)
+
+	SwayVelX += forceX * clampedDt
+	SwayVelZ += forceZ * clampedDt
+	SwayAngleX = math.clamp(SwayAngleX + (SwayVelX * clampedDt), -0.45, 0.45)
+	SwayAngleZ = math.clamp(SwayAngleZ + (SwayVelZ * clampedDt), -0.45, 0.45)
+
+	-- Snap tiny residual oscillations to dead-zero so stationary drops go perfectly straight
+	if math.abs(accelX) < 0.01 and math.abs(SwayAngleX) < 0.002 and math.abs(SwayVelX) < 0.01 then
+		SwayAngleX = 0
+		SwayVelX = 0
+	end
+	if math.abs(accelZ) < 0.01 and math.abs(SwayAngleZ) < 0.002 and math.abs(SwayVelZ) < 0.01 then
+		SwayAngleZ = 0
+		SwayVelZ = 0
+	end
+end
+
+local function moveBoxPivot(part: BasePart, cf: CFrame)
+	part:PivotTo(cf)
+	for _, child in part:GetChildren() do
+		if child:IsA("BasePart") then
+			child:PivotTo(cf)
+		end
+	end
+end
+
+local function updateClawRigVisual(
+	carriageX: number,
+	carriageZ: number,
+	headY: number,
+	swayAngX: number?,
+	swayAngZ: number?
+): (number, number)
 	local plot = getPlotModel()
 	if not plot then
-		return
+		return carriageX, carriageZ
 	end
 	local baseCF = getCabinetBaseCF(plot)
 	local clawFolder = plot:FindFirstChild("ClawMachine")
 	local rig = if clawFolder then clawFolder:FindFirstChild("ClawRig") else nil
 	if not baseCF or not rig then
-		return
+		return carriageX, carriageZ
 	end
+
+	local angX = swayAngX or 0
+	local angZ = swayAngZ or 0
+	local cableLen = math.max(0.25, TOP_Y - (headY + 0.45))
+	local ox, oz = getSwayOffset(cableLen, angX, angZ)
+	local headX = carriageX + ox
+	local headZ = carriageZ + oz
 
 	local rail = rig:FindFirstChild("XRail") :: BasePart?
 	local carriage = rig:FindFirstChild("Carriage") :: BasePart?
@@ -102,22 +170,38 @@ local function updateClawRigVisual(localX: number, localZ: number, headY: number
 	local head = rig:FindFirstChild("ClawHead") :: BasePart?
 
 	if rail then
-		rail.CFrame = baseCF * CFrame.new(0, 11.4, localZ)
+		rail.CFrame = baseCF * CFrame.new(0, 11.4, carriageZ)
 	end
 	if carriage then
-		carriage.CFrame = baseCF * CFrame.new(localX, 11.0, localZ)
+		carriage.CFrame = baseCF * CFrame.new(carriageX, TOP_Y, carriageZ)
 	end
 	if head then
-		-- PivotTo: the mesh head's pivot is its hub, not its bbox centre
-		head:PivotTo(baseCF * CFrame.new(localX, headY, localZ))
+		-- PivotTo: the mesh head's pivot is its hub, tilted lightly with pendulum sway
+		local headCF = baseCF * CFrame.new(headX, headY, headZ) * CFrame.Angles(angZ * 0.85, 0, -angX * 0.85)
+		head:PivotTo(headCF)
+		local hitbox = head:FindFirstChild("GrabHitbox") :: BasePart?
+		if hitbox then
+			hitbox.CFrame = headCF * CFrame.new(0, -0.55, 0)
+		end
 	end
 	if cable then
-		local topY = 11.0
-		local bottomY = headY + 0.45
-		local len = math.max(0.25, topY - bottomY)
+		local topPos = (baseCF * CFrame.new(carriageX, TOP_Y, carriageZ)).Position
+		local botPos = (baseCF * CFrame.new(headX, headY + 0.45, headZ)).Position
+		local span = topPos - botPos
+		local len = math.max(0.25, span.Magnitude)
+		local mid = (topPos + botPos) * 0.5
+		local up = if len > 0.001 then span.Unit else Vector3.yAxis
+		local right = up:Cross(Vector3.zAxis)
+		if right.Magnitude < 0.001 then
+			right = up:Cross(Vector3.xAxis)
+		end
+		right = right.Unit
+		local back = right:Cross(up).Unit
 		cable.Size = Vector3.new(0.18, len, 0.18)
-		cable.CFrame = baseCF * CFrame.new(localX, bottomY + (len / 2), localZ)
+		cable.CFrame = CFrame.fromMatrix(mid, right, up, back)
 	end
+
+	return headX, headZ
 end
 
 local function refreshClawHud()
@@ -202,6 +286,12 @@ function ClawController.EnterClawMode()
 	InClawMode = true
 	AimX = 0
 	AimZ = 0
+	SwayAngleX = 0
+	SwayAngleZ = 0
+	SwayVelX = 0
+	SwayVelZ = 0
+	PrevCarriageVelX = 0
+	PrevCarriageVelZ = 0
 	HoldLeft = false
 	HoldRight = false
 	HoldUp = false
@@ -283,7 +373,49 @@ function ClawController.ToggleClawMode()
 	end
 end
 
-local function animateClawDrop(targetX: number, targetZ: number, grabbedBoxId: string?)
+local function animateBoxFall(
+	part: BasePart,
+	baseCF: CFrame,
+	startX: number,
+	startY: number,
+	startZ: number,
+	landX: number,
+	landY: number,
+	landZ: number
+)
+	task.spawn(function()
+		local dur = 0.32
+		local t0 = os.clock()
+		while os.clock() - t0 < dur do
+			if not part.Parent then
+				return
+			end
+			local a = math.clamp((os.clock() - t0) / dur, 0, 1)
+			local gravityA = a * a
+			local x = startX + (landX - startX) * a
+			local y = startY + (landY - startY) * gravityA
+			local z = startZ + (landZ - startZ) * a
+			local spin = a * 2.2
+			moveBoxPivot(part, baseCF * CFrame.new(x, y, z) * CFrame.Angles(spin * 0.4, spin, spin * 0.3))
+			RunService.RenderStepped:Wait()
+		end
+		if part.Parent then
+			moveBoxPivot(part, baseCF * CFrame.new(landX, landY, landZ))
+		end
+	end)
+end
+
+local function animateClawDrop(
+	targetX: number,
+	targetZ: number,
+	grabbedBoxId: string?,
+	returnDuration: number,
+	slippedEarly: boolean,
+	chuteBounceWin: boolean,
+	slipFraction: number?,
+	landLocalX: number?,
+	landLocalZ: number?
+)
 	local plot = getPlotModel()
 	local baseCF = if plot then getCabinetBaseCF(plot) else nil
 	local clawFolder = if plot then plot:FindFirstChild("ClawMachine") else nil
@@ -292,53 +424,137 @@ local function animateClawDrop(targetX: number, targetZ: number, grabbedBoxId: s
 		then boxesFolder:FindFirstChild(grabbedBoxId) :: BasePart?
 		else nil
 
-	-- 1. Glide horizontally to target
-	local startX = AimX * BOX_AREA_HALF_X
-	local startZ = AimZ * BOX_AREA_HALF_Z
+	local startCarriageX = AimX * BOX_AREA_HALF_X
+	local startCarriageZ = AimZ * BOX_AREA_HALF_Z
+	local dropAngX = SwayAngleX
+	local dropAngZ = SwayAngleZ
+
+	-- 1. Brief horizontal settle toward drop spot
 	local glideDur = 0.25
 	local t0 = os.clock()
 	while os.clock() - t0 < glideDur do
 		local a = math.clamp((os.clock() - t0) / glideDur, 0, 1)
-		local cx = startX + (targetX - startX) * a
-		local cz = startZ + (targetZ - startZ) * a
-		updateClawRigVisual(cx, cz, 9.25)
+		local cx = startCarriageX + (targetX - startCarriageX) * a
+		local cz = startCarriageZ + (targetZ - startCarriageZ) * a
+		local angScale = 1 - a
+		updateClawRigVisual(cx, cz, IDLE_HEAD_Y, dropAngX * angScale, dropAngZ * angScale)
 		RunService.RenderStepped:Wait()
 	end
 
-	-- 2. Drop straight down
+	-- 2. Drop down (locked to exact targetX/Z so center hitbox matches server)
 	local downDur = 0.45
 	t0 = os.clock()
 	while os.clock() - t0 < downDur do
 		local a = math.clamp((os.clock() - t0) / downDur, 0, 1)
-		local y = 9.25 + (DROP_BOTTOM_Y - 9.25) * a
-		updateClawRigVisual(targetX, targetZ, y)
+		local y = IDLE_HEAD_Y + (DROP_BOTTOM_Y - IDLE_HEAD_Y) * a
+		updateClawRigVisual(targetX, targetZ, y, 0, 0)
 		RunService.RenderStepped:Wait()
 	end
 
+	-- Small grab pause with cosmetic wiggle
 	task.wait(0.18)
 
 	-- 3. Lift back up (carrying box if hit!)
 	local upDur = 0.55
 	t0 = os.clock()
 	while os.clock() - t0 < upDur do
-		local a = math.clamp((os.clock() - t0) / upDur, 0, 1)
-		local y = DROP_BOTTOM_Y + (9.25 - DROP_BOTTOM_Y) * a
-		updateClawRigVisual(targetX, targetZ, y)
+		local elapsed = os.clock() - t0
+		local a = math.clamp(elapsed / upDur, 0, 1)
+		local y = DROP_BOTTOM_Y + (IDLE_HEAD_Y - DROP_BOTTOM_Y) * a
+		local liftSway = if grabbedPart then math.sin(elapsed * 14) * 0.035 * (1 - a) else 0
+		local hx, hz = updateClawRigVisual(targetX, targetZ, y, liftSway, 0)
 		if grabbedPart and grabbedPart.Parent and baseCF then
-			-- Capsule centre sits between the prongs; both halves pivot on that centre
-			local boxCF = baseCF * CFrame.new(targetX, y - CAPSULE_HANG, targetZ)
-			grabbedPart:PivotTo(boxCF)
-			for _, child in grabbedPart:GetChildren() do
-				if child:IsA("BasePart") then
-					child:PivotTo(boxCF)
-				end
-			end
+			moveBoxPivot(grabbedPart, baseCF * CFrame.new(hx, y - CAPSULE_HANG, hz))
 		end
 		RunService.RenderStepped:Wait()
 	end
 
-	AimX = math.clamp(targetX / BOX_AREA_HALF_X, -1, 1)
-	AimZ = math.clamp(targetZ / BOX_AREA_HALF_Z, -1, 1)
+	-- 4. If we grabbed a prize, carry it toward the front-left deposit funnel
+	if grabbedPart then
+		local released = false
+		local slipFrac = slipFraction or 1.0
+		local tellLeadFrac = if returnDuration > 0
+			then math.clamp(ClawCfg.SlipTellLeadSeconds / returnDuration, 0.05, 0.25)
+			else 0.15
+
+		t0 = os.clock()
+		local lastX, lastZ = targetX, targetZ
+		while os.clock() - t0 < returnDuration do
+			local elapsed = os.clock() - t0
+			local a = math.clamp(elapsed / returnDuration, 0, 1)
+			local cx = targetX + (CHUTE_LOCAL_X - targetX) * a
+			local cz = targetZ + (CHUTE_LOCAL_Z - targetZ) * a
+
+			-- Cosmetic return sway + subtle slip tell right before an early release
+			local swayX = math.sin(elapsed * 10) * 0.055 * (1 - a * 0.4)
+			local swayZ = math.cos(elapsed * 8) * 0.035 * (1 - a * 0.4)
+			if (slippedEarly or chuteBounceWin) and not released and a >= (slipFrac - tellLeadFrac) then
+				swayX += math.sin(elapsed * 42) * 0.09
+			end
+
+			local hx, hz = updateClawRigVisual(cx, cz, IDLE_HEAD_Y, swayX, swayZ)
+			lastX, lastZ = cx, cz
+
+			if not released then
+				if (slippedEarly or chuteBounceWin) and a >= slipFrac then
+					released = true
+					if grabbedPart.Parent and baseCF then
+						local dropStartY = IDLE_HEAD_Y - CAPSULE_HANG
+						if chuteBounceWin then
+							-- Lucky bounce tumbles right into the deposit funnel
+							animateBoxFall(
+								grabbedPart,
+								baseCF,
+								hx,
+								dropStartY,
+								hz,
+								CHUTE_LOCAL_X,
+								CABINET_FLOOR_Y - 1.6,
+								CHUTE_LOCAL_Z
+							)
+						else
+							-- Slipped early: drop and stay exactly where it lands inside the cabinet
+							local lx = landLocalX or hx
+							local lz = landLocalZ or hz
+							animateBoxFall(grabbedPart, baseCF, hx, dropStartY, hz, lx, CABINET_FLOOR_Y, lz)
+						end
+					end
+				elseif grabbedPart.Parent and baseCF then
+					moveBoxPivot(grabbedPart, baseCF * CFrame.new(hx, IDLE_HEAD_Y - CAPSULE_HANG, hz))
+				end
+			end
+
+			RunService.RenderStepped:Wait()
+		end
+
+		-- Arrived at chute: drop normally if still held
+		if not released and grabbedPart.Parent and baseCF then
+			animateBoxFall(
+				grabbedPart,
+				baseCF,
+				CHUTE_LOCAL_X,
+				IDLE_HEAD_Y - CAPSULE_HANG,
+				CHUTE_LOCAL_Z,
+				CHUTE_LOCAL_X,
+				CABINET_FLOOR_Y - 1.6,
+				CHUTE_LOCAL_Z
+			)
+		end
+
+		SwayAngleX = 0
+		SwayAngleZ = 0
+		SwayVelX = 0
+		SwayVelZ = 0
+		AimX = math.clamp(lastX / BOX_AREA_HALF_X, -1, 1)
+		AimZ = math.clamp(lastZ / BOX_AREA_HALF_Z, -1, 1)
+	else
+		SwayAngleX = 0
+		SwayAngleZ = 0
+		SwayVelX = 0
+		SwayVelZ = 0
+		AimX = math.clamp(targetX / BOX_AREA_HALF_X, -1, 1)
+		AimZ = math.clamp(targetZ / BOX_AREA_HALF_Z, -1, 1)
+	end
 end
 
 local function triggerDrop()
@@ -351,9 +567,12 @@ local function triggerDrop()
 	end
 
 	IsDropping = true
+	local cableLen = math.max(0.25, TOP_Y - (IDLE_HEAD_Y + 0.45))
+	local swayOffX, swayOffZ = getSwayOffset(cableLen, SwayAngleX, SwayAngleZ)
+
 	local dropRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.DropClaw) :: RemoteFunction
 	local ok, res = pcall(function()
-		return dropRemote:InvokeServer(AimX, AimZ)
+		return dropRemote:InvokeServer(AimX, AimZ, swayOffX, swayOffZ)
 	end)
 
 	if not ok or type(res) ~= "table" or not res.Ok then
@@ -365,16 +584,32 @@ local function triggerDrop()
 		return
 	end
 
+	local slippedEarly = res.SlippedEarly == true
+	local chuteBounceWin = res.ChuteBounceWin == true
+
 	animateClawDrop(
 		tonumber(res.TargetLocalX) or (AimX * BOX_AREA_HALF_X),
 		tonumber(res.TargetLocalZ) or (AimZ * BOX_AREA_HALF_Z),
-		res.GrabbedBoxId
+		res.GrabbedBoxId,
+		tonumber(res.ReturnDuration) or ClawCfg.ReturnCarryDuration,
+		slippedEarly,
+		chuteBounceWin,
+		tonumber(res.SlipFraction),
+		tonumber(res.LandLocalX),
+		tonumber(res.LandLocalZ)
 	)
 
-	if res.Hit and res.FigureId then
+	if res.Hit and not slippedEarly and res.FigureId then
 		local fig = FigureConfig.GetById(tostring(res.FigureId))
 		if fig then
+			if chuteBounceWin and OnToast then
+				OnToast("Lucky bounce into the chute!", Theme.Roles.go.bottom)
+			end
 			showReveal(fig, res.IsNewDiscovery == true)
+		end
+	elseif slippedEarly then
+		if OnToast then
+			OnToast("Oh! It slipped loose!", Theme.Roles.danger.bottom)
 		end
 	else
 		if OnToast then
@@ -495,12 +730,23 @@ function ClawController.Start()
 			moveZ -= 1
 		end
 
+		local speed = 1.65
+		local prevX = AimX
+		local prevZ = AimZ
 		if moveX ~= 0 or moveZ ~= 0 then
-			local speed = 1.65
 			AimX = math.clamp(AimX + (moveX * speed * dt), -1, 1)
 			AimZ = math.clamp(AimZ + (moveZ * speed * dt), -1, 1)
 		end
-		updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, 9.25)
+		local safeDt = math.max(dt, 1 / 240)
+		local velX = ((AimX - prevX) * BOX_AREA_HALF_X) / safeDt
+		local velZ = ((AimZ - prevZ) * BOX_AREA_HALF_Z) / safeDt
+		local accelX = math.clamp((velX - PrevCarriageVelX) / safeDt, -120, 120)
+		local accelZ = math.clamp((velZ - PrevCarriageVelZ) / safeDt, -120, 120)
+		PrevCarriageVelX = velX
+		PrevCarriageVelZ = velZ
+
+		stepPendulum(dt, accelX, accelZ)
+		updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, IDLE_HEAD_Y, SwayAngleX, SwayAngleZ)
 	end)
 end
 
