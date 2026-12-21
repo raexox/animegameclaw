@@ -204,7 +204,7 @@ function HudView.build(): Refs
 	boostRow.Name = "Boosts"
 	boostRow.LayoutOrder = 1
 	boostRow.BackgroundTransparency = 1
-	boostRow.Size = UDim2.fromOffset(0, 52)
+	boostRow.Size = UDim2.fromOffset(0, 34)
 	boostRow.AutomaticSize = Enum.AutomaticSize.X
 	boostRow.Parent = bottomLeft
 	C.list(boostRow, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
@@ -212,19 +212,23 @@ function HudView.build(): Refs
 	friends.Name = "FriendsBoost"
 	friends.LayoutOrder = 1
 	friends.BackgroundTransparency = 1
-	friends.Size = UDim2.fromOffset(52, 52)
+	friends.Size = UDim2.fromOffset(0, 34)
+	friends.AutomaticSize = Enum.AutomaticSize.X
 	friends.Parent = boostRow
-	local friendsIcon = Icons.make("friends", UDim2.fromScale(1, 1))
+	C.list(friends, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	local friendsIcon = Icons.make("friends", UDim2.fromOffset(32, 32))
+	friendsIcon.LayoutOrder = 1
 	friendsIcon.Parent = friends
 	local friendsLabel = C.Text("small", "+0%", {
 		name = "Value",
-		size = UDim2.new(1, 10, 0, 20),
-		position = UDim2.new(0.5, 0, 1, 2),
-		anchor = Vector2.new(0.5, 1),
-		scaled = true,
-		zIndex = 3,
 		parent = friends,
 	})
+	friendsLabel.LayoutOrder = 2
+	friendsLabel.AutomaticSize = Enum.AutomaticSize.X
+	friendsLabel.Size = UDim2.fromOffset(0, 28)
+	friendsLabel.TextSize = 20
+	friendsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	friendsLabel.TextColor3 = Color3.fromHex("#FFE27A")
 	local weather = Instance.new("Frame")
 	weather.Name = "Weather"
 	weather.LayoutOrder = 2
@@ -239,6 +243,7 @@ function HudView.build(): Refs
 	eventSlot.LayoutOrder = 2
 	eventSlot.BackgroundTransparency = 1
 	eventSlot.Size = UDim2.fromOffset(220, 46)
+	eventSlot.Visible = false -- unhide when seasonal event currency is active
 	eventSlot.Parent = bottomLeft
 
 	local moneyRow = Instance.new("Frame")

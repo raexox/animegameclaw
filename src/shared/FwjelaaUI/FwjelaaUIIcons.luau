@@ -84,6 +84,7 @@ local ASSETS: { [string]: string } = {
 	sell = "rbxassetid://123946841030122", -- Clawanime art/icons/neon_sell.png
 	home = "rbxassetid://75244151878421", -- Clawanime art/icons/neon_home.png
 	plaza = "rbxassetid://126026009451724", -- Clawanime art/icons/neon_plaza.png
+	friends = "rbxassetid://139648362626705", -- Clawanime art/icons/neon_friends.png
 }
 Icons.Assets = ASSETS
 
