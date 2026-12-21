@@ -251,14 +251,14 @@ local function buildGui()
 		end,
 	}, Color3.fromHex("#C88BFF"), 2.5)
 	C.NeonButton({
-		text = "UNLOCK ELEVATOR",
+		text = "+1 PAD",
 		textStyle = "small",
 		size = UDim2.fromOffset(182, 38),
 		depth = 2,
 		layoutOrder = 2,
 		parent = utilRow2,
 		onActivated = function()
-			sendDebugAction("UnlockElevator")
+			sendDebugAction("AddPad")
 		end,
 	}, MINT, 2.5)
 

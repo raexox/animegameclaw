@@ -1,4 +1,7 @@
 --!strict
+-- Player plots. The look comes from the template built by hand in Studio (Workspace.testplaza): BuildMap copies it
+-- 8 times into Workspace.Plots at edit time, and this service finds its parts BY NAME (every part ending in
+-- _screen, _button, _spawn or _door has a job) and fills them from the owner's data in PlotService.Sync.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,30 +12,72 @@ local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
+local ArtConfig = Shared.ArtConfig
 
+local DataService = require(script.Parent:WaitForChild("DataService"))
 local World = script.Parent.Parent:WaitForChild("World")
 local ArtKit = require(World:WaitForChild("ArtKit"))
 local BuildKit = require(World:WaitForChild("BuildKit"))
 local Plaza = require(World:WaitForChild("Plaza"))
 
+type Pad = {
+	SlotCF: CFrame, -- top centre of the pad, -Z facing its button
+	Label: TextLabel,
+	Prompt: ProximityPrompt,
+	Content: Model?,
+	Key: string?, -- what Content shows; nil = never filled
+}
+
+type Floor = {
+	Model: Model?, -- nil for floor 1, which is part of the plot itself
+	Pads: { Pad },
+}
+
+type Labels = {
+	Owner: TextLabel,
+	OwnerIcon: ImageLabel,
+	MachineName: TextLabel,
+	MachineInfo: TextLabel,
+	MachineOdds: TextLabel,
+	Atm: TextLabel,
+	RosterUpgrade: TextLabel,
+	Recover: TextLabel,
+	Holo: TextLabel,
+}
+
+type Prompts = {
+	Atm: ProximityPrompt,
+	RosterUpgrade: ProximityPrompt,
+	Recover: ProximityPrompt,
+	Build: ProximityPrompt,
+}
+
 export type PlotRecord = {
 	Index: number,
 	Owner: Player?,
 	Model: Model,
-	Origin: CFrame,
-	Color: Color3,
-	SignLabel: TextLabel,
-	AtmScreenLabel: TextLabel,
-	AtmPrompt: ProximityPrompt,
+	Origin: CFrame, -- ground level, plot centre, -Z facing the street
+	MachineCF: CFrame, -- machine base on the machine_spawn pad, -Z facing the player
+	HoloSpawn: BasePart,
+	HoloKey: string?,
 	ClawFolder: Folder,
+	HoloFolder: Folder,
 	ShowroomFolder: Folder,
-	MachinePad: BasePart,
+	Floors: { Floor },
+	Labels: Labels,
+	Prompts: Prompts,
 }
 
 local PlotService = {}
 
+local TEMPLATE_NAME = "testplaza"
+local CASE_SCALE = 1.35 -- the case art is smaller than the template's 14 x 16 pads
+local HOLO_SCALE = 0.36
+local HOLO_ALPHA = 0.4
+
 local Plots: { PlotRecord } = {}
 local PlayerPlotMap: { [Player]: PlotRecord } = {}
+local FloorTemplate: Model? = nil
 local PlazaFolder: Folder? = nil
 local PlotsFolder: Folder? = nil
 local Started = false
@@ -66,24 +111,54 @@ local function makePart(props: {
 	return part
 end
 
+-- The cabinet on the machine_spawn pad; also shrunk into the hologram preview
 local function buildClawCabinetShell(
-	clawFolder: Folder,
-	origin: CFrame,
+	container: Instance,
+	baseCF: CFrame,
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
 	tierId: MachineConfig.TierId
 )
-	clawFolder:ClearAllChildren()
+	container:ClearAllChildren()
 
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
-	local baseCF = origin * CFrame.new(0, 0.5, -13)
 
-	-- Blender art (art/blender/cabinet.py): body = pool colour, frame = tier primary, marquee = tier accent
-	ArtKit.Place("Cab_Body", clawFolder, baseCF, { Color = accent })
-	ArtKit.Place("Cab_Frame", clawFolder, baseCF, { Color = tier.PrimaryColor })
-	ArtKit.Place("Cab_Marquee", clawFolder, baseCF, { Color = tier.AccentColor })
-	ArtKit.Place("Cab_Details", clawFolder, baseCF)
+	local art = ArtConfig.GetRosterArt(subRosterId)
+	local themed = art ~= nil and ArtKit.Has(art.Cabinet[1])
+	if art and themed then
+		-- Themed cabinet (e.g. art/blender/onepiece.py): painted wood, iron tinted by tier
+		for _, name in art.Cabinet do
+			ArtKit.Place(name, container, baseCF)
+		end
+		ArtKit.Place(art.Iron, container, baseCF, {
+			Color = if tier.Id == "Normal" then art.IronColor else tier.PrimaryColor,
+		})
+		ArtKit.Place(art.ChuteBox, container, baseCF, { Transparency = 0.8, Shadow = false })
+		-- Warm light under the modelled ceiling lamp
+		local lamp = makePart({
+			Name = "LampLight",
+			Size = Vector3.new(1, 0.1, 1),
+			CFrame = baseCF * CFrame.new(0, 11.7, 0),
+			Color = Color3.new(1, 1, 1),
+			Transparency = 1,
+			CanCollide = false,
+			Parent = container,
+		})
+		local light = Instance.new("SpotLight")
+		light.Face = Enum.NormalId.Bottom
+		light.Angle = 120
+		light.Range = 11
+		light.Brightness = 1.2
+		light.Color = Color3.fromRGB(255, 226, 170)
+		light.Parent = lamp
+	else
+		-- Blender art (art/blender/cabinet.py): body = pool colour, frame = tier primary, marquee = tier accent
+		ArtKit.Place("Cab_Body", container, baseCF, { Color = accent })
+		ArtKit.Place("Cab_Frame", container, baseCF, { Color = tier.PrimaryColor })
+		ArtKit.Place("Cab_Marquee", container, baseCF, { Color = tier.AccentColor })
+		ArtKit.Place("Cab_Details", container, baseCF)
+	end
 
 	-- Invisible colliders; ControlDeck also hosts the ClawPrompt (ClawService)
 	makePart({
@@ -92,7 +167,7 @@ local function buildClawCabinetShell(
 		CFrame = baseCF * CFrame.new(0, 2.1, 0),
 		Color = accent,
 		Transparency = 1,
-		Parent = clawFolder,
+		Parent = container,
 	})
 	makePart({
 		Name = "ControlDeck",
@@ -100,7 +175,7 @@ local function buildClawCabinetShell(
 		CFrame = baseCF * CFrame.new(0, 3.6, -5.2),
 		Color = accent,
 		Transparency = 1,
-		Parent = clawFolder,
+		Parent = container,
 	})
 
 	-- Glass stays a Part so it can be real see-through glass
@@ -121,9 +196,13 @@ local function buildClawCabinetShell(
 			Material = Enum.Material.Glass,
 			Transparency = 0.8,
 			CanCollide = false,
-			Parent = clawFolder,
+			Parent = container,
 		})
 		pane.CastShadow = false
+	end
+
+	if themed then
+		return -- the carved marquee replaces the name sign
 	end
 
 	-- Marquee sign sits in the recess modelled into Cab_Details
@@ -133,7 +212,7 @@ local function buildClawCabinetShell(
 		CFrame = baseCF * CFrame.new(0, 13, -4.86),
 		Color = BuildKit.Palette.Ink,
 		CanCollide = false,
-		Parent = clawFolder,
+		Parent = container,
 	})
 	BuildKit.surfaceText(
 		sign,
@@ -157,11 +236,11 @@ local function getCaseTrimColor(level: number): Color3
 end
 
 local function makePrompt(
+	plot: Model,
 	parent: BasePart,
 	name: string,
 	actionText: string,
 	objectText: string,
-	ownerUserId: number?,
 	attrs: { [string]: any }?
 ): ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
@@ -172,9 +251,9 @@ local function makePrompt(
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
-	if ownerUserId then
-		prompt:SetAttribute("OwnerUserId", ownerUserId)
-	end
+	local ownerUserId = plot:GetAttribute("OwnerUserId")
+	prompt:SetAttribute("OwnerUserId", ownerUserId)
+	prompt.Enabled = ownerUserId ~= nil
 	if attrs then
 		for k, v in attrs do
 			prompt:SetAttribute(k, v)
@@ -183,6 +262,12 @@ local function makePrompt(
 	prompt.Parent = parent
 	return prompt
 end
+
+local function hex(color: Color3, text: string): string
+	return ('<font color="#%s">%s</font>'):format(color:ToHex(), text)
+end
+
+local CASE_FIGURE_Y = 3.4 -- the standard case's trim, where figures stand
 
 local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureConfig.FigureDefinition, level: number)
 	local rarity = FigureConfig.Rarities[fig.Rarity]
@@ -193,7 +278,7 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 	-- Finished chibi art stands on the case trim; stand tinted by rarity, outfit by the figure accent
 	local art = Shared.ArtConfig.Figures[fig.Id]
 	if art and ArtKit.Has("Fig_Chibi") then
-		local figCF = slotCF * CFrame.new(0, 3.4, 0)
+		local figCF = slotCF * CFrame.new(0, CASE_FIGURE_Y, 0)
 		ArtKit.Place("Fig_Stand", figModel, figCF, { Color = rarity.Color })
 		local body = ArtKit.Place("Fig_Chibi", figModel, figCF)
 		ArtKit.Place("Fig_ChibiOutfit", figModel, figCF, { Color = fig.AccentColor })
@@ -273,12 +358,13 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 	light.Parent = torso
 end
 
--- Floating label for cases and pads: readable from the walkway, unlike text on a horizontal top face
+-- Floating label (rich text): readable from the walkway, unlike text on a horizontal top face
 local function billboard(adornee: BasePart, text: string, offsetY: number, color: Color3?): TextLabel
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "LabelGui"
-	gui.Size = UDim2.fromScale(6, 1.6)
-	gui.StudsOffset = Vector3.new(0, offsetY, 0)
+	gui.Size = UDim2.fromScale(7, 0.95 * #text:split("\n"))
+	-- Despite its name this offset turns with the adornee, and some of the template's buttons lie on their side
+	gui.StudsOffsetWorldSpace = adornee.CFrame:VectorToObjectSpace(Vector3.new(0, offsetY, 0))
 	gui.MaxDistance = 60
 	gui.LightInfluence = 0
 	gui.Adornee = adornee
@@ -290,6 +376,7 @@ local function billboard(adornee: BasePart, text: string, offsetY: number, color
 	label.Text = text
 	label.TextColor3 = color or Color3.new(1, 1, 1)
 	label.TextScaled = true
+	label.RichText = true
 	label.Font = Enum.Font.FredokaOne
 	label.Parent = gui
 	local stroke = Instance.new("UIStroke")
@@ -300,454 +387,466 @@ local function billboard(adornee: BasePart, text: string, offsetY: number, color
 	return label
 end
 
-local function buildCaseSlot(
-	floorFolder: Folder,
-	floorOrigin: CFrame,
-	floorNumber: number,
-	caseIndex: number,
-	isBuilt: boolean,
-	placedFig: FigureConfig.FigureDefinition?,
-	level: number,
-	ownerUserId: number?
-)
-	-- Cases 1-3 left column, 4-6 right, 7-9 (Expand Base upgrades) down the middle
-	local col = if caseIndex <= 3 then -1 elseif caseIndex <= 6 then 1 else 0
-	local row = ((caseIndex - 1) % 3) -- 0, 1, 2
-	local x = col * 11
-	local z = -5 + (row * 7.5)
-	local slotCF = floorOrigin * CFrame.new(x, 0, z)
-
-	local slotModel = Instance.new("Model")
-	slotModel.Name = ("Case_%d_%d"):format(floorNumber, caseIndex)
-	slotModel:SetAttribute("FloorNumber", floorNumber)
-	slotModel:SetAttribute("CaseIndex", caseIndex)
-	slotModel:SetAttribute("IsBuilt", isBuilt)
-	slotModel:SetAttribute("CaseLevel", level)
-	slotModel.Parent = floorFolder
-
-	local caseAttrs = { FloorNumber = floorNumber, CaseIndex = caseIndex }
-
-	if isBuilt then
-		ArtKit.Place("Case_Base", slotModel, slotCF)
-		ArtKit.Place("Case_Trim", slotModel, slotCF, { Color = getCaseTrimColor(level) })
-		local glass = ArtKit.Place("Case_Glass", slotModel, slotCF, { Material = Enum.Material.Glass, Shadow = false })
-		if glass then
-			glass.Transparency = 0.75
-		end
-		-- Invisible collider that also hosts the prompt and the label
-		local pedestal = makePart({
-			Name = "Pedestal",
-			Size = Vector3.new(5.2, 9.6, 5.2),
-			CFrame = slotCF * CFrame.new(0, 4.8, 0),
-			Color = Color3.new(1, 1, 1),
-			Transparency = 1,
-			Parent = slotModel,
-		})
-
-		if placedFig then
-			buildFigurePreview(slotModel, slotCF, placedFig, level)
-			local rate = math.floor(placedFig.BaseIncomePerSec * GameConfig.GetCaseLevelIncomeMultiplier(level) + 0.5)
-			billboard(
-				pedestal,
-				("%s\nLv.%d • %s"):format(placedFig.DisplayName, level, Format.CashPerSec(rate)),
-				6.2,
-				FigureConfig.Rarities[placedFig.Rarity].Color
-			)
-			if ownerUserId then
-				makePrompt(
-					pedestal,
-					"ManageCasePrompt",
-					"Manage Case",
-					placedFig.DisplayName .. " (Lv." .. level .. ")",
-					ownerUserId,
-					caseAttrs
-				)
-			end
-		else
-			billboard(pedestal, "EMPTY\nLv." .. tostring(level), 6.2)
-			if ownerUserId then
-				makePrompt(
-					pedestal,
-					"ManageCasePrompt",
-					"Place Figure",
-					"Display Case #" .. caseIndex,
-					ownerUserId,
-					caseAttrs
-				)
-			end
-		end
-	else
-		ArtKit.Place("Case_Pad", slotModel, slotCF)
-		local pad = makePart({
-			Name = "UnbuiltPad",
-			Size = Vector3.new(5.4, 0.6, 5.4),
-			CFrame = slotCF * CFrame.new(0, 0.3, 0),
-			Color = Color3.new(1, 1, 1),
-			Transparency = 1,
-			Parent = slotModel,
-		})
-		local cost = GameConfig.GetDisplayCaseBuildCost(floorNumber, caseIndex)
-		billboard(pad, "BUILD\n" .. Format.Cash(cost), 2.6, BuildKit.Palette.Gold)
-		if ownerUserId then
-			makePrompt(
-				pad,
-				"BuyCasePrompt",
-				"Build " .. Format.Cash(cost),
-				"Display Case #" .. tostring(caseIndex),
-				ownerUserId,
-				caseAttrs
-			)
-		end
-	end
-end
-
-local WALL_H = 15.2 -- matches art/blender/plot.py H
-
--- Invisible box colliders for one showroom floor (the floor mesh itself never collides)
-local function floorColliders(folder: Folder, floorOrigin: CFrame, withHatch: boolean)
-	local function box(name: string, size: Vector3, pos: Vector3)
-		makePart({
-			Name = name,
-			Size = size,
-			CFrame = floorOrigin * CFrame.new(pos),
-			Color = Color3.new(1, 1, 1),
-			Transparency = 1,
-			Parent = folder,
-		})
-	end
-	if withHatch then
-		-- Leave a 3x3 hole over the ladder below (ladder at x -15.7, z -6)
-		box("Slab", Vector3.new(31, 0.8, 26), Vector3.new(1.5, -0.4, 2.5))
-		box("SlabHatchFront", Vector3.new(3, 0.8, 3.0), Vector3.new(-15.5, -0.4, -9))
-		box("SlabHatchBack", Vector3.new(3, 0.8, 20), Vector3.new(-15.5, -0.4, 5.5))
-		local hatch = makePart({
-			Name = "LadderHatch",
-			Size = Vector3.new(2.8, 0.06, 2.8),
-			CFrame = floorOrigin * CFrame.new(-15.5, 0.04, -6),
-			Color = BuildKit.Palette.Ink,
-			CanCollide = false,
-			Parent = folder,
-		})
-		hatch.CastShadow = false
-	else
-		box("Slab", Vector3.new(34, 0.8, 26), Vector3.new(0, -0.4, 2.5))
-	end
-	box("BackWall", Vector3.new(34, WALL_H, 1), Vector3.new(0, WALL_H / 2, 15))
-	box("WallLeft", Vector3.new(1, WALL_H, 26), Vector3.new(-16.5, WALL_H / 2, 2.5))
-	box("WallRight", Vector3.new(1, WALL_H, 26), Vector3.new(16.5, WALL_H / 2, 2.5))
-end
-
-function PlotService.RebuildShowroom(
-	plot: PlotRecord,
-	builtCases: { [string]: { [string]: boolean } },
-	floorsUnlocked: number,
-	placedFigures: { [string]: { [string]: string } }?,
-	caseLevels: { [string]: { [string]: number } }?,
-	inventory: { [string]: { FigureId: string } }?,
-	elevatorUnlocked: boolean?,
-	ownerUserId: number?,
-	casesPerFloor: number?
-)
-	plot.ShowroomFolder:ClearAllChildren()
-	local caseCount = casesPerFloor or GameConfig.CasesPerFloor
-
-	local totalFloors = math.max(1, floorsUnlocked)
-	local baseOffset = CFrame.new(0, 0.5, 9)
-
-	for floorNum = 1, totalFloors do
-		local floorFolder = Instance.new("Folder")
-		floorFolder.Name = "Floor_" .. tostring(floorNum)
-		floorFolder.Parent = plot.ShowroomFolder
-
-		local floorY = (floorNum - 1) * GameConfig.FloorHeight
-		local floorOrigin = plot.Origin * baseOffset * CFrame.new(0, floorY, 0)
-
-		ArtKit.Place("Show_Floor", floorFolder, floorOrigin)
-		ArtKit.Place("Show_Accent", floorFolder, floorOrigin, { Color = plot.Color })
-		floorColliders(floorFolder, floorOrigin, floorNum > 1)
-
-		local floorKey = tostring(floorNum)
-		local floorBuilt = builtCases[floorKey] or {}
-		local floorPlaced = if placedFigures then placedFigures[floorKey] or {} else {}
-		local floorLevels = if caseLevels then caseLevels[floorKey] or {} else {}
-		local builtCount = 0
-
-		for caseIdx = 1, caseCount do
-			local caseKey = tostring(caseIdx)
-			local isBuilt = floorBuilt[caseKey] == true
-			if isBuilt then
-				builtCount += 1
-			end
-
-			local placedFig: FigureConfig.FigureDefinition? = nil
-			local placedId = floorPlaced[caseKey]
-			if placedId and inventory and inventory[placedId] then
-				placedFig = FigureConfig.GetById(inventory[placedId].FigureId)
-			end
-			local level = math.max(1, floorLevels[caseKey] or 1)
-			buildCaseSlot(floorFolder, floorOrigin, floorNum, caseIdx, isBuilt, placedFig, level, ownerUserId)
-		end
-
-		-- Free ladder up the left wall into the hatch of the floor above
-		if floorNum < totalFloors then
-			local ladderCF = floorOrigin * CFrame.new(-15.7, 0, -6) * CFrame.Angles(0, math.rad(90), 0)
-			ArtKit.Place("Ladder", floorFolder, ladderCF)
-			local truss = Instance.new("TrussPart")
-			truss.Name = "FreeLadder_" .. tostring(floorNum)
-			truss.Anchored = true
-			truss.Size = Vector3.new(2, GameConfig.FloorHeight, 2)
-			truss.CFrame = floorOrigin * CFrame.new(-15, GameConfig.FloorHeight / 2, -6)
-			truss.Transparency = 1
-			truss.Parent = floorFolder
-		end
-
-		-- Elevator in the right back corner: mesh door, invisible prompt host, sign above
-		local elevCF = floorOrigin * CFrame.new(13.5, 0, 13.8)
-		ArtKit.Place("Elev_Door", floorFolder, elevCF)
-		local elevDoor = makePart({
-			Name = "ElevatorDoor_" .. tostring(floorNum),
-			Size = Vector3.new(5.2, 8.5, 1.2),
-			CFrame = elevCF * CFrame.new(0, 4.25, 0),
-			Color = Color3.new(1, 1, 1),
-			Transparency = 1,
-			Parent = floorFolder,
-		})
-		local elevSign = makePart({
-			Name = "ElevatorSign",
-			Size = Vector3.new(5.6, 1.8, 0.1),
-			CFrame = elevCF * CFrame.new(0, 10.2, -0.3),
-			Color = BuildKit.Palette.Ink,
-			CanCollide = false,
-			Parent = floorFolder,
-		})
-		if elevatorUnlocked then
-			BuildKit.surfaceText(
-				elevSign,
-				Enum.NormalId.Front,
-				"ELEVATOR • " .. floorNum,
-				{ Color = BuildKit.Palette.Gold }
-			)
-			if ownerUserId then
-				makePrompt(elevDoor, "ElevatorPrompt", "Use Elevator", "Floor " .. floorNum, ownerUserId, {
-					FloorNumber = floorNum,
-				})
-			end
-		else
-			BuildKit.surfaceText(
-				elevSign,
-				Enum.NormalId.Front,
-				"LOCKED " .. Format.Cash(GameConfig.ElevatorUnlockCost),
-				{ Color = Color3.fromRGB(176, 169, 221) }
-			)
-			if ownerUserId then
-				makePrompt(
-					elevDoor,
-					"ElevatorPrompt",
-					"Unlock " .. Format.Cash(GameConfig.ElevatorUnlockCost),
-					"Cash Elevator",
-					ownerUserId,
-					{ FloorNumber = floorNum }
-				)
-			end
-		end
-
-		-- Next floor expansion sign on the back wall once all 6 cases on the top floor are built
-		if floorNum == totalFloors and builtCount >= caseCount and ownerUserId then
-			local nextCost = GameConfig.GetFloorCost(totalFloors)
-			local floorSign = makePart({
-				Name = "BuyFloorPad",
-				Size = Vector3.new(8.5, 4.2, 0.6),
-				CFrame = floorOrigin * CFrame.new(0, 3.2, 14.2),
-				Color = Color3.fromRGB(37, 199, 115),
-				Parent = floorFolder,
-			})
-			BuildKit.surfaceText(
-				floorSign,
-				Enum.NormalId.Front,
-				("BUY FLOOR %d\n%s"):format(totalFloors + 1, Format.Cash(nextCost))
-			)
-			makePrompt(
-				floorSign,
-				"FloorPrompt",
-				"Buy Floor " .. tostring(totalFloors + 1) .. " (" .. Format.Cash(nextCost) .. ")",
-				"Floor Expansion",
-				ownerUserId
-			)
-		end
-
-		-- Roof and name billboard sit on the top floor; the SignBoard part moves up with it
-		if floorNum == totalFloors then
-			ArtKit.Place("Show_Roof", floorFolder, floorOrigin)
-			ArtKit.Place("Show_RoofTint", floorFolder, floorOrigin, { Color = plot.Color })
-			local signBoard = plot.Model:FindFirstChild("SignBoard")
-			if signBoard and signBoard:IsA("BasePart") then
-				signBoard.CFrame = floorOrigin * CFrame.new(0, WALL_H + 7, -7.5)
-			end
-		end
-	end
-end
-
-local function createPlot(parent: Folder, index: number, origin: CFrame): PlotRecord
+-- Glass case and figure standing on a pad
+local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, level: number): Model
 	local model = Instance.new("Model")
-	model.Name = "Plot_" .. tostring(index)
-	model:SetAttribute("PlotIndex", index)
-	local plotColor = BuildKit.PlotColors[(index - 1) % #BuildKit.PlotColors + 1]
-	-- Saved on the model so the server can adopt the placed plot at runtime (see adoptPlot)
-	model:SetAttribute("Origin", origin)
-	model:SetAttribute("PlotColor", plotColor)
-	model.Parent = parent
-
-	-- Lot art: paving + machine pad, curb in the plot colour
-	ArtKit.Place("Plot_Lot", model, origin)
-	ArtKit.Place("Plot_LotTrim", model, origin, { Color = plotColor })
-
-	-- BasePad is the walkable collider; ClawController and ConstructionFx derive the plot frame from it
-	makePart({
-		Name = "BasePad",
-		Size = Vector3.new(GameConfig.PlotWidth, 0.5, GameConfig.PlotDepth),
-		CFrame = origin * CFrame.new(0, 0.25, 0),
+	model.Name = "Case"
+	-- A figure whose anime has its own art gets that anime's case
+	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
+	local figureCF = slotCF
+	if art and ArtKit.Place(art.Case, model, slotCF) then
+		ArtKit.Place(art.CaseIron, model, slotCF, {
+			Color = if level >= 2 then getCaseTrimColor(level) else art.IronColor,
+		})
+		ArtKit.Place(art.CaseGlass, model, slotCF, { Transparency = 0.85, Shadow = false })
+		figureCF = slotCF * CFrame.new(0, art.CaseFigureY - CASE_FIGURE_Y, 0)
+	else
+		ArtKit.Place("Case_Base", model, slotCF)
+		ArtKit.Place("Case_Trim", model, slotCF, { Color = getCaseTrimColor(level) })
+		ArtKit.Place("Case_Glass", model, slotCF, {
+			Material = Enum.Material.Glass,
+			Transparency = 0.75,
+			Shadow = false,
+		})
+	end
+	-- Invisible collider that also hosts the label
+	local collider = makePart({
+		Name = "Pedestal",
+		Size = Vector3.new(5.2, 9.6, 5.2),
+		CFrame = slotCF * CFrame.new(0, 4.8, 0),
 		Color = Color3.new(1, 1, 1),
 		Transparency = 1,
 		Parent = model,
 	})
+	buildFigurePreview(model, figureCF, figure, level)
+	model.WorldPivot = slotCF
+	model:ScaleTo(CASE_SCALE)
 
-	-- Owner name: sits in the roof billboard frame (RebuildShowroom moves it to the top floor)
-	local signBoard = makePart({
-		Name = "SignBoard",
-		Size = Vector3.new(21.6, 4.8, 0.1),
-		CFrame = origin * CFrame.new(0, 23, 1.5),
-		Color = BuildKit.Palette.Ink,
-		CanCollide = false,
-		Parent = model,
-	})
-	local signLabel = BuildKit.surfaceText(signBoard, Enum.NormalId.Front, "OPEN PLOT " .. index, {
-		Color = plotColor,
-		PixelsPerStud = 24,
-		StrokeThickness = 4,
-	})
-
-	local machinePad = makePart({
-		Name = "MachinePad",
-		Size = Vector3.new(14, 0.3, 11),
-		CFrame = origin * CFrame.new(0, 0.65, -13),
-		Color = Color3.new(1, 1, 1),
-		Transparency = 1,
-		Parent = model,
-	})
-
-	-- Plot ATM kiosk (passive income bank withdrawal)
-	local atmModel = Instance.new("Model")
-	atmModel.Name = "PlotATM"
-	atmModel.Parent = model
-
-	local atmCF = origin * CFrame.new(-13.5, 0.5, -13)
-	ArtKit.Place("Atm_Body", atmModel, atmCF)
-	local atmBody = makePart({
-		Name = "Body",
-		Size = Vector3.new(4.2, 7.6, 3.0),
-		CFrame = atmCF * CFrame.new(0, 3.8, 0),
-		Color = Color3.new(1, 1, 1),
-		Transparency = 1,
-		Parent = atmModel,
-	})
-	local atmScreen = makePart({
-		Name = "Screen",
-		Size = Vector3.new(3.3, 2.6, 0.1),
-		CFrame = atmCF * CFrame.new(0, 5.1, -1.7),
-		Color = BuildKit.Palette.Ink,
-		CanCollide = false,
-		Parent = atmModel,
-	})
-	local atmScreenLabel = BuildKit.surfaceText(atmScreen, Enum.NormalId.Front, "ATM BANK\n$0", {
-		Color = Color3.fromRGB(123, 245, 166),
-		StrokeThickness = 2,
-	})
-	local atmPrompt = makePrompt(atmBody, "AtmPrompt", "Withdraw Cash", "Plot ATM", nil)
-
-	local clawFolder = Instance.new("Folder")
-	clawFolder.Name = "ClawMachine"
-	clawFolder.Parent = model
-
-	local showroomFolder = Instance.new("Folder")
-	showroomFolder.Name = "Showroom"
-	showroomFolder.Parent = model
-
-	local record: PlotRecord = {
-		Index = index,
-		Owner = nil,
-		Model = model,
-		Origin = origin,
-		Color = plotColor,
-		SignLabel = signLabel,
-		AtmScreenLabel = atmScreenLabel,
-		AtmPrompt = atmPrompt,
-		ClawFolder = clawFolder,
-		ShowroomFolder = showroomFolder,
-		MachinePad = machinePad,
-	}
-
-	-- Populate default preview visuals so the plaza looks alive immediately
-	buildClawCabinetShell(
-		clawFolder,
-		origin,
-		MachineConfig.StarterMachine.PoolId,
-		MachineConfig.StarterMachine.SubRosterId,
-		MachineConfig.StarterMachine.TierId
+	local rarity = FigureConfig.Rarities[figure.Rarity]
+	local rate = math.floor(figure.BaseIncomePerSec * GameConfig.GetCaseLevelIncomeMultiplier(level) + 0.5)
+	billboard(
+		collider,
+		("%s\nLv.%d • %s"):format(figure.DisplayName, level, Format.CashPerSec(rate)),
+		CASE_SCALE * 4.8 + 1.6,
+		rarity.Color
 	)
-	PlotService.RebuildShowroom(record, { ["1"] = { ["1"] = true } }, 1)
-
-	return record
+	return model
 end
 
--- Builds a record from a plot saved in the place (made by BuildMap), finding its parts by name
-local function adoptPlot(model: Model): PlotRecord?
-	local index = model:GetAttribute("PlotIndex")
-	local origin = model:GetAttribute("Origin")
-	local color = model:GetAttribute("PlotColor")
-	local sign = model:FindFirstChild("SignBoard")
-	local atm = model:FindFirstChild("PlotATM")
-	local signLabel = sign and sign:FindFirstChild("Label", true)
-	local screen = atm and atm:FindFirstChild("Screen")
-	local screenLabel = screen and screen:FindFirstChild("Label", true)
-	local body = atm and atm:FindFirstChild("Body")
-	local prompt = body and body:FindFirstChild("AtmPrompt")
-	local claw = model:FindFirstChild("ClawMachine")
-	local showroom = model:FindFirstChild("Showroom")
-	local pad = model:FindFirstChild("MachinePad")
-	if
-		type(index) ~= "number"
-		or typeof(origin) ~= "CFrame"
-		or typeof(color) ~= "Color3"
-		or not (signLabel and signLabel:IsA("TextLabel"))
-		or not (screenLabel and screenLabel:IsA("TextLabel"))
-		or not (prompt and prompt:IsA("ProximityPrompt"))
-		or not (claw and claw:IsA("Folder"))
-		or not (showroom and showroom:IsA("Folder"))
-		or not (pad and pad:IsA("BasePart"))
-	then
-		warn("[PlotService] " .. model:GetFullName() .. " is missing parts; rebuild the map (see BuildMap)")
+local function fillPad(plot: PlotRecord, pad: Pad, figure: FigureConfig.FigureDefinition?, level: number)
+	local key = if figure then figure.Id .. "|" .. level else "empty|" .. level
+	if pad.Key == key then
+		return
+	end
+	pad.Key = key
+	if pad.Content then
+		pad.Content:Destroy()
+		pad.Content = nil
+	end
+	if figure then
+		local content = buildCase(pad.SlotCF, figure, level)
+		content.Parent = plot.ShowroomFolder
+		pad.Content = content
+		pad.Label.Text = "MANAGE\nLv." .. level
+		pad.Prompt.ActionText = "Manage Case"
+		pad.Prompt.ObjectText = ("%s (Lv.%d)"):format(figure.DisplayName, level)
+	else
+		pad.Label.Text = if level > 1 then "PLACE\nLv." .. level else "PLACE\nFIGURE"
+		pad.Prompt.ActionText = "Place Figure"
+		pad.Prompt.ObjectText = "Empty Display"
+	end
+end
+
+-- Turns a template display_case part into a working pad: text and prompt on its displaycase_button
+local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, caseIndex: number): Pad
+	local button: BasePart = part
+	for _, d in part:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == "displaycase_button" and d.Material == Enum.Material.Neon then
+			button = d
+		end
+	end
+	-- The button stands on the pad's +Z side and tilts up towards the walkway
+	local screen = BuildKit.screen(button, part.CFrame.ZVector + Vector3.yAxis * 0.3)
+	local label = BuildKit.surfaceText(screen, Enum.NormalId.Front, "", { StrokeThickness = 4, PixelsPerStud = 60 })
+	return {
+		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0),
+		Label = label,
+		Prompt = makePrompt(plotModel, screen, "ManageCasePrompt", "Place Figure", "Empty Display", {
+			FloorNumber = floorNumber,
+			CaseIndex = caseIndex,
+		}),
+		Content = nil,
+		Key = nil,
+	}
+end
+
+local function getPadParts(root: Instance): { BasePart }
+	local parts: { BasePart } = {}
+	for _, d in root:GetDescendants() do
+		local index = d:GetAttribute("CaseIndex")
+		if d.Name == "display_case" and d:IsA("BasePart") and type(index) == "number" then
+			parts[index] = d
+		end
+	end
+	return parts
+end
+
+local function setupElevator(plotModel: Model, root: Instance, floorNumber: number)
+	local button = root:FindFirstChild("elevator_button", true)
+	if button and button:IsA("BasePart") then
+		makePrompt(plotModel, button, "ElevatorPrompt", "Use Elevator", "Floor " .. floorNumber, {
+			FloorNumber = floorNumber,
+		})
+	end
+end
+
+-- UPPER FLOORS: every floor above the first is a copy of the template's display area only (deck, walkways, pads and
+-- elevator) on support beams, with a ladder up from the floor below. Made once in plot space, then cloned.
+
+local DECK_THICKNESS = 2
+local BEAM_X = 42.5 -- in the strip between the outer walkway and the edge
+local BEAM_Z = { -37, -3, 31.5, 66 } -- between the pads, clear of their buttons
+local LADDER_X = 14.5 -- beside the elevator, swapping sides every floor
+local LADDER_Z = 70
+
+-- A part's CFrame relative to origin, and its bounding box corners in that space
+local function localBounds(part: BasePart, origin: CFrame): (CFrame, Vector3, Vector3)
+	local cf = origin:ToObjectSpace(part.CFrame)
+	local r, u, l = cf.XVector, cf.YVector, cf.ZVector
+	local s = part.Size / 2
+	local half = Vector3.new(
+		math.abs(r.X) * s.X + math.abs(u.X) * s.Y + math.abs(l.X) * s.Z,
+		math.abs(r.Y) * s.X + math.abs(u.Y) * s.Y + math.abs(l.Y) * s.Z,
+		math.abs(r.Z) * s.X + math.abs(u.Z) * s.Y + math.abs(l.Z) * s.Z
+	)
+	return cf, cf.Position - half, cf.Position + half
+end
+
+-- The display deck: the highest of the big "plotbase" plates
+local function findDeck(model: Model, origin: CFrame): BasePart?
+	local best: BasePart? = nil
+	local bestTop = -math.huge
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == "plotbase" and math.min(d.Size.X, d.Size.Z) > 50 then
+			local _, _, max = localBounds(d, origin)
+			if max.Y > bestTop then
+				best, bestTop = d, max.Y
+			end
+		end
+	end
+	return best
+end
+
+local function cloneLocal<T>(source: T & Instance, origin: CFrame): T & Instance
+	local clone = source:Clone()
+	local pieces = clone:GetDescendants()
+	table.insert(pieces, clone)
+	for _, piece in pieces do
+		if piece:IsA("BasePart") then
+			piece.CFrame = origin:ToObjectSpace(piece.CFrame)
+		end
+	end
+	return clone
+end
+
+local function buildFloorTemplate(plotModel: Model, origin: CFrame): Model?
+	local deck = findDeck(plotModel, origin)
+	local elevator = plotModel:FindFirstChild("elevator", true)
+	if not deck or not elevator then
 		return nil
 	end
-	return {
-		Index = index,
-		Owner = nil,
-		Model = model,
-		Origin = origin,
-		Color = color,
-		SignLabel = signLabel,
-		AtmScreenLabel = screenLabel,
-		AtmPrompt = prompt,
-		ClawFolder = claw,
-		ShowroomFolder = showroom,
-		MachinePad = pad,
-	}
+	local floor = Instance.new("Model")
+	floor.Name = "Floor"
+	floor.WorldPivot = CFrame.identity
+	local _, deckMin, deckMax = localBounds(deck, origin)
+
+	for _, d in plotModel:GetDescendants() do
+		if d:IsA("BasePart") and (d.Name == "plotbase" or d.Name == "path" or d.Name == "pathlight") then
+			local cf, min, max = localBounds(d, origin)
+			-- Only what lies in the display area; the short pieces at its front edge lead to the ATM
+			if min.Z >= deckMin.Z - 1.8 and max.Z > deckMin.Z + 11 then
+				local clone = d:Clone()
+				local thickness = math.min(d.Size.Y, DECK_THICKNESS)
+				clone.Size = Vector3.new(d.Size.X, thickness, d.Size.Z)
+				clone.CFrame = cf * CFrame.new(0, (d.Size.Y - thickness) / 2, 0)
+				if d == deck then
+					clone.Name = "Deck"
+				end
+				clone.Parent = floor
+			end
+		end
+	end
+
+	for caseIndex, part in getPadParts(plotModel) do
+		local clone = cloneLocal(part, origin)
+		-- Upper floors fill up from the elevator end, where players arrive
+		clone:SetAttribute("CaseIndex", GameConfig.CasesPerFloor + 1 - caseIndex)
+		clone.Parent = floor
+	end
+	cloneLocal(elevator, origin).Parent = floor
+
+	-- Beams in the style of the big screen's pillars: grey studs, purple foot and head, lime collar
+	local top = deckMax.Y - DECK_THICKNESS
+	local bottom = deckMax.Y - GameConfig.FloorHeight - 0.6
+	local function beamPiece(x: number, z: number, y0: number, y1: number, width: number, color: string, stud: string)
+		makePart({
+			Name = "support_beam",
+			Size = Vector3.new(width, y1 - y0, width + 1),
+			CFrame = CFrame.new(x, (y0 + y1) / 2, z),
+			Color = Color3.fromHex(color),
+			Material = Enum.Material.Plastic,
+			Parent = floor,
+		}).MaterialVariant =
+			stud
+	end
+	for _, x in { -BEAM_X, BEAM_X } do
+		for _, z in BEAM_Z do
+			beamPiece(x, z, bottom, top, 1.5, "f8f8f8", "studcross")
+			beamPiece(x, z, bottom, bottom + 2.6, 2, "7656a5", "stud")
+			beamPiece(x, z, top - 2.2, top - 1.4, 1.8, "d5ff72", "stud")
+			beamPiece(x, z, top - 1.4, top, 2, "7656a5", "stud")
+		end
+	end
+	-- The deck shades the floor below it
+	for _, z in { -20, 14, 48 } do
+		local lamp = makePart({
+			Name = "ceiling_light",
+			Size = Vector3.new(10, 0.3, 1.2),
+			CFrame = CFrame.new(0, top - 0.15, z),
+			Color = Color3.fromRGB(255, 236, 205),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = floor,
+		})
+		local light = Instance.new("PointLight")
+		light.Range = 48
+		light.Brightness = 1.3
+		light.Color = lamp.Color
+		light.Parent = lamp
+	end
+	return floor
 end
 
-function PlotService.UpdateAtmDisplay(plot: PlotRecord, bankCash: number)
-	plot.AtmScreenLabel.Text = "ATM BANK\n" .. Format.Cash(math.floor(bankCash))
-	plot.AtmPrompt.ActionText = if bankCash >= 1
-		then "Withdraw " .. Format.Cash(math.floor(bankCash))
-		else "ATM (Empty)"
+local function buildFloor(plot: PlotRecord, floorNumber: number, padCount: number): Floor?
+	local template = FloorTemplate
+	if not template then
+		return nil
+	end
+	local model = template:Clone()
+	model.Name = "Floor_" .. floorNumber
+
+	-- Cut a hatch in the deck for the ladder coming up from the floor below
+	local side = if floorNumber % 2 == 0 then -1 else 1
+	local deck = model:FindFirstChild("Deck") :: BasePart
+	local _, min, max = localBounds(deck, CFrame.identity)
+	local ladderX = side * LADDER_X
+	-- Open in front and at the sides for the climber's body; closed behind, where they step off
+	local hatchX0, hatchX1 = ladderX - 4, ladderX + 4
+	local hatchZ0, hatchZ1 = LADDER_Z - 5, LADDER_Z + 1
+	local rotation = deck.CFrame.Rotation
+	for _, r in
+		{
+			{ min.X, max.X, min.Z, hatchZ0 },
+			{ min.X, max.X, hatchZ1, max.Z },
+			{ min.X, hatchX0, hatchZ0, hatchZ1 },
+			{ hatchX1, max.X, hatchZ0, hatchZ1 },
+		}
+	do
+		local piece = deck:Clone()
+		local size = rotation:VectorToObjectSpace(Vector3.new(r[2] - r[1], max.Y - min.Y, r[4] - r[3]))
+		piece.Size = Vector3.new(math.abs(size.X), math.abs(size.Y), math.abs(size.Z))
+		piece.CFrame = CFrame.new((r[1] + r[2]) / 2, (min.Y + max.Y) / 2, (r[3] + r[4]) / 2) * rotation
+		piece.Parent = model
+	end
+	deck:Destroy()
+
+	-- Truss heights come in steps of 2, so the foot sinks into the deck below
+	local height = math.ceil(GameConfig.FloorHeight / 2) * 2
+	local ladder = Instance.new("TrussPart")
+	ladder.Name = "Ladder"
+	ladder.Anchored = true
+	ladder.Size = Vector3.new(2, height, 2)
+	ladder.CFrame = CFrame.new(ladderX, max.Y - height / 2, LADDER_Z)
+	ladder.Color = Color3.fromHex("d5ff72")
+	ladder.Parent = model
+
+	model:PivotTo(plot.Origin * CFrame.new(0, (floorNumber - 1) * GameConfig.FloorHeight, 0))
+
+	local pads: { Pad } = {}
+	for caseIndex, part in getPadParts(model) do
+		if caseIndex <= padCount then
+			pads[caseIndex] = setupPad(plot.Model, part, floorNumber, caseIndex)
+		else
+			part:Destroy()
+		end
+	end
+	setupElevator(plot.Model, model, floorNumber)
+	model.Parent = plot.ShowroomFolder
+	return { Model = model, Pads = pads }
+end
+
+local function removeFloor(plot: PlotRecord, floorNumber: number)
+	local floor = plot.Floors[floorNumber]
+	if not floor then
+		return
+	end
+	for _, pad in floor.Pads do
+		if pad.Content then
+			pad.Content:Destroy()
+		end
+	end
+	if floor.Model then
+		floor.Model:Destroy()
+	end
+	plot.Floors[floorNumber] = nil
+end
+
+-- Small see-through copy of the rolled machine above holo_spawn. HologramController spins and bobs it.
+local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
+	local key = if pending
+		then ("%s|%s|%s"):format(pending.PoolId, pending.SubRosterId or "", pending.TierId)
+		else "none"
+	if plot.HoloKey == key then
+		return
+	end
+	plot.HoloKey = key
+	plot.HoloFolder:ClearAllChildren()
+	plot.Prompts.Build.Enabled = pending ~= nil
+	if not pending then
+		plot.Labels.Holo.Text = ""
+		return
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "Hologram"
+	buildClawCabinetShell(model, CFrame.identity, pending.PoolId, pending.SubRosterId, pending.TierId)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+			d.Transparency = math.max(d.Transparency, HOLO_ALPHA)
+			if d.Material == Enum.Material.Glass then
+				d.Material = Enum.Material.SmoothPlastic -- Glass would hide the see-through parts behind it
+			end
+		elseif d:IsA("Light") then
+			d:Destroy()
+		end
+	end
+	local centre = model:GetBoundingBox()
+	model.WorldPivot = CFrame.new(centre.Position)
+	model:ScaleTo(HOLO_SCALE)
+	local base = CFrame.new(plot.HoloSpawn.Position + Vector3.yAxis * 2.2) * plot.MachineCF.Rotation
+	model:PivotTo(base)
+	model:SetAttribute("BaseCF", base)
+	model:AddTag("Hologram")
+	model.Parent = plot.HoloFolder
+
+	local tier = MachineConfig.Tiers[pending.TierId]
+	local cost = Format.Cash(pending.ConstructCost)
+	plot.Labels.Holo.Text = table.concat({
+		hex(tier.AccentColor, tier.DisplayName:upper()),
+		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId),
+		hex(Color3.fromRGB(123, 245, 166), cost),
+	}, "\n")
+	plot.Prompts.Build.ActionText = "Build for " .. cost
+	plot.Prompts.Build.ObjectText =
+		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.TierId)
+end
+
+local function setMachineScreens(plot: PlotRecord, machine: DataService.MachineState)
+	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
+	local odds: { string } = {}
+	for _, entry in FigureConfig.GetRarityOdds(machine.PoolId, machine.SubRosterId, machine.TierId) do
+		table.insert(odds, hex(entry.Rarity.Color, entry.Rarity.DisplayName .. " " .. Format.Odds(entry.Chance)))
+	end
+	plot.Labels.MachineName.Text =
+		MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId):upper()
+	plot.Labels.MachineName.TextColor3 = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
+	plot.Labels.MachineInfo.Text = table.concat({
+		hex(tier.AccentColor, tier.DisplayName .. " Tier"),
+		("Luck %.1fx"):format(tier.LuckMultiplier),
+		("Prizes %d/%d"):format(machine.BoxesRemaining, tier.BoxCount),
+		("Tries %d/%d"):format(machine.TriesRemaining, tier.ClawTries),
+	}, "\n")
+	plot.Labels.MachineOdds.Text = table.concat(odds, "\n")
+end
+
+local function setRosterButtons(plot: PlotRecord, data: DataService.PlayerData)
+	local nextRoster, cost = MachineConfig.GetNextRosterUpgrade(data.RosterLevel)
+	if nextRoster then
+		local name = MachineConfig.GetMachineDisplayName(nextRoster.PoolId, nextRoster.SubRosterId)
+		plot.Labels.RosterUpgrade.Text = ("UPGRADE ROSTER\n%s\n%s"):format(name, Format.Cash(cost))
+		plot.Prompts.RosterUpgrade.ActionText = "Unlock for " .. Format.Cash(cost)
+		plot.Prompts.RosterUpgrade.ObjectText = name
+	else
+		plot.Labels.RosterUpgrade.Text = "UPGRADE ROSTER\nALL UNLOCKED"
+	end
+	plot.Prompts.RosterUpgrade.Enabled = nextRoster ~= nil
+
+	local previous = data.PreviousMachine
+	if previous then
+		local name = MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.TierId)
+		plot.Labels.Recover.Text = ("RECOVER MACHINE\n%s\n%d Tokens"):format(name, GameConfig.RecoverTokenCost)
+		plot.Prompts.Recover.ActionText = ("Recover for %d Tokens"):format(GameConfig.RecoverTokenCost)
+		plot.Prompts.Recover.ObjectText = name
+	else
+		plot.Labels.Recover.Text = "RECOVER MACHINE\nNo previous machine"
+	end
+	plot.Prompts.Recover.Enabled = previous ~= nil
+end
+
+-- Makes the whole plot match the player's data. Safe to call after any change: only what differs is rebuilt.
+-- The installed machine is separate (UpdateMachineShell), because its swap waits for the construction effect.
+function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, incomePerSec: number)
+	local floorCount = GameConfig.GetFloorCount(data)
+	for floorNumber = #plot.Floors, floorCount + 1, -1 do
+		removeFloor(plot, floorNumber)
+	end
+	for floorNumber = 1, floorCount do
+		local padCount = GameConfig.GetPadsOnFloor(data, floorNumber)
+		local floor: Floor? = plot.Floors[floorNumber]
+		if floorNumber > 1 and (not floor or #floor.Pads ~= padCount) then
+			removeFloor(plot, floorNumber)
+			floor = buildFloor(plot, floorNumber, padCount)
+			if floor then
+				plot.Floors[floorNumber] = floor
+			end
+		end
+		if not floor then
+			break
+		end
+		local placed = data.PlacedFigures[tostring(floorNumber)] or {}
+		local levels = data.CaseLevels[tostring(floorNumber)] or {}
+		for caseIndex, pad in floor.Pads do
+			local item = data.Inventory[placed[tostring(caseIndex)] or ""]
+			fillPad(
+				plot,
+				pad,
+				if item then FigureConfig.GetById(item.FigureId) else nil,
+				math.max(1, levels[tostring(caseIndex)] or 1)
+			)
+		end
+	end
+
+	setHologram(plot, data.PendingRoll)
+	setMachineScreens(plot, data.CurrentMachine)
+	setRosterButtons(plot, data)
+
+	local bank = math.floor(data.BankCash)
+	plot.Labels.Atm.Text = "BANK\n" .. Format.Cash(bank)
+	plot.Prompts.Atm.ActionText = if bank >= 1 then "Withdraw " .. Format.Cash(bank) else "ATM (Empty)"
+
+	local owner = plot.Owner
+	if owner then
+		plot.Labels.Owner.Text = ("%s's Arcade\n%s\n%d Floor%s"):format(
+			owner.DisplayName,
+			Format.CashPerSec(incomePerSec),
+			floorCount,
+			if floorCount == 1 then "" else "s"
+		)
+	end
 end
 
 function PlotService.UpdateMachineShell(
@@ -756,120 +855,287 @@ function PlotService.UpdateMachineShell(
 	subRosterId: string?,
 	tierId: MachineConfig.TierId
 )
-	buildClawCabinetShell(plot.ClawFolder, plot.Origin, poolId, subRosterId, tierId)
+	buildClawCabinetShell(plot.ClawFolder, plot.MachineCF, poolId, subRosterId, tierId)
+end
+
+-- Back to the template with zero progression
+local function clearPlot(plot: PlotRecord)
+	for floorNumber = #plot.Floors, 2, -1 do
+		removeFloor(plot, floorNumber)
+	end
+	for _, pad in plot.Floors[1].Pads do
+		fillPad(plot, pad, nil, 1)
+	end
+	plot.ClawFolder:ClearAllChildren()
+	setHologram(plot, nil)
+	plot.Labels.Owner.Text = "OPEN PLOT " .. plot.Index
+	plot.Labels.OwnerIcon.Image = ""
+	plot.Labels.MachineName.Text = "CLAW MACHINE"
+	plot.Labels.MachineName.TextColor3 = Color3.new(1, 1, 1)
+	plot.Labels.MachineInfo.Text = ""
+	plot.Labels.MachineOdds.Text = ""
+	plot.Labels.Atm.Text = "BANK\n$0"
+	plot.Labels.RosterUpgrade.Text = "UPGRADE ROSTER"
+	plot.Labels.Recover.Text = "RECOVER MACHINE"
+end
+
+local function setOwner(plot: PlotRecord, player: Player?)
+	local userId = if player then player.UserId else nil
+	plot.Owner = player
+	plot.Model:SetAttribute("OwnerUserId", userId)
+	for _, d in plot.Model:GetDescendants() do
+		if d:IsA("ProximityPrompt") then
+			d:SetAttribute("OwnerUserId", userId)
+			d.Enabled = userId ~= nil
+		end
+	end
+	plot.Prompts.Build.Enabled = false -- until there is a rolled machine to build
+	if player then
+		plot.Labels.Owner.Text = player.DisplayName .. "'s Arcade"
+		plot.Labels.OwnerIcon.Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=420&h=420"):format(player.UserId)
+	end
+end
+
+-- Finds the template's named parts in a plot saved in the place and adds the screens and prompts to them
+local function adoptPlot(model: Model): PlotRecord?
+	local index = model:GetAttribute("PlotIndex")
+	local origin = model:GetAttribute("Origin")
+	local machineCF = model:GetAttribute("MachineCF")
+	local padParts = getPadParts(model)
+	if
+		type(index) ~= "number"
+		or typeof(origin) ~= "CFrame"
+		or typeof(machineCF) ~= "CFrame"
+		or #padParts ~= GameConfig.CasesPerFloor
+	then
+		warn(("[PlotService] %s is not a finished plot; rebuild the map (see BuildMap)"):format(model.Name))
+		return nil
+	end
+	local parts: { [string]: BasePart } = {}
+	for _, name in
+		{
+			"ownerdisplay_screen",
+			"namedisplay_screen",
+			"machineinfo_screen",
+			"atm_screenbutton",
+			"roll_button",
+			"rosterupgrade_button",
+			"rosterrecover_button",
+			"holo_spawn",
+		}
+	do
+		local part = model:FindFirstChild(name, true)
+		if part and part:IsA("BasePart") then
+			parts[name] = part
+		else
+			warn(("[PlotService] %s has no part named %s; rebuild the map (see BuildMap)"):format(model.Name, name))
+			return nil
+		end
+	end
+
+	local function newFolder(name: string): Folder
+		local folder = Instance.new("Folder")
+		folder.Name = name
+		folder.Parent = model
+		return folder
+	end
+	local inward, outward, up = origin.ZVector, -origin.ZVector, Vector3.yAxis
+	local function screenText(name: string, dir: Vector3, opts: BuildKit.TextOpts): (TextLabel, BasePart)
+		local screen = BuildKit.screen(parts[name], dir)
+		local label = BuildKit.surfaceText(screen, Enum.NormalId.Front, "", opts)
+		label.RichText = true
+		return label, screen
+	end
+
+	-- Street side: the owner's picture next to their name
+	local ownerLabel = screenText("ownerdisplay_screen", outward, { PixelsPerStud = 30, StrokeThickness = 5 })
+	ownerLabel.RichText = false -- holds a player's display name
+	ownerLabel.AnchorPoint = Vector2.new(1, 0)
+	ownerLabel.Position = UDim2.fromScale(1, 0)
+	ownerLabel.Size = UDim2.fromScale(0.56, 1)
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.24, 0.5)
+	icon.Size = UDim2.fromScale(0.8, 0.8)
+	icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	icon.Parent = ownerLabel.Parent
+
+	local nameLabel = screenText("namedisplay_screen", inward, { PixelsPerStud = 30, StrokeThickness = 4 })
+	local namePadding = nameLabel:FindFirstChildOfClass("UIPadding")
+	if namePadding then
+		namePadding.PaddingBottom = UDim.new(0.34, 0) -- the crossbeam covers the bottom of this screen
+	end
+	-- Two columns against the edges, so they show on either side of the machine
+	local infoLabel = screenText("machineinfo_screen", inward, { PixelsPerStud = 40, StrokeThickness = 3 })
+	infoLabel.Size = UDim2.fromScale(0.3, 1)
+	local oddsLabel = infoLabel:Clone()
+	oddsLabel.AnchorPoint = Vector2.new(1, 0)
+	oddsLabel.Position = UDim2.fromScale(1, 0)
+	oddsLabel.Parent = infoLabel.Parent
+	local atmLabel, atmScreen =
+		screenText("atm_screenbutton", outward + up * 0.3, { PixelsPerStud = 120, StrokeThickness = 4 })
+	local rollLabel, rollScreen =
+		screenText("roll_button", inward + up * 0.5, { PixelsPerStud = 80, StrokeThickness = 6 })
+	rollLabel.Text = "ROLL"
+
+	local atmPrompt = makePrompt(model, atmScreen, "AtmPrompt", "Withdraw Cash", "ATM")
+	local figuresPrompt = makePrompt(model, atmScreen, "FiguresPrompt", "My Figures", "View & Sell")
+	figuresPrompt.KeyboardKeyCode = Enum.KeyCode.F
+	figuresPrompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	makePrompt(model, rollScreen, "RollPrompt", "Roll", "New Machine")
+	local upgradePrompt = makePrompt(model, parts.rosterupgrade_button, "RosterUpgradePrompt", "Unlock", "Roster")
+	upgradePrompt.HoldDuration = 0.4
+	local recoverPrompt = makePrompt(model, parts.rosterrecover_button, "RecoverPrompt", "Recover", "Machine")
+	recoverPrompt.HoldDuration = 0.4
+	local buildPrompt = makePrompt(model, parts.holo_spawn, "BuildPrompt", "Build", "Machine")
+
+	local pads: { Pad } = {}
+	for caseIndex, part in padParts do
+		pads[caseIndex] = setupPad(model, part, 1, caseIndex)
+	end
+	setupElevator(model, model, 1)
+
+	return {
+		Index = index,
+		Owner = nil,
+		Model = model,
+		Origin = origin,
+		MachineCF = machineCF,
+		HoloSpawn = parts.holo_spawn,
+		HoloKey = nil,
+		ClawFolder = newFolder("ClawMachine"),
+		HoloFolder = newFolder("HologramPreview"),
+		ShowroomFolder = newFolder("Showroom"),
+		Floors = { { Model = nil, Pads = pads } },
+		Labels = {
+			Owner = ownerLabel,
+			OwnerIcon = icon,
+			MachineName = nameLabel,
+			MachineInfo = infoLabel,
+			MachineOdds = oddsLabel,
+			Atm = atmLabel,
+			RosterUpgrade = billboard(parts.rosterupgrade_button, "\n\n", 3.4, Color3.fromRGB(150, 236, 255)),
+			Recover = billboard(parts.rosterrecover_button, "\n\n", 3.4, BuildKit.Palette.Gold),
+			Holo = billboard(parts.holo_spawn, "\n\n", 7),
+		},
+		Prompts = {
+			Atm = atmPrompt,
+			RosterUpgrade = upgradePrompt,
+			Recover = recoverPrompt,
+			Build = buildPrompt,
+		},
+	}
 end
 
 function PlotService.GetPlayerPlot(player: Player): PlotRecord?
 	return PlayerPlotMap[player]
 end
 
+-- On the walkway, looking at the machine
 function PlotService.GetSpawnCFrame(plot: PlotRecord): CFrame
-	return plot.Origin * CFrame.new(0, 4, -20.5)
+	return plot.MachineCF * CFrame.new(0, 3, -18.5) * CFrame.Angles(0, math.pi, 0)
 end
 
-function PlotService.AssignPlot(
-	player: Player,
-	data: {
-		BuiltCases: { [string]: { [string]: boolean } },
-		FloorsUnlocked: number,
-		PlacedFigures: { [string]: { [string]: string } }?,
-		CaseLevels: { [string]: { [string]: number } }?,
-		Inventory: { [string]: { FigureId: string } }?,
-		ElevatorUnlocked: boolean?,
-		BankCash: number?,
-		Upgrades: { [string]: number }?,
-		CurrentMachine: { PoolId: MachineConfig.PoolId, SubRosterId: string?, TierId: MachineConfig.TierId },
-	}
-): PlotRecord?
-	local existing = PlayerPlotMap[player]
-	if existing then
-		return existing
+-- In front of a floor's elevator doors, looking out over the displays
+function PlotService.GetElevatorCFrame(plot: PlotRecord, floorNumber: number): CFrame
+	return plot.Origin * CFrame.new(0, 5 + (floorNumber - 1) * GameConfig.FloorHeight, 57)
+end
+
+-- Gives the player a plot the moment they join. Their data fills it in (Sync) as soon as it has loaded.
+local function claimPlot(player: Player)
+	if PlayerPlotMap[player] then
+		return
 	end
-
 	for _, plot in Plots do
-		if plot.Owner == nil then
-			plot.Owner = player
+		if not plot.Owner then
 			PlayerPlotMap[player] = plot
-			plot.Model:SetAttribute("OwnerUserId", player.UserId)
-			plot.SignLabel.Text = player.DisplayName .. "'s Arcade"
-			plot.AtmPrompt:SetAttribute("OwnerUserId", player.UserId)
-			-- My Figures (view / sell) sits on the ATM too; added at runtime so the saved map needs no rebuild
-			local atmBody = plot.AtmPrompt.Parent :: BasePart
-			local figuresPrompt = atmBody:FindFirstChild("FiguresPrompt") :: ProximityPrompt?
-			if not figuresPrompt then
-				local prompt = makePrompt(atmBody, "FiguresPrompt", "My Figures", "View & Sell", nil)
-				prompt.KeyboardKeyCode = Enum.KeyCode.F
-				prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
-				figuresPrompt = prompt
-			end
-			(figuresPrompt :: ProximityPrompt):SetAttribute("OwnerUserId", player.UserId)
-			PlotService.UpdateAtmDisplay(plot, data.BankCash or 0)
+			setOwner(plot, player)
+			plot.Model:AddPersistentPlayer(player) -- never streams out for its owner
 
-			PlotService.UpdateMachineShell(
-				plot,
-				data.CurrentMachine.PoolId,
-				data.CurrentMachine.SubRosterId,
-				data.CurrentMachine.TierId
-			)
-			PlotService.RebuildShowroom(
-				plot,
-				data.BuiltCases,
-				data.FloorsUnlocked,
-				data.PlacedFigures,
-				data.CaseLevels,
-				data.Inventory,
-				data.ElevatorUnlocked,
-				player.UserId,
-				GameConfig.GetCasesPerFloor(data)
-			)
-
-			-- Move player's character onto their front walkway if already spawned
-			local char = player.Character
-			if char then
-				char:PivotTo(PlotService.GetSpawnCFrame(plot))
+			local function goHome(char: Model)
+				-- Deferred: the engine moves a new character to its spawn after CharacterAdded
+				task.defer(function()
+					if char.Parent and PlayerPlotMap[player] == plot then
+						char:PivotTo(PlotService.GetSpawnCFrame(plot))
+					end
+				end)
 			end
-			return plot
+			player.CharacterAdded:Connect(goHome)
+			if player.Character then
+				goHome(player.Character)
+			end
+			return
 		end
 	end
-
 	warn("[PlotService] No available plot for", player.Name)
-	return nil
 end
 
-function PlotService.ReleasePlot(player: Player)
+local function releasePlot(player: Player)
 	local plot = PlayerPlotMap[player]
 	if not plot then
 		return
 	end
 	PlayerPlotMap[player] = nil
-	plot.Owner = nil
-	plot.Model:SetAttribute("OwnerUserId", nil)
-	plot.SignLabel.Text = "OPEN PLOT " .. plot.Index
-	plot.AtmPrompt:SetAttribute("OwnerUserId", nil)
-	local figuresPrompt = (plot.AtmPrompt.Parent :: Instance):FindFirstChild("FiguresPrompt")
-	if figuresPrompt then
-		figuresPrompt:SetAttribute("OwnerUserId", nil)
-	end
-	PlotService.UpdateAtmDisplay(plot, 0)
-
-	buildClawCabinetShell(
-		plot.ClawFolder,
-		plot.Origin,
-		MachineConfig.StarterMachine.PoolId,
-		MachineConfig.StarterMachine.SubRosterId,
-		MachineConfig.StarterMachine.TierId
-	)
-	PlotService.RebuildShowroom(plot, { ["1"] = { ["1"] = true } }, 1)
+	plot.Model:RemovePersistentPlayer(player)
+	setOwner(plot, nil)
+	clearPlot(plot)
 end
 
--- EDIT-TIME ONLY. Builds the static map (plaza + 8 plot lots with their default preview) into Workspace,
--- replacing any existing one. The map is saved in the place; the server never builds it. To rebuild after
--- changing the art or layout, run in Studio's command bar (Edit mode), then save the place:
+-- EDIT-TIME ONLY. Copies the hand-built template (Workspace.testplaza) onto every lot of the arcade street. The map is
+-- saved in the place, so nothing has to load when a server starts. Run it again after changing the template. In
+-- Studio's command bar (Edit mode), then save the place:
 --   local S = game.ServerScriptService.Server.Services
 --   require(S.Parent.World.ArtKit).Load(); require(S.PlotService).BuildMap()
---   game.ReplicatedStorage.ArtKit:Destroy()
-function PlotService.BuildMap()
-	Plaza.Build(GameConfig.GameName, GameConfig.PlotSpacingX, GameConfig.PlotsPerRow, GameConfig.PlotSpacingZ / 2)
+-- After uploading new art use ArtKit.Refresh() instead of Load(). BuildMap(true) also rebuilds the plaza.
+function PlotService.BuildMap(rebuildPlaza: boolean?)
+	local template = Workspace:FindFirstChild(TEMPLATE_NAME)
+	local basePlot = if template then template:FindFirstChild("base plot") else nil
+	local roller = if template then template:FindFirstChild("roll_machine") else nil
+	local ground = if template then template:FindFirstChild("newbaseplate") else nil
+	assert(basePlot and roller and ground and ground:IsA("BasePart"), "Workspace.testplaza is missing or incomplete")
+
+	if rebuildPlaza or not Workspace:FindFirstChild("Plaza") then
+		Plaza.Build(GameConfig.GameName)
+	end
+
+	local master = Instance.new("Model")
+	basePlot:Clone().Parent = master
+	roller:Clone().Parent = master
+	-- The template's front (big screen) faces world -X; its widest plate is its footprint
+	local widest: BasePart = ground
+	local widestArea = 0
+	local pads: { BasePart } = {}
+	for _, d in master:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			if d.Name == "plotbase" and d.Size.X * d.Size.Z > widestArea then
+				widest, widestArea = d, d.Size.X * d.Size.Z
+			elseif d.Name == "display_case" then
+				table.insert(pads, d)
+			end
+		end
+	end
+	local groundY = ground.Position.Y + ground.Size.Y / 2
+	local origin = CFrame.lookAlong(Vector3.new(widest.Position.X, groundY, widest.Position.Z), -Vector3.xAxis)
+	master.WorldPivot = origin
+
+	-- Number the pads in pairs from the front of the plot to the elevator
+	table.sort(pads, function(a, b)
+		local pa, pb = origin:PointToObjectSpace(a.Position), origin:PointToObjectSpace(b.Position)
+		if math.abs(pa.Z - pb.Z) > 2 then
+			return pa.Z < pb.Z
+		end
+		return pa.X < pb.X
+	end)
+	for i, pad in pads do
+		pad:SetAttribute("CaseIndex", i)
+	end
+
+	local machinePad = master:FindFirstChild("machine_spawn", true) :: BasePart
+	local padTop = origin:PointToObjectSpace(machinePad.Position + Vector3.yAxis * machinePad.Size.Y / 2)
+	local machineOffset = CFrame.new(padTop) * CFrame.Angles(0, math.pi, 0)
 
 	local existingPlots = Workspace:FindFirstChild("Plots")
 	if existingPlots then
@@ -877,26 +1143,21 @@ function PlotService.BuildMap()
 	end
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"
-
-	-- 8 plots in 2 symmetric rows of 4 facing the central walkway
-	local halfSpan = (GameConfig.PlotsPerRow - 1) * GameConfig.PlotSpacingX / 2
-	local plotIndex = 1
-	for row = 0, 1 do
-		local z = if row == 0 then -GameConfig.PlotSpacingZ / 2 else GameConfig.PlotSpacingZ / 2
-		local facingAngle = if row == 0 then math.rad(180) else 0
-		for col = 0, GameConfig.PlotsPerRow - 1 do
-			if plotIndex > GameConfig.MaxPlots then
-				break
-			end
-			local x = (col * GameConfig.PlotSpacingX) - halfSpan
-			createPlot(plotsFolder, plotIndex, CFrame.new(x, 0, z) * CFrame.Angles(0, facingAngle, 0))
-			plotIndex += 1
-		end
+	for index = 1, GameConfig.MaxPlots do
+		local plotOrigin = Plaza.GetPlotOrigin(index)
+		local plot = master:Clone()
+		plot.Name = "Plot_" .. index
+		plot.ModelStreamingMode = Enum.ModelStreamingMode.PersistentPerPlayer
+		plot:PivotTo(plotOrigin)
+		plot:SetAttribute("PlotIndex", index)
+		plot:SetAttribute("Origin", plotOrigin)
+		plot:SetAttribute("MachineCF", plotOrigin * machineOffset) -- the client reads this too
+		plot.Parent = plotsFolder
 	end
 	plotsFolder.Parent = Workspace
 end
 
--- Runtime: adopts the map saved in the place (Workspace.Plaza and Workspace.Plots)
+-- Runtime: adopts the map saved in the place (Workspace.Plaza and Workspace.Plots) and hands out plots
 function PlotService.Start()
 	if Started then
 		return
@@ -912,9 +1173,17 @@ function PlotService.Start()
 	if plotsFolder and plotsFolder:IsA("Folder") then
 		PlotsFolder = plotsFolder
 		for _, model in plotsFolder:GetChildren() do
-			local record = if model:IsA("Model") then adoptPlot(model) else nil
-			if record then
-				table.insert(Plots, record)
+			if model:IsA("Model") then
+				local origin = model:GetAttribute("Origin")
+				if not FloorTemplate and typeof(origin) == "CFrame" then
+					FloorTemplate = buildFloorTemplate(model, origin) -- before adoptPlot adds screens and prompts
+				end
+				local record = adoptPlot(model)
+				if record then
+					setOwner(record, nil)
+					clearPlot(record)
+					table.insert(Plots, record)
+				end
 			end
 		end
 		table.sort(Plots, function(a, b)
@@ -922,19 +1191,11 @@ function PlotService.Start()
 		end)
 	end
 
-	-- Respawn players onto their assigned plot
-	Players.PlayerAdded:Connect(function(player: Player)
-		player.CharacterAdded:Connect(function(char: Model)
-			local plot = PlayerPlotMap[player]
-			if plot then
-				task.defer(function()
-					if char.Parent then
-						char:PivotTo(PlotService.GetSpawnCFrame(plot))
-					end
-				end)
-			end
-		end)
-	end)
+	Players.PlayerAdded:Connect(claimPlot)
+	Players.PlayerRemoving:Connect(releasePlot)
+	for _, player in Players:GetPlayers() do
+		claimPlot(player)
+	end
 end
 
 function PlotService.GetPlazaFolder(): Folder?

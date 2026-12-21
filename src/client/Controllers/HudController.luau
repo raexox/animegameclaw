@@ -129,7 +129,13 @@ function HudController.Start()
 
 	-- Travel
 	view.Sell.setCallback(soon("The Sell shop"))
-	view.Plaza.setCallback(soon("Plaza travel"))
+	view.Plaza.setCallback(function()
+		Controller.closeAll()
+		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportPlaza)
+		if not ok then
+			HudController.ShowToast(res and res.Error or "Could not travel to the plaza.", Theme.Roles.danger.bottom)
+		end
+	end)
 	view.Home.setCallback(function()
 		Controller.closeAll()
 		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportHome)

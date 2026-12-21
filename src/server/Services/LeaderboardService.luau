@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Format = Shared.Format
+local GameConfig = Shared.GameConfig
 
 local Services = script.Parent
 local DataService = require(Services:WaitForChild("DataService"))
@@ -55,7 +56,7 @@ local BOARDS: { BoardDef } = {
 		ModelName = "Leaderboard_HIGHESTFLOOR",
 		StoreName = "Clawanime_LB_Floor_v1",
 		GetValue = function(data)
-			return math.max(1, math.floor(data.FloorsUnlocked or 1))
+			return GameConfig.GetFloorCount(data)
 		end,
 		FormatValue = function(v)
 			return "Floor " .. tostring(math.floor(v))

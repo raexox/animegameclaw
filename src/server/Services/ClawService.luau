@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local ArtConfig = Shared.ArtConfig
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
@@ -16,6 +17,7 @@ local DataService = require(Services:WaitForChild("DataService"))
 local MonetizationService = require(Services:WaitForChild("MonetizationService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
 local RemoteService = require(Services:WaitForChild("RemoteService"))
+local ShowroomService = require(Services:WaitForChild("ShowroomService"))
 local World = Services.Parent:WaitForChild("World")
 local ArtKit = require(World:WaitForChild("ArtKit"))
 local BuildKit = require(World:WaitForChild("BuildKit"))
@@ -37,6 +39,10 @@ local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
 local GRAB_RADIUS = ClawCfg.GrabRadius
 local BOX_SIZE = Vector3.new(1.55, 1.55, 1.55)
 local CABINET_FLOOR_Y = 4.95
+local BED_Y = 4.25 -- top of the prize bed
+local CAPSULE_REST_Y = CABINET_FLOOR_Y - BED_Y
+local CAPSULE_HEIGHT = 1.55
+local PRIZE_SPACING = 1.95 -- centre to centre, so solid crates don't clip into each other
 
 local SpawnedBoxes: { [Player]: { SpawnedBox } } = {}
 local BusyPlayers: { [Player]: number } = {}
@@ -45,10 +51,6 @@ local ActiveDropToken: { [Player]: number } = {}
 local Started = false
 
 local rng = Random.new()
-
-local function getCabinetBaseCF(plot: PlotService.PlotRecord): CFrame
-	return plot.Origin * CFrame.new(0, 0.5, -13)
-end
 
 local function isFigurePlaced(data: DataService.PlayerData, instanceId: string): boolean
 	for _, floorMap in data.PlacedFigures do
@@ -61,24 +63,80 @@ local function isFigurePlaced(data: DataService.PlayerData, instanceId: string):
 	return false
 end
 
-local function syncLeaderstats(player: Player, data: DataService.PlayerData)
-	local leaderstats = player:FindFirstChild("leaderstats")
-	if not leaderstats then
-		return
-	end
-	local cash = leaderstats:FindFirstChild("Cash") :: IntValue?
-	if cash then
-		cash.Value = math.floor(data.Cash)
-	end
-	local tokens = leaderstats:FindFirstChild("Tokens") :: IntValue?
-	if tokens then
-		tokens.Value = math.floor(data.Tokens)
-	end
+-- Themed crate art for this machine, or nil when it uses capsules (no art yet, or it failed to load)
+local function getCrateArt(subRosterId: string?): ArtConfig.RosterArt?
+	local art = ArtConfig.GetRosterArt(subRosterId)
+	return if art and ArtKit.Has(art.Crate) then art else nil
 end
 
--- Prize capsule from the Blender kit: white bottom half is the BoxId part, tinted top half is its child.
--- Both halves pivot on the capsule centre, so the client moves them with PivotTo.
-local function makeBoxPart(parent: Instance, boxId: string, worldCF: CFrame, accentColor: Color3): BasePart
+-- Resting pose of a prize: capsules tumble loosely, crates stand upright facing the player
+local function getRestCF(baseCF: CFrame, localX: number, localZ: number, art: ArtConfig.RosterArt?): CFrame
+	if art then
+		return baseCF
+			* CFrame.new(localX, BED_Y + art.CrateRestY, localZ)
+			* CFrame.Angles(0, rng:NextNumber(-0.25, 0.25), 0)
+	end
+	return baseCF
+		* CFrame.new(localX, CABINET_FLOOR_Y, localZ)
+		* CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.35, 0.35))
+end
+
+-- Distance from a bed spot to the nearest other prize; -1 when the spot is inside the chute corner
+local function getClearance(x: number, z: number, list: { SpawnedBox }, skip: SpawnedBox?, isCrate: boolean): number
+	local chuteExcl = ClawCfg.ChuteExclusionRadius + (if isCrate then 0.45 else 0) -- crates clear the chute box
+	if math.sqrt((x - CHUTE_LOCAL_X) ^ 2 + (z - CHUTE_LOCAL_Z) ^ 2) < chuteExcl then
+		return -1
+	end
+	local nearest = math.huge
+	for _, other in list do
+		if other ~= skip then
+			nearest = math.min(nearest, math.sqrt((x - other.LocalX) ^ 2 + (z - other.LocalZ) ^ 2))
+		end
+	end
+	return nearest
+end
+
+-- Where a slipped prize comes to rest: the closest clear spot to where it fell (or the roomiest one found)
+local function settleSpot(
+	x: number,
+	z: number,
+	list: { SpawnedBox },
+	skip: SpawnedBox,
+	isCrate: boolean
+): (number, number)
+	local bestX, bestZ = x, z
+	local roomiest = getClearance(x, z, list, skip, isCrate)
+	for ring = 1, 16 do
+		for k = 0, 15 do
+			if roomiest >= PRIZE_SPACING then
+				return bestX, bestZ
+			end
+			local a = k * math.pi / 8
+			local cx = math.clamp(x + math.cos(a) * ring * 0.25, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
+			local cz = math.clamp(z + math.sin(a) * ring * 0.25, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
+			local clearance = getClearance(cx, cz, list, skip, isCrate)
+			if clearance > roomiest then
+				roomiest, bestX, bestZ = clearance, cx, cz
+			end
+		end
+	end
+	return bestX, bestZ
+end
+
+-- Prize from the Blender kit. The BoxId part is the crate, or the white capsule bottom with the tinted top
+-- as its child. All pieces share one pivot, so the client moves them with PivotTo.
+local function makeBoxPart(
+	parent: Instance,
+	boxId: string,
+	worldCF: CFrame,
+	accentColor: Color3,
+	art: ArtConfig.RosterArt?
+): BasePart
+	local crate = if art then ArtKit.Place(art.Crate, parent, worldCF, { Name = boxId }) else nil
+	if art and crate then
+		crate:SetAttribute("BoxId", boxId)
+		return crate
+	end
 	local part: BasePart = ArtKit.Place("Capsule_Bottom", parent, worldCF, { Name = boxId })
 		or BuildKit.ball(parent, boxId, BOX_SIZE.X, worldCF, accentColor, { Collide = false })
 	part:SetAttribute("BoxId", boxId)
@@ -86,8 +144,8 @@ local function makeBoxPart(parent: Instance, boxId: string, worldCF: CFrame, acc
 	return part
 end
 
-local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
-	local baseCF = getCabinetBaseCF(plot)
+local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, prizeHeight: number)
+	local baseCF = plot.MachineCF
 
 	-- Ensure gantry/claw visual rig exists inside cabinet
 	if not plot.ClawFolder:FindFirstChild("ClawRig") then
@@ -132,7 +190,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player)
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
-		local headCF = baseCF * CFrame.new(0, 7.85, 0)
+		local headCF = baseCF * CFrame.new(0, BED_Y + prizeHeight + 2.05, 0) -- prongs clear the prizes (as ClawController)
 		local headInst: Instance
 		-- Animated claw: hub + three hinged prongs (the client opens and closes them)
 		local placedHub: MeshPart? = nil
@@ -266,7 +324,9 @@ function ClawService.RespawnBoxes(player: Player)
 	end
 
 	ActiveDropToken[player] = (ActiveDropToken[player] or 0) + 1
-	ensureClawVisuals(plot, player)
+	local art = getCrateArt(data.CurrentMachine.SubRosterId)
+	local prizeHeight = if art then art.CrateHeight else CAPSULE_HEIGHT
+	ensureClawVisuals(plot, player, prizeHeight)
 
 	local existingFolder = plot.ClawFolder:FindFirstChild("Boxes")
 	if existingFolder then
@@ -275,50 +335,39 @@ function ClawService.RespawnBoxes(player: Player)
 
 	local boxesFolder = Instance.new("Folder")
 	boxesFolder.Name = "Boxes"
-	boxesFolder.Parent = plot.ClawFolder
 
 	local machine = data.CurrentMachine
+	-- The client sizes the claw's drop, lift and carry heights from these
+	boxesFolder:SetAttribute("PrizeHeight", prizeHeight)
+	boxesFolder:SetAttribute("PrizeRestY", if art then art.CrateRestY else CAPSULE_REST_Y)
+	boxesFolder.Parent = plot.ClawFolder
 	local accent = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
-	local baseCF = getCabinetBaseCF(plot)
+	local baseCF = plot.MachineCF
 
 	local list: { SpawnedBox } = {}
 	local count = math.max(0, math.floor(machine.BoxesRemaining))
-	local chuteExclSq = ClawCfg.ChuteExclusionRadius * ClawCfg.ChuteExclusionRadius
 
 	for i = 1, count do
 		local localX = 0
 		local localZ = 0
-		-- Try to space boxes cleanly inside the glass and away from the deposit chute corner
-		for _ = 1, 24 do
+		local roomiest = -1
+		-- Space boxes cleanly inside the glass and away from the deposit chute corner. A crowded machine
+		-- settles for the roomiest spot found.
+		for _ = 1, 60 do
 			local candX = rng:NextNumber(-BOX_AREA_HALF_X, BOX_AREA_HALF_X)
 			local candZ = rng:NextNumber(-BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
-			local cdx = candX - CHUTE_LOCAL_X
-			local cdz = candZ - CHUTE_LOCAL_Z
-			if (cdx * cdx) + (cdz * cdz) < chuteExclSq then
-				continue
+			local nearest = getClearance(candX, candZ, list, nil, art ~= nil)
+			if nearest > roomiest then
+				roomiest, localX, localZ = nearest, candX, candZ
 			end
-			local ok = true
-			for _, other in list do
-				local dx = candX - other.LocalX
-				local dz = candZ - other.LocalZ
-				if (dx * dx) + (dz * dz) < (1.85 * 1.85) then
-					ok = false
-					break
-				end
-			end
-			localX = candX
-			localZ = candZ
-			if ok then
+			if nearest >= PRIZE_SPACING then
 				break
 			end
 		end
 
-		-- Capsules rest at a slight tumble so the pile reads as loose prizes
-		local worldCF = baseCF
-			* CFrame.new(localX, CABINET_FLOOR_Y, localZ)
-			* CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.35, 0.35))
+		local worldCF = getRestCF(baseCF, localX, localZ, art)
 		local boxId = "Box_" .. tostring(i) .. "_" .. HttpService:GenerateGUID(false):sub(1, 6)
-		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent)
+		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art)
 		table.insert(list, {
 			Id = boxId,
 			LocalX = localX,
@@ -518,7 +567,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	local newInstanceId: string? = nil
 	local isNewDiscovery = false
 	local grabbedBoxId: string? = nil
-	local baseCF = getCabinetBaseCF(plot)
+	local baseCF = plot.MachineCF
 
 	if hit and grabbedBox and closestIdx then
 		grabbedBoxId = grabbedBox.Id
@@ -527,12 +576,12 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		if slippedEarly and landLocalX and landLocalZ then
 			-- Dropped mid-return: keep box in machine at its exact landing position
 			MissStreak[player] = (MissStreak[player] or 0) + 1
+			local art = getCrateArt(machine.SubRosterId)
+			landLocalX, landLocalZ = settleSpot(landLocalX, landLocalZ, boxes, grabbedBox, art ~= nil)
 			grabbedBox.LocalX = landLocalX
 			grabbedBox.LocalZ = landLocalZ
 			local settleDelay = 1.43 + (returnDuration * (slipFraction or 0.5)) + 0.35
-			local targetCF = baseCF
-				* CFrame.new(landLocalX, CABINET_FLOOR_Y, landLocalZ)
-				* CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.3, 0.3))
+			local targetCF = getRestCF(baseCF, landLocalX, landLocalZ, art)
 			task.delay(settleDelay, function()
 				if ActiveDropToken[player] ~= dropToken then
 					return
@@ -580,9 +629,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		MissStreak[player] = (MissStreak[player] or 0) + 1
 	end
 
-	DataService.MarkDirty(player)
-	syncLeaderstats(player, data)
-	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+	ShowroomService.PushState(player, data)
 
 	-- Note: hidden voltage and drop chance are intentionally omitted from the response
 	return {
@@ -627,9 +674,7 @@ local function handleRefillMachine(player: Player)
 	machine.TriesRemaining = tier.ClawTries
 
 	ClawService.RespawnBoxes(player)
-	DataService.MarkDirty(player)
-	syncLeaderstats(player, data)
-	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+	ShowroomService.PushState(player, data)
 
 	return {
 		Ok = true,
@@ -668,9 +713,7 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 	data.Cash += fig.SellValue
 	data.TotalCashEarned += fig.SellValue
 
-	DataService.MarkDirty(player)
-	syncLeaderstats(player, data)
-	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+	ShowroomService.PushState(player, data)
 
 	return {
 		Ok = true,
@@ -723,6 +766,12 @@ local function applyMachineSwap(
 	instant: boolean
 )
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	-- The machine being replaced is the one the roster recover button can bring back
+	data.PreviousMachine = {
+		PoolId = data.CurrentMachine.PoolId,
+		SubRosterId = data.CurrentMachine.SubRosterId,
+		TierId = data.CurrentMachine.TierId,
+	}
 	data.CurrentMachine = {
 		PoolId = poolId,
 		SubRosterId = subRosterId,
@@ -757,9 +806,7 @@ local function applyMachineSwap(
 		end
 	end
 
-	DataService.MarkDirty(player)
-	syncLeaderstats(player, data)
-	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+	ShowroomService.PushState(player, data)
 end
 
 local function handleRerollMachine(player: Player)
@@ -768,25 +815,11 @@ local function handleRerollMachine(player: Player)
 		return { Ok = false, Error = "Data not loaded." }
 	end
 
-	-- Weighted pool roll
-	local pools: { MachineConfig.PoolConfig } = {}
-	for _, poolId in MachineConfig.PoolOrder do
-		local p = MachineConfig.Pools[poolId]
-		if p then
-			table.insert(pools, p)
-		end
-	end
-	local pickedPool = weightedPick(pools, function(p)
-		return p.RollWeight
+	-- Weighted roll over the rosters unlocked so far
+	local unlocked = table.move(MachineConfig.RosterProgression, 1, data.RosterLevel, 1, {})
+	local picked = weightedPick(unlocked, function(r)
+		return r.RollWeight
 	end)
-
-	local pickedSubId: string? = nil
-	if pickedPool.SubRosters and #pickedPool.SubRosters > 0 then
-		local pickedSub = weightedPick(pickedPool.SubRosters, function(s)
-			return s.RollWeight
-		end)
-		pickedSubId = pickedSub.Id
-	end
 
 	-- Weighted tier roll
 	local tiers: { MachineConfig.TierConfig } = {}
@@ -800,23 +833,22 @@ local function handleRerollMachine(player: Player)
 		return t.RollWeight
 	end)
 
-	local constructCost = MachineConfig.GetConstructCost(pickedPool.Id, pickedSubId, pickedTier.Id)
+	local constructCost = MachineConfig.GetConstructCost(picked.PoolId, picked.SubRosterId, pickedTier.Id)
 	data.PendingRoll = {
-		PoolId = pickedPool.Id,
-		SubRosterId = pickedSubId,
+		PoolId = picked.PoolId,
+		SubRosterId = picked.SubRosterId,
 		TierId = pickedTier.Id,
 		ConstructCost = constructCost,
 	}
 
-	DataService.MarkDirty(player)
-	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data)
+	ShowroomService.PushState(player, data)
 
 	return {
 		Ok = true,
 		PendingRoll = data.PendingRoll,
-		DisplayName = MachineConfig.GetMachineDisplayName(pickedPool.Id, pickedSubId, pickedTier.Id),
+		DisplayName = MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, pickedTier.Id),
 		Message = ("Rolled %s (%s to build)!"):format(
-			MachineConfig.GetMachineDisplayName(pickedPool.Id, pickedSubId, pickedTier.Id),
+			MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, pickedTier.Id),
 			Format.Cash(constructCost)
 		),
 	}
@@ -886,6 +918,55 @@ local function handleDirectSelectMachine(player: Player, poolIdRaw: any, subRost
 	}
 end
 
+-- Rebuilds the machine that was replaced last, fully stocked. Costs tokens for now (see GameConfig.RecoverTokenCost).
+local function handleRecoverMachine(player: Player)
+	local data = DataService.GetData(player)
+	if not data then
+		return { Ok = false, Error = "Data not loaded." }
+	end
+	local previous = data.PreviousMachine
+	if not previous or not MachineConfig.IsValidMachine(previous.PoolId, previous.SubRosterId, previous.TierId) then
+		return { Ok = false, Error = "No previous machine to recover yet!" }
+	end
+	local cost = GameConfig.RecoverTokenCost
+	if data.Tokens < cost then
+		return { Ok = false, Error = ("Need %d Tokens to recover (you have %d)."):format(cost, data.Tokens) }
+	end
+
+	data.Tokens -= cost
+	local pending = data.PendingRoll -- recovering is not building: keep the rolled hologram
+	applyMachineSwap(player, data, previous.PoolId, previous.SubRosterId, previous.TierId, false)
+	data.PendingRoll = pending
+	ShowroomService.PushState(player, data)
+
+	return {
+		Ok = true,
+		Message = ("Recovering %s!"):format(
+			MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.TierId)
+		),
+	}
+end
+
+local function handleUpgradeRoster(player: Player)
+	local data = DataService.GetData(player)
+	if not data then
+		return { Ok = false, Error = "Data not loaded." }
+	end
+	local nextRoster, cost = MachineConfig.GetNextRosterUpgrade(data.RosterLevel)
+	if not nextRoster then
+		return { Ok = false, Error = "Every roster is unlocked!" }
+	end
+	local name = MachineConfig.GetMachineDisplayName(nextRoster.PoolId, nextRoster.SubRosterId)
+	if data.Cash < cost then
+		return { Ok = false, Error = ("Need %s to unlock %s!"):format(Format.Cash(cost), name) }
+	end
+
+	data.Cash -= cost
+	data.RosterLevel += 1
+	ShowroomService.PushState(player, data)
+	return { Ok = true, Message = ("Unlocked the %s roster! Roll to find it."):format(name) }
+end
+
 function ClawService.Start()
 	if Started then
 		return
@@ -898,6 +979,8 @@ function ClawService.Start()
 	RemoteService.OnFunction(Remotes.FunctionNames.RerollMachine, handleRerollMachine, 0.5, 4)
 	RemoteService.OnFunction(Remotes.FunctionNames.ConstructMachine, handleConstructMachine, 1.0, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.DirectSelectMachine, handleDirectSelectMachine, 1.0, 2)
+	RemoteService.OnFunction(Remotes.FunctionNames.RecoverMachine, handleRecoverMachine, 1.0, 1)
+	RemoteService.OnFunction(Remotes.FunctionNames.UpgradeRoster, handleUpgradeRoster, 0.5, 2)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		SpawnedBoxes[player] = nil

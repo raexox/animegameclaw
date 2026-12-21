@@ -1,6 +1,7 @@
 --!strict
 -- "Machines" logic: shows the installed or previewed machine, reroll/build (BUILD is the one green action),
 -- and roster mastery selects. Opened from the MachinePrompt on the player's cabinet. Layout lives in Views/MachinesView.
+-- Also handles the plot's own machine buttons: roll, build the hologram, upgrade roster, recover machine.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -20,6 +21,14 @@ local MachinesController = {}
 
 local WINDOW = "Machines"
 local View: MachinesView.Refs? = nil
+
+-- Plot prompt name -> the server function it calls
+local PLOT_BUTTONS = {
+	RollPrompt = Remotes.FunctionNames.RerollMachine,
+	BuildPrompt = Remotes.FunctionNames.ConstructMachine,
+	RosterUpgradePrompt = Remotes.FunctionNames.UpgradeRoster,
+	RecoverPrompt = Remotes.FunctionNames.RecoverMachine,
+}
 
 local LatestData: { [string]: any }? = nil
 local OnToast: ((text: string, color: Color3?) -> ())? = nil
@@ -41,17 +50,9 @@ local function formatOddsSummary(
 	subRosterId: string?,
 	tierId: MachineConfig.TierId
 ): string
-	local odds = FigureConfig.GetOddsTable(poolId, subRosterId, tierId, 1.0)
-	local byRarity: { [string]: number } = {}
-	for _, entry in odds do
-		byRarity[entry.Figure.Rarity] = (byRarity[entry.Figure.Rarity] or 0) + entry.Chance
-	end
 	local parts: { string } = {}
-	for _, rId in FigureConfig.RarityOrder do
-		local c = byRarity[rId]
-		if c and c > 0 then
-			table.insert(parts, ("%s %s"):format(rId:sub(1, 3):upper(), Format.Odds(c)))
-		end
+	for _, entry in FigureConfig.GetRarityOdds(poolId, subRosterId, tierId) do
+		table.insert(parts, ("%s %s"):format(entry.Rarity.DisplayName:sub(1, 3):upper(), Format.Odds(entry.Chance)))
 	end
 	return "Odds: " .. table.concat(parts, "  •  ")
 end
@@ -111,11 +112,13 @@ function MachinesController.Refresh()
 		local tierId = preview.TierId :: MachineConfig.TierId
 		local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
 		local display = MachineConfig.GetMachineDisplayName(poolId, subId, tierId)
+		local noun = if Shared.ArtConfig.GetRosterArt(subId) then "Crates" else "Capsules"
 
 		if type(pending) == "table" then
 			local cost = tonumber(pending.ConstructCost) or MachineConfig.GetConstructCost(poolId, subId, tierId)
 			title.Text = "PREVIEW: " .. display
-			stats.Text = ("Capsules %d  •  Tries %d  •  Luck %.1fx"):format(
+			stats.Text = ("%s %d  •  Tries %d  •  Luck %.1fx"):format(
+				noun,
 				tier.BoxCount,
 				tier.ClawTries,
 				tier.LuckMultiplier
@@ -126,7 +129,8 @@ function MachinesController.Refresh()
 			build.setEnabled(true)
 		else
 			title.Text = display
-			stats.Text = ("Capsules %d/%d  •  Tries %d/%d  •  Luck %.1fx"):format(
+			stats.Text = ("%s %d/%d  •  Tries %d/%d  •  Luck %.1fx"):format(
+				noun,
 				tonumber(preview.BoxesRemaining) or tier.BoxCount,
 				tier.BoxCount,
 				tonumber(preview.TriesRemaining) or tier.ClawTries,
@@ -206,12 +210,14 @@ function MachinesController.Start()
 
 	local localPlayer = Players.LocalPlayer
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
-		if
-			player == localPlayer
-			and prompt.Name == "MachinePrompt"
-			and prompt:GetAttribute("OwnerUserId") == localPlayer.UserId
-		then
+		if player ~= localPlayer or prompt:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+			return
+		end
+		if prompt.Name == "MachinePrompt" then
 			Controller.open(WINDOW)
+		elseif PLOT_BUTTONS[prompt.Name] then
+			local ok, res = invoke(PLOT_BUTTONS[prompt.Name])
+			toast(if ok then res.Message else (res and res.Error or "That didn't work. Try again!"), ok)
 		end
 	end)
 end

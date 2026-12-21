@@ -1,5 +1,5 @@
 --!strict
--- Upgrades menu (walk speed, cash boost, expand base), playtime Rewards (reset each UTC day), HOME teleport.
+-- Upgrades menu (walk speed, cash boost, expand base), playtime Rewards and arcade travel.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -71,10 +71,17 @@ local function handleBuyUpgrade(player: Player, keyRaw: any)
 
 	if def.Key == "WalkSpeed" then
 		applyWalkSpeed(player, data)
-	elseif def.Key == "ExpandBase" then
-		ShowroomService.RebuildPlot(player, data)
 	end
 	ShowroomService.PushState(player, data)
+	if def.Key == "ExpandBase" then
+		local floor = GameConfig.GetFloorCount(data)
+		return {
+			Ok = true,
+			Message = if GameConfig.GetPadsOnFloor(data, floor) == 1
+				then ("Floor %d is open!"):format(floor)
+				else ("New display pad on Floor %d!"):format(floor),
+		}
+	end
 	return { Ok = true, Message = ("%s upgraded to Lv %d!"):format(def.Name, level + 1) }
 end
 
@@ -122,6 +129,21 @@ local function handleTeleportHome(player: Player)
 	return { Ok = true }
 end
 
+local function handleTeleportPlaza(player: Player, ...: any)
+	if select("#", ...) ~= 0 then
+		return { Ok = false, Error = "Invalid travel request." }
+	end
+	local plaza = PlotService.GetPlazaFolder()
+	local spawn = if plaza then plaza:FindFirstChildOfClass("SpawnLocation") else nil
+	local char = player.Character
+	local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not spawn or not char or not humanoid or humanoid.Health <= 0 then
+		return { Ok = false, Error = "Plaza travel is unavailable right now." }
+	end
+	char:PivotTo(spawn.CFrame * CFrame.new(0, 3.5, 0))
+	return { Ok = true }
+end
+
 function ProgressionService.Start()
 	if Started then
 		return
@@ -131,6 +153,7 @@ function ProgressionService.Start()
 	RemoteService.OnFunction(Remotes.FunctionNames.BuyUpgrade, handleBuyUpgrade, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.ClaimPlaytimeReward, handleClaimPlaytimeReward, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.TeleportHome, handleTeleportHome, 2.0, 2)
+	RemoteService.OnFunction(Remotes.FunctionNames.TeleportPlaza, handleTeleportPlaza, 2.0, 2)
 
 	DataService.OnProfileLoaded(function(player: Player, data: DataService.PlayerData)
 		playtimeOf(data)

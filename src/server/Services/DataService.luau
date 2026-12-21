@@ -39,13 +39,12 @@ export type PlayerData = {
 	TotalCashEarned: number,
 	TutorialGrabCompleted: boolean,
 	Inventory: { [string]: InventoryItem },
-	BuiltCases: { [string]: { [string]: boolean } },
 	PlacedFigures: { [string]: { [string]: string } },
 	CaseLevels: { [string]: { [string]: number } },
-	FloorsUnlocked: number,
-	ElevatorUnlocked: boolean,
 	PendingRoll: PendingRoll?,
 	CurrentMachine: MachineState,
+	PreviousMachine: MachineConfig.MachineRef?, -- what the roster recover button rebuilds
+	RosterLevel: number, -- how many MachineConfig.RosterProgression entries are unlocked
 	DiscoveredFigures: { [string]: boolean },
 	ProcessedReceipts: { [string]: boolean },
 	Upgrades: { [string]: number },
@@ -108,11 +107,6 @@ local function createDefaultData(): PlayerData
 	local starter = MachineConfig.StarterMachine
 	local normalTier = MachineConfig.Tiers[starter.TierId]
 
-	local builtFloor1: { [string]: boolean } = {}
-	for caseIdx = 1, GameConfig.StartingBuiltCasesOnFloor1 do
-		builtFloor1[tostring(caseIdx)] = true
-	end
-
 	return {
 		Version = GameConfig.DataSchemaVersion,
 		Cash = GameConfig.StartingCash,
@@ -121,17 +115,12 @@ local function createDefaultData(): PlayerData
 		TotalCashEarned = 0,
 		TutorialGrabCompleted = false,
 		Inventory = {},
-		BuiltCases = {
-			["1"] = builtFloor1,
-		},
 		PlacedFigures = {
 			["1"] = {},
 		},
 		CaseLevels = {
 			["1"] = {},
 		},
-		FloorsUnlocked = GameConfig.StartingFloors,
-		ElevatorUnlocked = false,
 		PendingRoll = nil,
 		CurrentMachine = {
 			PoolId = starter.PoolId,
@@ -140,6 +129,7 @@ local function createDefaultData(): PlayerData
 			BoxesRemaining = normalTier.BoxCount,
 			TriesRemaining = normalTier.ClawTries,
 		},
+		RosterLevel = 1,
 		DiscoveredFigures = {},
 		ProcessedReceipts = {},
 		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0 },
@@ -150,8 +140,25 @@ end
 
 -- Add future migration steps here without modifying previously released steps.
 local Migrations: { [number]: (data: any) -> () } = {
-	-- Example:
-	-- [2] = function(data) data.NewField = data.NewField or 0 end,
+	-- 12 pads per floor, opened by ExpandBase alone (was: cases built and floors bought separately, max 9 a floor).
+	-- Grants enough ExpandBase levels to keep every case the player had above floor 1.
+	[2] = function(data)
+		local upgrades = if type(data.Upgrades) == "table" then data.Upgrades else {}
+		local level = tonumber(upgrades.ExpandBase) or 0
+		for floorKey, built in if type(data.BuiltCases) == "table" then data.BuiltCases else {} do
+			local floor = tonumber(floorKey) or 1
+			for caseKey, isBuilt in built do
+				if isBuilt then
+					level = math.max(level, (floor - 2) * 12 + (tonumber(caseKey) or 0))
+				end
+			end
+		end
+		upgrades.ExpandBase = level
+		data.Upgrades = upgrades
+		data.BuiltCases = nil
+		data.FloorsUnlocked = nil
+		data.ElevatorUnlocked = nil
+	end,
 }
 
 local function sanitizeNumber(value: any, fallback: number, minVal: number?): number
@@ -169,7 +176,7 @@ local function sanitizePlayerData(data: PlayerData)
 	data.BankCash = sanitizeNumber(data.BankCash, 0, 0)
 	data.Tokens = math.floor(sanitizeNumber(data.Tokens, GameConfig.StartingTokens, 0))
 	data.TotalCashEarned = sanitizeNumber(data.TotalCashEarned, 0, 0)
-	data.FloorsUnlocked = math.max(1, math.floor(sanitizeNumber(data.FloorsUnlocked, GameConfig.StartingFloors, 1)))
+	data.RosterLevel = math.min(math.floor(sanitizeNumber(data.RosterLevel, 1, 1)), #MachineConfig.RosterProgression)
 	data.LastSavedAt = math.floor(sanitizeNumber(data.LastSavedAt, os.time(), 0))
 end
 

@@ -112,7 +112,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Common",
-		4,
+		5,
 		Color3.fromRGB(255, 148, 38),
 		"Spark"
 	),
@@ -122,7 +122,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Common",
-		5,
+		6,
 		Color3.fromRGB(255, 178, 72),
 		"Spark"
 	),
@@ -132,7 +132,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Rare",
-		10,
+		12,
 		Color3.fromRGB(82, 212, 118),
 		"Glow"
 	),
@@ -142,7 +142,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Epic",
-		24,
+		28,
 		Color3.fromRGB(64, 132, 255),
 		"Flame"
 	),
@@ -152,7 +152,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Legendary",
-		58,
+		68,
 		Color3.fromRGB(196, 108, 255),
 		"Bolt"
 	),
@@ -162,7 +162,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"DragonBall",
 		"Mythic",
-		140,
+		160,
 		Color3.fromRGB(220, 240, 255),
 		"Cosmic"
 	),
@@ -174,7 +174,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Common",
-		5,
+		6,
 		Color3.fromRGB(255, 128, 36),
 		"Spark"
 	),
@@ -184,7 +184,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Common",
-		6,
+		7,
 		Color3.fromRGB(255, 138, 182),
 		"Spark"
 	),
@@ -194,7 +194,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Rare",
-		12,
+		15,
 		Color3.fromRGB(168, 188, 212),
 		"Glow"
 	),
@@ -204,7 +204,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Epic",
-		28,
+		34,
 		Color3.fromRGB(118, 86, 214),
 		"Flame"
 	),
@@ -214,7 +214,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Legendary",
-		68,
+		78,
 		Color3.fromRGB(255, 76, 76),
 		"Bolt"
 	),
@@ -224,19 +224,19 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"Naruto",
 		"Mythic",
-		160,
+		185,
 		Color3.fromRGB(255, 204, 58),
 		"Cosmic"
 	),
 
-	-- SingleAnime: OnePiece ("Grand Crew")
+	-- SingleAnime: OnePiece ("Pirates")
 	makeFigure(
 		"op_straw_cap",
 		"Rubber Captain",
 		"SingleAnime",
 		"OnePiece",
 		"Common",
-		6,
+		4,
 		Color3.fromRGB(245, 72, 72),
 		"Spark"
 	),
@@ -246,7 +246,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"OnePiece",
 		"Common",
-		7,
+		5,
 		Color3.fromRGB(255, 212, 74),
 		"Spark"
 	),
@@ -256,7 +256,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"OnePiece",
 		"Rare",
-		15,
+		10,
 		Color3.fromRGB(64, 198, 114),
 		"Glow"
 	),
@@ -266,7 +266,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"OnePiece",
 		"Epic",
-		34,
+		24,
 		Color3.fromRGB(255, 148, 56),
 		"Flame"
 	),
@@ -276,7 +276,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"OnePiece",
 		"Legendary",
-		78,
+		58,
 		Color3.fromRGB(228, 48, 86),
 		"Bolt"
 	),
@@ -286,7 +286,7 @@ local Roster: { FigureDefinition } = {
 		"SingleAnime",
 		"OnePiece",
 		"Mythic",
-		185,
+		140,
 		Color3.fromRGB(245, 245, 255),
 		"Cosmic"
 	),
@@ -485,6 +485,25 @@ function FigureConfig.GetOddsTable(
 	end
 
 	return entries
+end
+
+-- Chance per figure rarity for one machine, commonest first
+function FigureConfig.GetRarityOdds(
+	poolId: MachineConfig.PoolId,
+	subRosterId: string?,
+	tierId: MachineConfig.TierId
+): { { Rarity: RarityConfig, Chance: number } }
+	local byRarity: { [string]: number } = {}
+	for _, entry in FigureConfig.GetOddsTable(poolId, subRosterId, tierId, 1.0) do
+		byRarity[entry.Figure.Rarity] = (byRarity[entry.Figure.Rarity] or 0) + entry.Chance
+	end
+	local list = {}
+	for _, rarityId in FigureConfig.RarityOrder do
+		if byRarity[rarityId] then
+			table.insert(list, { Rarity = FigureConfig.Rarities[rarityId], Chance = byRarity[rarityId] })
+		end
+	end
+	return list
 end
 
 return FigureConfig

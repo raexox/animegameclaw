@@ -21,7 +21,6 @@ export type SubRosterConfig = {
 	Id: string,
 	DisplayName: string,
 	BaseConstructCost: number,
-	RollWeight: number,
 	AccentColor: Color3,
 	CustomCost: { [TierId]: number }?,
 }
@@ -31,7 +30,6 @@ export type PoolConfig = {
 	DisplayName: string,
 	Order: number,
 	BaseConstructCost: number,
-	RollWeight: number,
 	AccentColor: Color3,
 	SubRosters: { SubRosterConfig }?,
 	CustomCost: { [TierId]: number }?,
@@ -110,35 +108,30 @@ MachineConfig.Pools = {
 		DisplayName = "Single Anime",
 		Order = 1,
 		BaseConstructCost = 100,
-		RollWeight = 40,
 		AccentColor = Color3.fromRGB(255, 138, 43),
 		SubRosters = {
 			{
 				Id = "DragonBall",
 				DisplayName = "Star Sphere Saga",
-				BaseConstructCost = 100, -- Baseline anchor: Normal = $100
-				RollWeight = 30,
+				BaseConstructCost = 120,
 				AccentColor = Color3.fromRGB(255, 152, 34),
 			},
 			{
 				Id = "Naruto",
 				DisplayName = "Leaf Shinobi",
-				BaseConstructCost = 120,
-				RollWeight = 25,
+				BaseConstructCost = 140,
 				AccentColor = Color3.fromRGB(255, 114, 52),
 			},
 			{
 				Id = "OnePiece",
-				DisplayName = "Grand Crew",
-				BaseConstructCost = 140,
-				RollWeight = 25,
+				DisplayName = "Pirates",
+				BaseConstructCost = 100, -- Baseline anchor: Normal = $100
 				AccentColor = Color3.fromRGB(235, 68, 76),
 			},
 			{
 				Id = "FairyTail",
 				DisplayName = "Mystic Guild",
 				BaseConstructCost = 160,
-				RollWeight = 20,
 				AccentColor = Color3.fromRGB(255, 94, 168),
 			},
 		},
@@ -148,7 +141,6 @@ MachineConfig.Pools = {
 		DisplayName = "Old Gen Classics",
 		Order = 2,
 		BaseConstructCost = 180,
-		RollWeight = 25,
 		AccentColor = Color3.fromRGB(255, 98, 98),
 	},
 	BigThree = {
@@ -156,7 +148,6 @@ MachineConfig.Pools = {
 		DisplayName = "Titan Trio",
 		Order = 3,
 		BaseConstructCost = 240,
-		RollWeight = 20,
 		AccentColor = Color3.fromRGB(66, 178, 255),
 	},
 	Isekai = {
@@ -164,16 +155,45 @@ MachineConfig.Pools = {
 		DisplayName = "Another World",
 		Order = 4,
 		BaseConstructCost = 300,
-		RollWeight = 15,
 		AccentColor = Color3.fromRGB(162, 102, 255),
 	},
 } :: { [PoolId]: PoolConfig }
 
+export type RosterUnlock = {
+	PoolId: PoolId,
+	SubRosterId: string?,
+	RollWeight: number,
+}
+
+-- ROSTER PROGRESSION: edit this list to change what players start with and what each roster upgrade unlocks.
+-- The first entry is the starting roster. Every purchase at the plot's roster upgrade button unlocks the next entry.
+-- RollWeight = how often an unlocked roster comes up when rolling (higher = more often).
+MachineConfig.RosterProgression = {
+	{ PoolId = "SingleAnime", SubRosterId = "OnePiece", RollWeight = 40 },
+	{ PoolId = "SingleAnime", SubRosterId = "DragonBall", RollWeight = 34 },
+	{ PoolId = "SingleAnime", SubRosterId = "Naruto", RollWeight = 28 },
+	{ PoolId = "SingleAnime", SubRosterId = "FairyTail", RollWeight = 23 },
+	{ PoolId = "OldGen", RollWeight = 18 },
+	{ PoolId = "BigThree", RollWeight = 14 },
+	{ PoolId = "Isekai", RollWeight = 10 },
+} :: { RosterUnlock }
+
+-- Cash price of a roster upgrade: base * multiplier ^ (upgrades already bought)
+MachineConfig.RosterUpgradeBaseCost = 1000
+MachineConfig.RosterUpgradeCostMultiplier = 4
+
 MachineConfig.StarterMachine = {
-	PoolId = "SingleAnime" :: PoolId,
-	SubRosterId = "DragonBall",
+	PoolId = MachineConfig.RosterProgression[1].PoolId,
+	SubRosterId = MachineConfig.RosterProgression[1].SubRosterId,
 	TierId = "Normal" :: TierId,
 }
+
+-- The roster the next upgrade unlocks and its price; nil when every roster is unlocked
+function MachineConfig.GetNextRosterUpgrade(rosterLevel: number): (RosterUnlock?, number)
+	local cost = MachineConfig.RosterUpgradeBaseCost
+		* MachineConfig.RosterUpgradeCostMultiplier ^ math.max(0, rosterLevel - 1)
+	return MachineConfig.RosterProgression[rosterLevel + 1], math.floor(cost)
+end
 
 function MachineConfig.GetSubRoster(poolId: PoolId, subRosterId: string?): SubRosterConfig?
 	local pool = MachineConfig.Pools[poolId]

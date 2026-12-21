@@ -31,6 +31,32 @@ ArtConfig.Assets = {
 		},
 	},
 	{
+		Name = "CA_OnePieceMachine",
+		AssetId = 91231043032203,
+		Centres = {
+			Op_CabBody = { 0.0, -0.7, 2.8305 },
+			Op_CabFrame = { 0.0, -0.5504, 9.6441 },
+			Op_CabIron = { 0.0, -0.5706, 7.525 },
+			Op_ChuteBox = { -3.8, -2.5, 4.75 },
+		},
+	},
+	{
+		Name = "CA_OnePieceCrate",
+		AssetId = 85014432110208,
+		Centres = {
+			Op_Crate = { 0.0, -0.0249, -0.0724 },
+		},
+	},
+	{
+		Name = "CA_OnePieceCase",
+		AssetId = 105441108909661,
+		Centres = {
+			Op_CaseBody = { 0.0, 0.0, 5.4 },
+			Op_CaseIron = { 0.0, -0.0175, 5.25 },
+			Op_CaseGlass = { 0.0, -0.14, 5.5 },
+		},
+	},
+	{
 		Name = "CA_Plaza",
 		AssetId = 135141421269648,
 		Centres = {
@@ -82,6 +108,42 @@ ArtConfig.Assets = {
 		},
 	},
 } :: { ArtAsset }
+
+export type RosterArt = {
+	Cabinet: { string }, -- meshes with baked colour
+	Iron: string, -- light-grey mesh tinted per tier
+	IronColor: Color3, -- Normal tier; higher tiers use their own PrimaryColor
+	ChuteBox: string, -- clear pane mesh around the prize chute
+	Crate: string, -- the prize inside the claw machine
+	CrateHeight: number, -- studs
+	CrateRestY: number, -- crate pivot (claw hang point) above its base
+	Case: string, -- showroom display case once one of this roster's figures is placed in it
+	CaseIron: string, -- light-grey mesh: IronColor at level 1, then the case level's colour
+	CaseGlass: string,
+	CaseFigureY: number, -- top of the case's pedestal, where the figure stands
+}
+
+-- Machines with their own themed cabinet, prize crate and display case, by SubRosterId. Every other machine keeps the
+-- tinted Cab_* cabinet and the capsules until its art lands.
+ArtConfig.Rosters = {
+	OnePiece = {
+		Cabinet = { "Op_CabBody", "Op_CabFrame" },
+		Iron = "Op_CabIron",
+		IronColor = Color3.fromRGB(92, 130, 186),
+		ChuteBox = "Op_ChuteBox",
+		Crate = "Op_Crate",
+		CrateHeight = 1.25,
+		CrateRestY = 0.7,
+		Case = "Op_CaseBody",
+		CaseIron = "Op_CaseIron",
+		CaseGlass = "Op_CaseGlass",
+		CaseFigureY = 2.68,
+	},
+} :: { [string]: RosterArt }
+
+function ArtConfig.GetRosterArt(subRosterId: string?): RosterArt?
+	return if subRosterId then ArtConfig.Rosters[subRosterId] else nil
+end
 
 -- Figures with finished Blender art (CA_Figure chibi kit). Every other figure keeps the placeholder until
 -- its rig lands. Outfit uses the figure's AccentColor; Hair is set per figure.

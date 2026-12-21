@@ -1,5 +1,5 @@
 --!strict
--- Upgrades logic: walk speed, cash boost, expand base (+1 case slot per floor). Costs and caps come from
+-- Upgrades logic: walk speed, cash boost, expand base (+1 display pad). Costs and caps come from
 -- GameConfig.Upgrades; ProgressionService validates and applies. Layout lives in Views/UpgradesView.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

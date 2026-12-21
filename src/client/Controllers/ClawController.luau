@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local ArtConfig = Shared.ArtConfig
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
@@ -31,7 +32,6 @@ local CHUTE_LOCAL_X = ClawCfg.ChuteLocalX
 local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
 local CABINET_FLOOR_Y = 4.95
 local TOP_Y = 11.0
-local IDLE_HEAD_Y = 7.85
 
 local AssignedPlotIndex: number? = nil
 local LatestData: { [string]: any }? = nil
@@ -94,18 +94,38 @@ local function getPlotModel(): Model?
 end
 
 local function getCabinetBaseCF(plot: Model): CFrame?
-	local basePad = plot:FindFirstChild("BasePad")
-	if not basePad or not basePad:IsA("BasePart") then
-		return nil
-	end
-	-- BasePad sits at origin * CFrame.new(0, 0.25, 0)
-	local origin = basePad.CFrame * CFrame.new(0, -0.25, 0)
-	return origin * CFrame.new(0, 0.5, -13)
+	return plot:GetAttribute("MachineCF") :: CFrame?
 end
 
--- Hub height at the bottom of the drop: puts a resting capsule (centre y 4.95) between the prongs
-local CAPSULE_HANG = 1.25
-local DROP_BOTTOM_Y = 4.95 + CAPSULE_HANG
+-- Claw heights (hub y in cabinet space) follow the prize in the machine: capsules are short, crates are tall.
+-- The server publishes PrizeHeight and PrizeRestY (prize pivot above the bed) on the Boxes folder.
+local BED_Y = 4.25
+local CAPSULE_HEIGHT = 1.55
+local CAPSULE_REST_Y = 0.7
+local PRIZE_HANG = 1.25 -- prize pivot below the hub when gripped
+
+local function getPrizeAttr(name: string, default: number): number
+	local plot = getPlotModel()
+	local clawFolder = if plot then plot:FindFirstChild("ClawMachine") else nil
+	local boxes = if clawFolder then clawFolder:FindFirstChild("Boxes") else nil
+	return if boxes then (tonumber(boxes:GetAttribute(name)) or default) else default
+end
+
+-- Aiming: prong tips clear the tops of the prizes
+local function getIdleHeadY(): number
+	return BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05
+end
+
+-- Carrying: the held prize's base clears the tops of the others
+local function getCarryHeadY(): number
+	return BED_Y
+		+ getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT)
+		+ 0.1
+		+ getPrizeAttr("PrizeRestY", CAPSULE_REST_Y)
+		+ PRIZE_HANG
+end
+
+local HeadY = getIdleHeadY()
 
 local function getSwayOffset(cableLen: number, angX: number, angZ: number): (number, number)
 	local maxOff = ClawCfg.SwayMaxOffsetStuds
@@ -123,7 +143,7 @@ local function stepPendulum(
 	velX: number?,
 	velZ: number?
 )
-	local L = math.max(0.5, TOP_Y - (IDLE_HEAD_Y + 0.45))
+	local L = math.max(0.5, TOP_Y - (getIdleHeadY() + 0.45))
 	local k = stiffness or (32 / L)
 	local c = damping or 1.45
 	local clampedDt = math.min(dt, 0.05)
@@ -586,7 +606,8 @@ local function refreshClawHud()
 	end
 	local machine = data.CurrentMachine
 	view.MachineName.Text = MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId)
-	view.Capsules.Text = ("%d CAPSULES"):format(tonumber(machine.BoxesRemaining) or 0)
+	local noun = if ArtConfig.GetRosterArt(machine.SubRosterId) then "CRATES" else "CAPSULES"
+	view.Capsules.Text = ("%d %s"):format(tonumber(machine.BoxesRemaining) or 0, noun)
 	view.Tries.Text = ("%d TRIES"):format(tonumber(machine.TriesRemaining) or 0)
 	view.Tutorial.Visible = data.TutorialGrabCompleted ~= true
 	view.Refill.setText(("REFILL %d"):format(GameConfig.GetRefillTokenCost(machine.TierId)))
@@ -696,18 +717,6 @@ function ClawController.EnterClawMode()
 		View.Gui.Enabled = true
 	end
 
-	-- Hide plot sign arch locally while aiming so nothing ever obstructs the glass window
-	for _, childName in { "SignBoard", "SignPostLeft", "SignPostRight" } do
-		local p = plot:FindFirstChild(childName)
-		if p and p:IsA("BasePart") then
-			p.LocalTransparencyModifier = 1
-			local labelGui = p:FindFirstChildOfClass("SurfaceGui")
-			if labelGui then
-				labelGui.Enabled = false
-			end
-		end
-	end
-
 	setCabinetGlassClear(plot, true)
 
 	Camera.CameraType = Enum.CameraType.Scriptable
@@ -720,6 +729,7 @@ function ClawController.EnterClawMode()
 		CFrame = targetCF,
 	}):Play()
 	ProngAngle, ProngVel, ProngTarget, ProngJitter = SPREAD_IDLE, 0, SPREAD_IDLE, 0
+	HeadY = getIdleHeadY()
 	ensureAimVisuals(plot, baseCF)
 end
 
@@ -736,16 +746,6 @@ function ClawController.ExitClawMode()
 	local plot = getPlotModel()
 	if plot then
 		setCabinetGlassClear(plot, false)
-		for _, childName in { "SignBoard", "SignPostLeft", "SignPostRight" } do
-			local p = plot:FindFirstChild(childName)
-			if p and p:IsA("BasePart") then
-				p.LocalTransparencyModifier = 0
-				local labelGui = p:FindFirstChildOfClass("SurfaceGui")
-				if labelGui then
-					labelGui.Enabled = true
-				end
-			end
-		end
 	end
 
 	setCharacterFrozen(false)
@@ -896,6 +896,13 @@ local function animateClawDrop(
 		end
 	end
 
+	local restY = BED_Y + getPrizeAttr("PrizeRestY", CAPSULE_REST_Y) -- pivot height of a prize on the bed
+	-- Reaches for a tall prize's top, or all the way down when there is nothing to grab
+	local dropY = (if grabbedPart then restY else CABINET_FLOOR_Y) + PRIZE_HANG
+	local idleY = getIdleHeadY()
+	local carryY = if grabbedPart then math.max(idleY, getCarryHeadY()) else idleY
+
+	local startHeadY = HeadY
 	local startCarriageX = AimX * BOX_AREA_HALF_X
 	local startCarriageZ = AimZ * BOX_AREA_HALF_Z
 	local dropAngX = SwayAngleX
@@ -907,14 +914,15 @@ local function animateClawDrop(
 	ProngTarget = SPREAD_OPEN
 	runPhase(0.25, function(a)
 		local e = easeOutCubic(a)
+		local y = lerp(startHeadY, idleY, e)
 		local hx, hz = updateClawRigVisual(
 			lerp(startCarriageX, targetX, e),
 			lerp(startCarriageZ, targetZ, e),
-			IDLE_HEAD_Y,
+			y,
 			dropAngX * (1 - e),
 			dropAngZ * (1 - e)
 		)
-		aimVis(hx, hz, IDLE_HEAD_Y, "aim")
+		aimVis(hx, hz, y, "aim")
 	end)
 
 	-- 2. Drop: small wind-up lift, then accelerate down with a slight twist (X/Z locked to the server target)
@@ -922,10 +930,10 @@ local function animateClawDrop(
 	runPhase(0.5, function(a)
 		local y
 		if a < 0.2 then
-			y = IDLE_HEAD_Y + WIND * easeOutCubic(a / 0.2)
+			y = idleY + WIND * easeOutCubic(a / 0.2)
 		else
 			local b = (a - 0.2) / 0.8
-			y = lerp(IDLE_HEAD_Y + WIND, DROP_BOTTOM_Y, easeInQuad(b))
+			y = lerp(idleY + WIND, dropY, easeInQuad(b))
 		end
 		local spin = if reduced then 0 else math.rad(10) * math.sin(a * math.pi * 2) * (1 - a)
 		updateClawRigVisual(targetX, targetZ, y, 0, 0, spin)
@@ -956,10 +964,10 @@ local function animateClawDrop(
 	-- 3. Grip: the claw sags onto the bed and the capsule is pulled upright into the prongs
 	local capsuleFrom = if grabbedPart then grabbedPart:GetPivot() else nil
 	runPhase(0.2, function(a)
-		local y = DROP_BOTTOM_Y - 0.12 * math.sin(math.min(1, a / 0.6) * math.pi)
+		local y = dropY - 0.12 * math.sin(math.min(1, a / 0.6) * math.pi)
 		local _, _, headCF = updateClawRigVisual(targetX, targetZ, y, 0, 0)
 		if grabbedPart and capsuleFrom and headCF and grabbedPart.Parent then
-			local hang = headCF * CFrame.new(0, -CAPSULE_HANG, 0)
+			local hang = headCF * CFrame.new(0, -PRIZE_HANG, 0)
 			moveBoxPivot(grabbedPart, capsuleFrom:Lerp(hang, easeOutCubic(math.clamp((a - 0.3) / 0.7, 0, 1))))
 		end
 		aimVis(targetX, targetZ, y, "drop")
@@ -970,9 +978,9 @@ local function animateClawDrop(
 		local y
 		if grabbedPart then
 			local dip = if a < 0.2 then -0.08 * math.sin((a / 0.2) * math.pi) else 0
-			y = lerp(DROP_BOTTOM_Y, IDLE_HEAD_Y, easeInOutCubic(a)) + dip
+			y = lerp(dropY, carryY, easeInOutCubic(a)) + dip
 		else
-			y = lerp(DROP_BOTTOM_Y, IDLE_HEAD_Y, easeInOutCubic(a))
+			y = lerp(dropY, carryY, easeInOutCubic(a))
 			if a > 0.35 then
 				ProngTarget = SPREAD_IDLE
 			end
@@ -980,7 +988,7 @@ local function animateClawDrop(
 		local liftSway = if grabbedPart and not reduced then math.sin(elapsed * 14) * 0.035 * (1 - a) else 0
 		local hx, hz, headCF = updateClawRigVisual(targetX, targetZ, y, liftSway, 0)
 		if grabbedPart and grabbedPart.Parent and headCF then
-			carryCF = headCF * CFrame.new(0, -CAPSULE_HANG, 0) * capsuleWobble(elapsed, 0.05 * (1 - a))
+			carryCF = headCF * CFrame.new(0, -PRIZE_HANG, 0) * capsuleWobble(elapsed, 0.05 * (1 - a))
 			moveBoxPivot(grabbedPart, carryCF)
 		end
 		aimVis(hx, hz, y, "drop")
@@ -1023,19 +1031,19 @@ local function animateClawDrop(
 				setClawLightColor(COLOR_SLIP)
 				if os.clock() - LastSlipSparkAt > 0.06 then
 					LastSlipSparkAt = os.clock()
-					local tellPos = (baseCF * CFrame.new(cx, IDLE_HEAD_Y - 0.6, cz)).Position
+					local tellPos = (baseCF * CFrame.new(cx, carryY - 0.6, cz)).Position
 					SoundJuiceController.SpawnBurst(tellPos, COLOR_SLIP, 3, 0.7, 0.14, 0.22, 0.4)
 				end
 			end
 
-			local hx, hz, headCF = updateClawRigVisual(cx, cz, IDLE_HEAD_Y, swX, swZ)
-			aimVis(hx, hz, IDLE_HEAD_Y, "drop")
+			local hx, hz, headCF = updateClawRigVisual(cx, cz, carryY, swX, swZ)
+			aimVis(hx, hz, carryY, "drop")
 			lastX, lastZ = cx, cz
 
 			if released or not grabbedPart.Parent or not headCF then
 				return
 			end
-			local holdCF = headCF * CFrame.new(0, -CAPSULE_HANG, 0) * capsuleWobble(elapsed, 0.04)
+			local holdCF = headCF * CFrame.new(0, -PRIZE_HANG, 0) * capsuleWobble(elapsed, 0.04)
 			if (slippedEarly or chuteBounceWin) and a >= slipFrac then
 				released = true
 				ProngJitter = 0
@@ -1044,7 +1052,7 @@ local function animateClawDrop(
 					-- Lucky bounce: hits the bed, ricochets into the chute with a gold pop
 					local lx = landLocalX or hx
 					local lz = landLocalZ or hz
-					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, CABINET_FLOOR_Y, lz), {
+					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, restY, lz), {
 						FallTime = 0.2,
 						ArcTo = chuteLocal,
 						OnLand = function()
@@ -1073,7 +1081,7 @@ local function animateClawDrop(
 					-- Slipped: drops onto the bed where the server says it rests
 					local lx = landLocalX or hx
 					local lz = landLocalZ or hz
-					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, CABINET_FLOOR_Y, lz), {
+					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, restY, lz), {
 						FallTime = 0.22,
 						Bounce = 0.32,
 						OnLand = function()
@@ -1131,6 +1139,7 @@ local function animateClawDrop(
 	end
 	PrevCarriageVelX = 0
 	PrevCarriageVelZ = 0
+	HeadY = carryY -- the aim loop eases back down to idle
 	setClawLightColor(COLOR_AIM)
 end
 
@@ -1147,7 +1156,7 @@ local function triggerDrop()
 	if View then
 		SoundJuiceController.PopScale(View.Drop.root)
 	end
-	local cableLen = math.max(0.25, TOP_Y - (IDLE_HEAD_Y + 0.45))
+	local cableLen = math.max(0.25, TOP_Y - (HeadY + 0.45))
 	local swayOffX, swayOffZ = getSwayOffset(cableLen, SwayAngleX, SwayAngleZ)
 
 	local dropRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.DropClaw) :: RemoteFunction
@@ -1332,12 +1341,13 @@ function ClawController.Start()
 			+ math.min(math.rad(9), carriageSpeed * 0.012)
 			+ math.sin(os.clock() * 2.4) * math.rad(2)
 		stepProngs(dt)
+		HeadY += (getIdleHeadY() - HeadY) * math.min(1, dt * 8)
 		local hx, hz =
-			updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, IDLE_HEAD_Y, SwayAngleX, SwayAngleZ)
+			updateClawRigVisual(AimX * BOX_AREA_HALF_X, AimZ * BOX_AREA_HALF_Z, HeadY, SwayAngleX, SwayAngleZ)
 		local plot = getPlotModel()
 		local baseCF = if plot then getCabinetBaseCF(plot) else nil
 		if plot and baseCF then
-			updateAimVisuals(plot, baseCF, hx, hz, IDLE_HEAD_Y, "aim")
+			updateAimVisuals(plot, baseCF, hx, hz, HeadY, "aim")
 		end
 	end)
 end

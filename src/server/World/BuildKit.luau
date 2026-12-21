@@ -32,18 +32,6 @@ BuildKit.Palette = {
 	Steel = Color3.fromRGB(226, 230, 242),
 }
 
--- One candy colour per plot index (identity for roof, awning, trim, sign)
-BuildKit.PlotColors = {
-	Color3.fromRGB(255, 150, 60), -- tangerine
-	Color3.fromRGB(40, 196, 210), -- lagoon
-	Color3.fromRGB(170, 112, 250), -- orchid
-	Color3.fromRGB(255, 108, 176), -- bubblegum
-	Color3.fromRGB(88, 140, 240), -- denim
-	Color3.fromRGB(108, 206, 88), -- lime
-	Color3.fromRGB(255, 196, 54), -- lemon
-	Color3.fromRGB(255, 108, 98), -- coral
-}
-
 export type PartOpts = {
 	Material: Enum.Material?,
 	Transparency: number?,
@@ -225,6 +213,38 @@ function BuildKit.surfaceText(parent: BasePart, face: Enum.NormalId, text: strin
 	pad.Parent = label
 
 	return label
+end
+
+-- Invisible panel flush on the face of `part` that looks most towards `dir`. Its Front face shows upright text
+-- whatever way the part itself was turned or tilted.
+function BuildKit.screen(part: BasePart, dir: Vector3): BasePart
+	local axes = { part.CFrame.XVector, part.CFrame.YVector, part.CFrame.ZVector }
+	local sizes = { part.Size.X, part.Size.Y, part.Size.Z }
+	local normal, depth, best = axes[1], sizes[1], -1
+	for i, axis in axes do
+		local along = axis:Dot(dir)
+		if math.abs(along) > best then
+			best = math.abs(along)
+			normal = if along >= 0 then axis else -axis
+			depth = sizes[i]
+		end
+	end
+	local cf = CFrame.lookAlong(part.Position + normal * (depth / 2 + 0.04), normal, Vector3.yAxis)
+	local function extent(along: Vector3): number
+		local total = 0
+		for i, axis in axes do
+			total += math.abs(axis:Dot(along)) * sizes[i]
+		end
+		return total
+	end
+	return BuildKit.part(
+		part,
+		"Screen",
+		Vector3.new(extent(cf.XVector), extent(cf.YVector), 0.05),
+		cf,
+		Color3.new(1, 1, 1),
+		{ Collide = false, Transparency = 1, Shadow = false }
+	)
 end
 
 function BuildKit.lighten(c: Color3, amount: number): Color3

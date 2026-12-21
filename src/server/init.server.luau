@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
+local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 
 local Services = script:WaitForChild("Services")
@@ -18,39 +19,11 @@ local MonetizationService = require(Services:WaitForChild("MonetizationService")
 local LeaderboardService = require(Services:WaitForChild("LeaderboardService"))
 local ProgressionService = require(Services:WaitForChild("ProgressionService"))
 
-local function syncLeaderstats(player: Player, data: DataService.PlayerData)
-	local leaderstats = player:FindFirstChild("leaderstats")
-	if not leaderstats then
-		local folder = Instance.new("Folder")
-		folder.Name = "leaderstats"
-		folder.Parent = player
-		leaderstats = folder
-	end
-
-	local cash = leaderstats:FindFirstChild("Cash") :: IntValue?
-	if not cash then
-		local v = Instance.new("IntValue")
-		v.Name = "Cash"
-		v.Parent = leaderstats
-		cash = v
-	end
-	cash.Value = math.floor(data.Cash)
-
-	local tokens = leaderstats:FindFirstChild("Tokens") :: IntValue?
-	if not tokens then
-		local v = Instance.new("IntValue")
-		v.Name = "Tokens"
-		v.Parent = leaderstats
-		tokens = v
-	end
-	tokens.Value = math.floor(data.Tokens)
-end
-
 local function bootstrap()
 	-- 1. Create remotes first so clients never infinite-yield
 	RemoteService.Start()
 
-	-- 2. Load the Blender art kit by asset id, then build the plaza and 8 plot shells from it
+	-- 2. Art kit and map are saved in the place; players get a plot as they join, before their data loads
 	ArtKit.Load()
 	PlotService.Start()
 	ClawService.Start()
@@ -59,24 +32,16 @@ local function bootstrap()
 	LeaderboardService.Start()
 	ProgressionService.Start()
 
-	-- 3. Wire profile lifecycle hooks
+	-- 3. Fill the player's plot in as soon as their data has loaded
 	DataService.OnProfileLoaded(function(player: Player, data: DataService.PlayerData)
-		syncLeaderstats(player, data)
-		local plot = PlotService.AssignPlot(player, data)
+		local plot = PlotService.GetPlayerPlot(player)
 		if plot then
+			local machine = data.CurrentMachine
+			PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.TierId)
 			ClawService.RespawnBoxes(player)
 			RemoteService.FireClient(Remotes.EventNames.PlotAssigned, player, plot.Index)
 		end
-		RemoteService.FireClient(
-			Remotes.EventNames.StateUpdated,
-			player,
-			data,
-			ShowroomService.ComputeIncomePerSec(data)
-		)
-	end)
-
-	DataService.OnProfileReleasing(function(player: Player)
-		PlotService.ReleasePlot(player)
+		ShowroomService.PushState(player, data)
 	end)
 
 	-- 4. Phase 1 initial state handshake remote (rate-limited)
@@ -149,12 +114,12 @@ local function bootstrap()
 				elseif actionRaw == "ResetTutorial" then
 					data.TutorialGrabCompleted = false
 					msg = "Tutorial grab reset!"
-				elseif actionRaw == "AddFloor" then
-					data.FloorsUnlocked = math.max(1, (data.FloorsUnlocked or 1) + 1)
-					msg = ("Floors unlocked: %d"):format(data.FloorsUnlocked)
-				elseif actionRaw == "UnlockElevator" then
-					data.ElevatorUnlocked = true
-					msg = "Elevator unlocked!"
+				elseif actionRaw == "AddFloor" or actionRaw == "AddPad" then
+					local def = GameConfig.GetUpgrade("ExpandBase") :: GameConfig.UpgradeDef
+					local add = if actionRaw == "AddPad" then 1 else GameConfig.CasesPerFloor
+					data.Upgrades.ExpandBase =
+						math.min(def.MaxLevel, GameConfig.GetUpgradeLevel(data, "ExpandBase") + add)
+					msg = ("%d pads on %d floors"):format(GameConfig.GetPadCount(data), GameConfig.GetFloorCount(data))
 				elseif actionRaw == "ResetData" then
 					local fresh = DataService.ResetProfile(player)
 					if not fresh then
@@ -163,8 +128,8 @@ local function bootstrap()
 					data = fresh
 					local plot = PlotService.GetPlayerPlot(player)
 					if plot then
-						PlotService.ReleasePlot(player)
-						PlotService.AssignPlot(player, data)
+						local machine = data.CurrentMachine
+						PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.TierId)
 						ClawService.RespawnBoxes(player)
 					end
 					msg = "All player data reset!"
@@ -172,18 +137,7 @@ local function bootstrap()
 					return { Ok = false, Error = "Unknown debug action: " .. actionRaw }
 				end
 
-				local plot = PlotService.GetPlayerPlot(player)
-				if plot then
-					PlotService.UpdateAtmDisplay(plot, data.BankCash)
-				end
-				DataService.MarkDirty(player)
-				syncLeaderstats(player, data)
-				RemoteService.FireClient(
-					Remotes.EventNames.StateUpdated,
-					player,
-					data,
-					ShowroomService.ComputeIncomePerSec(data)
-				)
+				ShowroomService.PushState(player, data)
 				return { Ok = true, Message = msg }
 			end,
 			1.0,

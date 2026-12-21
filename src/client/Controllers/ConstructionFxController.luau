@@ -111,13 +111,11 @@ local function playConstructionAnimation(plotIndex: number, tierId: MachineConfi
 	if not plot then
 		return
 	end
-	local basePad = plot:FindFirstChild("BasePad")
-	if not basePad or not basePad:IsA("BasePart") then
+	local padCF = plot:GetAttribute("MachineCF")
+	if typeof(padCF) ~= "CFrame" then
 		return
 	end
 
-	local origin = basePad.CFrame * CFrame.new(0, -0.25, 0)
-	local padCF = origin * CFrame.new(0, 0.5, -13)
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
 	local celebratory = (tierId == "Diamond" or tierId == "Cosmic")
 

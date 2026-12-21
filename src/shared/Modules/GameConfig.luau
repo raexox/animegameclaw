@@ -23,7 +23,7 @@ export type UpgradeDef = {
 	BaseCost: number,
 	CostMultiplier: number,
 	MaxLevel: number,
-	PerLevel: number, -- WalkSpeed: studs/s, Income: fraction, ExpandBase: case slots
+	PerLevel: number, -- WalkSpeed: studs/s, Income: fraction, ExpandBase: display pads
 }
 
 export type PlaytimeReward = {
@@ -35,32 +35,18 @@ export type PlaytimeReward = {
 local GameConfig = {
 	GameName = "Clawanime",
 	Version = "0.1.0",
-	DataSchemaVersion = 1,
+	DataSchemaVersion = 2,
 
 	-- Server / Plaza layout
 	MaxPlots = 8,
-	PlotsPerRow = 4,
-	PlotSpacingX = 56,
-	PlotSpacingZ = 84,
-	PlotWidth = 44,
-	PlotDepth = 48,
-	FloorHeight = 16,
-	CasesPerFloor = 6, -- before ExpandBase upgrades (each adds one, up to 9)
+	FloorHeight = 20.5, -- the plot template's elevator shaft is this tall, so stacked floors line up
+	CasesPerFloor = 12, -- pads on the plot template; floor 1 has them all, ExpandBase adds the rest one by one
 
 	-- Economy baselines
 	StartingCash = 0,
 	StartingTokens = 5,
-	StartingFloors = 1,
-	StartingBuiltCasesOnFloor1 = 1, -- Case 1 pre-built for anti-soft-lock tutorial
 
-	-- Floor & Display Case scaling
-	BaseFloorCost = 250,
-	FloorCostMultiplier = 2.8,
-
-	BaseCaseBuildCost = 25,
-	CaseBuildFloorMultiplier = 3.0,
-	CaseBuildSlotMultiplier = 1.45,
-
+	-- Display case scaling
 	BaseCaseUpgradeCost = 40,
 	CaseUpgradeLevelMultiplier = 1.65,
 	CaseUpgradeIncomePerLevel = 0.35, -- +35% income per level above 1
@@ -93,10 +79,10 @@ local GameConfig = {
 		{
 			Key = "ExpandBase",
 			Name = "Expand Base",
-			Description = "+1 display case slot per floor",
-			BaseCost = 2000,
-			CostMultiplier = 6,
-			MaxLevel = 3, -- the showroom floor fits 9 cases (3 rows of 3)
+			Description = "+1 display pad. Full floors start a new one",
+			BaseCost = 500,
+			CostMultiplier = 1.3,
+			MaxLevel = 108, -- 9 extra floors of 12; every floor is ~130 parts, so check performance before raising
 			PerLevel = 1,
 		},
 	} :: { UpgradeDef },
@@ -113,8 +99,9 @@ local GameConfig = {
 		{ Minutes = 120, Cash = 0, Tokens = 20 },
 	} :: { PlaytimeReward },
 
-	-- Elevator
-	ElevatorUnlockCost = 150,
+	-- Roster recover button: rebuilds the previous machine, fully stocked, for no cash.
+	-- Costs tokens while testing; meant to become a Robux developer product.
+	RecoverTokenCost = 5,
 
 	-- Refill (Tokens)
 	BaseRefillTokenCost = 2,
@@ -185,20 +172,6 @@ local GameConfig = {
 	} :: { TokenPack },
 }
 
-function GameConfig.GetFloorCost(currentFloors: number): number
-	local exponent = math.max(0, currentFloors - 1)
-	return math.floor(GameConfig.BaseFloorCost * (GameConfig.FloorCostMultiplier ^ exponent))
-end
-
-function GameConfig.GetDisplayCaseBuildCost(floorNumber: number, caseIndex: number): number
-	if floorNumber == 1 and caseIndex <= GameConfig.StartingBuiltCasesOnFloor1 then
-		return 0
-	end
-	local floorFactor = GameConfig.CaseBuildFloorMultiplier ^ math.max(0, floorNumber - 1)
-	local slotFactor = GameConfig.CaseBuildSlotMultiplier ^ math.max(0, caseIndex - 1)
-	return math.floor(GameConfig.BaseCaseBuildCost * floorFactor * slotFactor)
-end
-
 function GameConfig.GetDisplayCaseUpgradeCost(floorNumber: number, caseIndex: number, currentLevel: number): number
 	local floorFactor = 1 + (math.max(0, floorNumber - 1) * 0.65)
 	local slotFactor = 1 + (math.max(0, caseIndex - 1) * 0.12)
@@ -230,8 +203,21 @@ function GameConfig.GetUpgradeLevel(data: { [string]: any }, key: UpgradeKey): n
 	return if type(upgrades) == "table" then tonumber(upgrades[key]) or 0 else 0
 end
 
-function GameConfig.GetCasesPerFloor(data: { [string]: any }): number
+-- Display pads: a full first floor, plus one per ExpandBase level. A floor exists once it has a pad.
+function GameConfig.GetPadCount(data: { [string]: any }): number
 	return GameConfig.CasesPerFloor + GameConfig.GetUpgradeLevel(data, "ExpandBase")
+end
+
+function GameConfig.GetFloorCount(data: { [string]: any }): number
+	return math.ceil(GameConfig.GetPadCount(data) / GameConfig.CasesPerFloor)
+end
+
+function GameConfig.GetPadsOnFloor(data: { [string]: any }, floor: number): number
+	return math.clamp(
+		GameConfig.GetPadCount(data) - (floor - 1) * GameConfig.CasesPerFloor,
+		0,
+		GameConfig.CasesPerFloor
+	)
 end
 
 function GameConfig.GetWalkSpeed(data: { [string]: any }): number

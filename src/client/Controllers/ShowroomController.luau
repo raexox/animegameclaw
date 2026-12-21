@@ -1,10 +1,11 @@
 --!strict
--- Showroom logic: handles the plot's prompts (build case, manage case, buy floor, ATM, elevator) and fills the
+-- Showroom logic: handles the plot's prompts (display pads, ATM, elevator) and fills the
 -- Display Case and Elevator windows. Layout lives in Views/ShowroomView.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
@@ -152,6 +153,29 @@ local function refreshCase()
 	end
 end
 
+-- Slides one elevator's doors open for a moment, on this client only
+local function slideDoors(elevator: Instance)
+	local doors: { BasePart } = {}
+	for _, d in elevator:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == "elevator_door" then
+			table.insert(doors, d)
+		end
+	end
+	if #doors ~= 2 or elevator:GetAttribute("DoorsMoving") then
+		return
+	end
+	elevator:SetAttribute("DoorsMoving", true)
+	local apart = doors[2].Position - doors[1].Position
+	local info = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 0, true, 1.2)
+	for i, door in doors do
+		local offset = apart * (if i == 1 then -0.85 else 0.85)
+		TweenService:Create(door, info, { Position = door.Position + offset }):Play()
+	end
+	task.delay(2.4, function()
+		elevator:SetAttribute("DoorsMoving", nil)
+	end)
+end
+
 local function openElevator()
 	local view, data = Elevator, LatestData
 	if not view or not data then
@@ -162,7 +186,7 @@ local function openElevator()
 			child:Destroy()
 		end
 	end
-	local floors = math.max(1, tonumber(data.FloorsUnlocked) or 1)
+	local floors = GameConfig.GetFloorCount(data)
 	for f = floors, 1, -1 do
 		ShowroomView.floorButton(view.Floors, floors - f + 1, f).setCallback(function()
 			Controller.close(ELEVATOR)
@@ -212,9 +236,7 @@ function ShowroomController.Start()
 			return
 		end
 		local f, c = prompt:GetAttribute("FloorNumber"), prompt:GetAttribute("CaseIndex")
-		if prompt.Name == "BuyCasePrompt" then
-			call(Remotes.FunctionNames.BuyDisplayCase, "Case built!", "Could not build case.", f, c)
-		elseif prompt.Name == "ManageCasePrompt" then
+		if prompt.Name == "ManageCasePrompt" then
 			ActiveFloor = tonumber(f) or 1
 			ActiveCase = tonumber(c) or 1
 			if Controller.isOpen(CASE) then
@@ -222,15 +244,17 @@ function ShowroomController.Start()
 			else
 				Controller.open(CASE)
 			end
-		elseif prompt.Name == "FloorPrompt" then
-			call(Remotes.FunctionNames.BuyFloor, "New floor unlocked!", "Could not buy floor.")
 		elseif prompt.Name == "AtmPrompt" then
 			call(Remotes.FunctionNames.WithdrawBank, "Withdrew cash!", "ATM is empty.")
 		elseif prompt.Name == "ElevatorPrompt" then
-			if LatestData and LatestData.ElevatorUnlocked then
+			local elevator = prompt:FindFirstAncestor("elevator")
+			if elevator then
+				slideDoors(elevator)
+			end
+			if LatestData and GameConfig.GetFloorCount(LatestData) > 1 then
 				openElevator()
 			else
-				call(Remotes.FunctionNames.BuyElevator, "Elevator unlocked!", "Could not unlock elevator.")
+				toast("Buy Expand Base in Upgrades to open Floor 2!", false)
 			end
 		end
 	end)
