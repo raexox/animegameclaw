@@ -535,7 +535,7 @@ local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, c
 	local screen = BuildKit.screen(button, part.CFrame.ZVector + Vector3.yAxis * 0.3)
 	local label = BuildKit.surfaceText(screen, Enum.NormalId.Front, "", { StrokeThickness = 4, PixelsPerStud = 60 })
 	return {
-		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0),
+		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0),
 		Label = label,
 		Prompt = makePrompt(plotModel, screen, "ManageCasePrompt", "Place Figure", "Empty Display", {
 			FloorNumber = floorNumber,
