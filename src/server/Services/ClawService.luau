@@ -293,9 +293,11 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 			prompt.HoldDuration = 0
 			prompt.MaxActivationDistance = 11
 			prompt.RequiresLineOfSight = false
+			prompt.UIOffset = Vector2.new(0, -40)
 			prompt:SetAttribute("OwnerUserId", player.UserId)
 			prompt.Parent = deck
 		else
+			existingPrompt.UIOffset = Vector2.new(0, -40)
 			existingPrompt:SetAttribute("OwnerUserId", player.UserId)
 		end
 		-- Machines window (reroll / build / roster select) lives on the cabinet, not the HUD
@@ -310,10 +312,13 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 			prompt.HoldDuration = 0
 			prompt.MaxActivationDistance = 11
 			prompt.RequiresLineOfSight = false
+			prompt.UIOffset = Vector2.new(0, 40)
 			prompt.Parent = deck
 			machinePrompt = prompt
 		end
-		(machinePrompt :: ProximityPrompt):SetAttribute("OwnerUserId", player.UserId)
+		local mp = machinePrompt :: ProximityPrompt
+		mp.UIOffset = Vector2.new(0, 40)
+		mp:SetAttribute("OwnerUserId", player.UserId)
 	end
 end
 
