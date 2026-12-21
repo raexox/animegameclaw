@@ -44,7 +44,7 @@ function UpgradesController.UpdateState(data: { [string]: any })
 		else
 			local cost = GameConfig.GetUpgradeCost(def, level)
 			row.Buy.setRole(if cash >= cost then "go" else "locked")
-			row.Buy.setIcon("cash")
+			row.Buy.setIcon("cash_button")
 			row.Buy.setText(Format.Cash(cost))
 			row.Buy.setEnabled(not Busy)
 		end

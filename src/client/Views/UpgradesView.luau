@@ -44,7 +44,7 @@ function UpgradesView.build(name: string, defs: { { Key: string, Name: string, D
 		local buy = C.Button({
 			text = "",
 			role = "go",
-			icon = "cash",
+			icon = "cash_button",
 			size = UDim2.fromOffset(200, 56),
 			anchor = Vector2.new(1, 0.5),
 			position = UDim2.fromScale(1, 0.5),

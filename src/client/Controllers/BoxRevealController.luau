@@ -113,8 +113,15 @@ local function playRevealSequence(payload: { [string]: any })
 	end
 
 	local basePivot = (boxModel:GetAttribute("SlotCF") :: CFrame?) or boxModel:GetPivot()
-	local baseScale = boxModel:GetScale()
+	local baseScale = math.clamp(tonumber(boxModel:GetAttribute("FullScale")) or boxModel:GetScale(), 0.2, 2.5)
 	local boxCenterPos = basePivot.Position + Vector3.new(0, 1.8, 0)
+
+	-- Never allow unboxing animations to physically push or crush players
+	for _, d in boxModel:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+		end
+	end
 
 	-- 1. Idle wait before shaking begins
 	local waitEnd = os.clock() + openDelay
@@ -232,11 +239,23 @@ local function playRevealSequence(payload: { [string]: any })
 		return
 	end
 
-	local fullScale = caseModel:GetScale()
+	local fullScale = math.clamp(tonumber(caseModel:GetAttribute("FullScale")) or caseModel:GetScale(), 0.2, 2.0)
 	local fullPivot = (caseModel:GetAttribute("SlotCF") :: CFrame?) or caseModel:GetPivot()
 	local cr = BoxRevealConfig.CaseReveal
 	local startScale = math.max(0.02, fullScale * cr.StartScale)
+	local maxSafeScale = fullScale * 1.12
 	playSoundAt(fullPivot.Position + Vector3.new(0, 2.5, 0), BoxRevealConfig.Sounds.CaseSpawn)
+
+	-- Keep all parts non-collidable during the spin/scale-in reveal so it can never push or crush players
+	local savedCollide: { [BasePart]: boolean } = {}
+	for _, d in caseModel:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d.CanCollide and d.Name ~= "Pedestal" then
+				savedCollide[d] = true
+			end
+			d.CanCollide = false
+		end
+	end
 
 	local t0 = os.clock()
 	while true do
@@ -246,9 +265,9 @@ local function playRevealSequence(payload: { [string]: any })
 		end
 		local a = math.clamp(elapsed / caseDur, 0, 1)
 		local eased = TweenService:GetValue(a, cr.EasingStyle, cr.EasingDirection)
-		local curScale = startScale + (fullScale - startScale) * eased
+		local curScale = math.clamp(startScale + (fullScale - startScale) * eased, 0.02, maxSafeScale)
 		local spinAngle = (1 - math.pow(1 - a, 3)) * cr.Spins * math.pi * 2
-		caseModel:ScaleTo(math.max(0.02, curScale))
+		caseModel:ScaleTo(curScale)
 		caseModel:PivotTo(fullPivot * CFrame.Angles(0, spinAngle, 0))
 		RunService.RenderStepped:Wait()
 	end
@@ -256,6 +275,11 @@ local function playRevealSequence(payload: { [string]: any })
 	if caseModel.Parent then
 		caseModel:ScaleTo(fullScale)
 		caseModel:PivotTo(fullPivot)
+		for part in savedCollide do
+			if part.Parent then
+				part.CanCollide = true
+			end
+		end
 		playSoundAt(fullPivot.Position + Vector3.new(0, 2.5, 0), BoxRevealConfig.Sounds.RevealComplete)
 	end
 end

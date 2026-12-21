@@ -740,12 +740,25 @@ function Components.Button(props: ButtonProps): Button
 
 	local iconObj: GuiObject? = nil
 
+	local labelConstraint = Instance.new("UISizeConstraint")
+	labelConstraint.MaxSize = Vector2.new(math.max(24, width - iconPx - sidePad * 2 - SP.sm), height)
+	labelConstraint.Parent = label
+
 	local function layoutContent()
 		label.Visible = label.Text ~= ""
 		if iconObj and label.Visible then
-			label.Size = UDim2.new(1, -(iconPx + SP.sm), 1, 0)
+			label.TextScaled = false
+			label.TextSize = math.clamp(math.floor((height - depth) * 0.42), 16, 28)
+			label.AutomaticSize = Enum.AutomaticSize.X
+			label.Size = UDim2.new(0, 0, 1, 0)
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			labelConstraint.MaxSize = Vector2.new(math.max(24, width - iconPx - sidePad * 2 - SP.sm), height)
 		else
+			label.AutomaticSize = Enum.AutomaticSize.None
+			label.TextScaled = true
 			label.Size = UDim2.fromScale(1, 1)
+			label.TextXAlignment = Enum.TextXAlignment.Center
+			labelConstraint.MaxSize = Vector2.new(math.huge, math.huge)
 		end
 	end
 

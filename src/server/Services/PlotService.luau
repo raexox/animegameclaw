@@ -414,13 +414,14 @@ local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, 
 			caseGlass.Reflectance = 0.18
 		end
 	end
-	-- Invisible collider that also hosts the label
+	-- Invisible collider that also hosts the label (non-collidable so spawning/scaling never crushes players)
 	local collider = makePart({
 		Name = "Pedestal",
 		Size = Vector3.new(5.2, 9.6, 5.2),
 		CFrame = slotCF * CFrame.new(0, 4.8, 0),
 		Color = Color3.new(1, 1, 1),
 		Transparency = 1,
+		CanCollide = false,
 		Parent = model,
 	})
 	buildFigurePreview(model, figureCF, figure, level)
@@ -465,9 +466,13 @@ local function buildClosedBoxOnPad(slotCF: CFrame, figure: FigureConfig.FigureDe
 			})
 		end
 	end
-	if placed then
-		placed.Anchored = true
-		placed.CanCollide = false
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+		end
 	end
 	model.WorldPivot = slotCF
 	model:ScaleTo(1.45)
@@ -499,6 +504,7 @@ local function fillPad(
 		content:SetAttribute("CaseIndex", caseIndex or 1)
 		content:SetAttribute("IsUnopenedBox", unopened == true)
 		content:SetAttribute("SlotCF", pad.SlotCF)
+		content:SetAttribute("FullScale", if unopened then 1.45 else CASE_SCALE)
 		content.Parent = plot.ShowroomFolder
 		pad.Content = content
 		if unopened then
@@ -529,7 +535,7 @@ local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, c
 	local screen = BuildKit.screen(button, part.CFrame.ZVector + Vector3.yAxis * 0.3)
 	local label = BuildKit.surfaceText(screen, Enum.NormalId.Front, "", { StrokeThickness = 4, PixelsPerStud = 60 })
 	return {
-		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0),
+		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0),
 		Label = label,
 		Prompt = makePrompt(plotModel, screen, "ManageCasePrompt", "Place Figure", "Empty Display", {
 			FloorNumber = floorNumber,
@@ -1046,9 +1052,11 @@ local function adoptPlot(model: Model): PlotRecord?
 	rollLabel.Text = "ROLL"
 
 	local atmPrompt = makePrompt(model, atmScreen, "AtmPrompt", "Withdraw Cash", "ATM")
+	atmPrompt.UIOffset = Vector2.new(0, -40)
 	local figuresPrompt = makePrompt(model, atmScreen, "FiguresPrompt", "My Figures", "View & Sell")
 	figuresPrompt.KeyboardKeyCode = Enum.KeyCode.F
 	figuresPrompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	figuresPrompt.UIOffset = Vector2.new(0, 40)
 	-- Roll button is clickable only (no E ProximityPrompt)
 	local function addRollClick(target: BasePart)
 		local cd = Instance.new("ClickDetector")

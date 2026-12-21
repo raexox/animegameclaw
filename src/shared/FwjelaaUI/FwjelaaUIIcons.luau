@@ -45,7 +45,7 @@ local ASSETS: { [string]: string } = {
 	arrow_right = "", -- PLACEHOLDER
 	plus = "rbxassetid://133801012429496", -- Clawanime art/icons/icon_plus.png
 	-- menus (HUD launcher buttons)
-	shop = "", -- PLACEHOLDER
+	shop = "rbxassetid://108315432305893", -- Clawanime art/icons/neon_shop.png
 	codes = "", -- PLACEHOLDER
 	rebirth = "rbxassetid://134498120856398", -- Clawanime art/icons/icon_rebirth.png
 	settings = "", -- PLACEHOLDER
@@ -55,13 +55,14 @@ local ASSETS: { [string]: string } = {
 	gem = "rbxassetid://134759037007841", -- Clawanime art/icons/icon_gem.png
 	robux = "", -- PLACEHOLDER: use Roblox's official Robux icon per their brand guidelines
 	cash = "rbxassetid://112879323498160", -- Clawanime art/icons/neon_cash.png
+	cash_button = "rbxassetid://127349294035353", -- Clawanime art/icons/icon_cash.png (dark outline for green buttons)
 	token = "rbxassetid://134768094052291", -- Clawanime art/icons/neon_token.png
 	income = "rbxassetid://123839789733487", -- Clawanime art/icons/neon_income.png
 	bank = "rbxassetid://87401938850849", -- Clawanime art/icons/neon_bank.png
 	claw = "rbxassetid://127545749761136", -- Clawanime art/icons/neon_claw.png
 	figures = "rbxassetid://98750934123573", -- Clawanime art/icons/neon_figures.png
 	machines = "rbxassetid://114726984393527", -- Clawanime art/icons/neon_machines.png
-	gift = "", -- PLACEHOLDER
+	gift = "rbxassetid://137082977551602", -- Clawanime art/icons/neon_gift.png
 	star = "rbxassetid://124459132881926", -- Clawanime art/icons/icon_star.png
 	crown = "rbxassetid://78581375086580", -- Clawanime art/icons/icon_crown.png
 	boost = "rbxassetid://118152426168128", -- Clawanime art/icons/icon_boost.png
@@ -76,6 +77,13 @@ local ASSETS: { [string]: string } = {
 	pattern = "", -- PLACEHOLDER: a seamless tile for the panel background (white on transparent)
 	sunburst = "", -- PLACEHOLDER: a white ray burst (white on transparent), spun behind featured items
 	halftone = "rbxassetid://118705482325608", -- Clawanime art/icons/neon_halftone.png (seamless uniform micro-dot)
+	-- HUD launcher & travel icons
+	inventory = "rbxassetid://120119663893862", -- Clawanime art/icons/neon_inventory.png
+	index = "rbxassetid://81206797037134", -- Clawanime art/icons/neon_index.png
+	upgrades = "rbxassetid://112778418026045", -- Clawanime art/icons/neon_upgrades.png
+	sell = "rbxassetid://123946841030122", -- Clawanime art/icons/neon_sell.png
+	home = "rbxassetid://75244151878421", -- Clawanime art/icons/neon_home.png
+	plaza = "rbxassetid://126026009451724", -- Clawanime art/icons/neon_plaza.png
 }
 Icons.Assets = ASSETS
 
@@ -104,6 +112,7 @@ local FALLBACKS: { [string]: Fallback } = {
 	gem = { glyph = "", shape = "diamond", color = Color3.fromHex("#4FD8FF") },
 	robux = { glyph = "R$", shape = "circle", color = Color3.fromHex("#1E9E5A") },
 	cash = { glyph = "$", shape = "square", color = Color3.fromHex("#38F28A") },
+	cash_button = { glyph = "$", shape = "square", color = Color3.fromHex("#38F28A") },
 	token = { glyph = "T", shape = "circle", color = Color3.fromHex("#4CE8FF") },
 	income = { glyph = "^", shape = "circle", color = Color3.fromHex("#FFCC33") },
 	bank = { glyph = "B", shape = "square", color = Color3.fromHex("#FFB833") },
