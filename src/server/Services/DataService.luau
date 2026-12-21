@@ -14,6 +14,9 @@ export type InventoryItem = {
 	InstanceId: string,
 	FigureId: string,
 	ObtainedAt: number,
+	Unopened: boolean?, -- true while still boxed in hotbar/on pad before reveal finishes
+	PoolId: MachineConfig.PoolId?,
+	SubRosterId: string?,
 }
 
 export type MachineState = {
@@ -22,6 +25,7 @@ export type MachineState = {
 	TierId: MachineConfig.TierId,
 	BoxesRemaining: number,
 	TriesRemaining: number,
+	MaxTries: number?, -- base tries + any spontaneous bonus tries rolled on spawn
 }
 
 export type PendingRoll = {
@@ -127,12 +131,13 @@ local function createDefaultData(): PlayerData
 			SubRosterId = starter.SubRosterId,
 			TierId = starter.TierId,
 			BoxesRemaining = normalTier.BoxCount,
-			TriesRemaining = normalTier.ClawTries,
+			TriesRemaining = MachineConfig.GetBaseTries(starter.TierId),
+			MaxTries = MachineConfig.GetBaseTries(starter.TierId),
 		},
 		RosterLevel = 1,
 		DiscoveredFigures = {},
 		ProcessedReceipts = {},
-		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0 },
+		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0, BonusTryChance = 0, BonusTryAmount = 0 },
 		Playtime = { Day = 0, Seconds = 0, Claimed = {} },
 		LastSavedAt = os.time(),
 	}

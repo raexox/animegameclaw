@@ -24,7 +24,6 @@ local View: MachinesView.Refs? = nil
 
 -- Plot prompt name -> the server function it calls
 local PLOT_BUTTONS = {
-	RollPrompt = Remotes.FunctionNames.RerollMachine,
 	BuildPrompt = Remotes.FunctionNames.ConstructMachine,
 	RosterUpgradePrompt = Remotes.FunctionNames.UpgradeRoster,
 	RecoverPrompt = Remotes.FunctionNames.RecoverMachine,
@@ -117,10 +116,11 @@ function MachinesController.Refresh()
 		if type(pending) == "table" then
 			local cost = tonumber(pending.ConstructCost) or MachineConfig.GetConstructCost(poolId, subId, tierId)
 			title.Text = "PREVIEW: " .. display
+			local baseTries = MachineConfig.GetBaseTries(tierId)
 			stats.Text = ("%s %d  •  Tries %d  •  Luck %.1fx"):format(
 				noun,
 				tier.BoxCount,
-				tier.ClawTries,
+				baseTries,
 				tier.LuckMultiplier
 			)
 			build.setRole("go")
@@ -129,12 +129,13 @@ function MachinesController.Refresh()
 			build.setEnabled(true)
 		else
 			title.Text = display
+			local maxTries = tonumber(preview.MaxTries) or MachineConfig.GetBaseTries(tierId)
 			stats.Text = ("%s %d/%d  •  Tries %d/%d  •  Luck %.1fx"):format(
 				noun,
 				tonumber(preview.BoxesRemaining) or tier.BoxCount,
 				tier.BoxCount,
-				tonumber(preview.TriesRemaining) or tier.ClawTries,
-				tier.ClawTries,
+				tonumber(preview.TriesRemaining) or maxTries,
+				maxTries,
 				tier.LuckMultiplier
 			)
 			build.setRole("locked")
@@ -220,6 +221,26 @@ function MachinesController.Start()
 			toast(if ok then res.Message else (res and res.Error or "That didn't work. Try again!"), ok)
 		end
 	end)
+
+	-- Roll button is clickable only (ClickDetector "RollClick", no E press)
+	local function hookRollClick(inst: Instance)
+		if inst:IsA("ClickDetector") and inst.Name == "RollClick" then
+			inst.MouseClick:Connect(function(player)
+				if player ~= localPlayer or inst:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+					return
+				end
+				local ok, res = invoke(Remotes.FunctionNames.RerollMachine)
+				toast(if ok then res.Message else (res and res.Error or "That didn't work. Try again!"), ok)
+			end)
+		end
+	end
+	local plots = game:GetService("Workspace"):FindFirstChild("Plots")
+	if plots then
+		for _, d in plots:GetDescendants() do
+			hookRollClick(d)
+		end
+		plots.DescendantAdded:Connect(hookRollClick)
+	end
 end
 
 return MachinesController

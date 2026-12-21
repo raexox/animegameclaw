@@ -178,7 +178,8 @@ local function buildClawCabinetShell(
 		Parent = container,
 	})
 
-	-- Glass stays a Part so it can be real see-through glass
+	-- Clear glossy panes use SmoothPlastic instead of Glass so SurfaceGui/BillboardGui text (like MachineInfo)
+	-- and particles behind the glass are never hidden by Roblox's Glass culling.
 	local glass = Color3.fromRGB(214, 244, 255)
 	for _, g in
 		{
@@ -193,11 +194,12 @@ local function buildClawCabinetShell(
 			Size = g[2],
 			CFrame = baseCF * CFrame.new(g[3]),
 			Color = glass,
-			Material = Enum.Material.Glass,
-			Transparency = 0.8,
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 0.82,
 			CanCollide = false,
 			Parent = container,
 		})
+		pane.Reflectance = 0.22
 		pane.CastShadow = false
 	end
 
@@ -403,11 +405,14 @@ local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, 
 	else
 		ArtKit.Place("Case_Base", model, slotCF)
 		ArtKit.Place("Case_Trim", model, slotCF, { Color = getCaseTrimColor(level) })
-		ArtKit.Place("Case_Glass", model, slotCF, {
-			Material = Enum.Material.Glass,
-			Transparency = 0.75,
+		local caseGlass = ArtKit.Place("Case_Glass", model, slotCF, {
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 0.78,
 			Shadow = false,
 		})
+		if caseGlass then
+			caseGlass.Reflectance = 0.18
+		end
 	end
 	-- Invisible collider that also hosts the label
 	local collider = makePart({
@@ -433,8 +438,53 @@ local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, 
 	return model
 end
 
-local function fillPad(plot: PlotRecord, pad: Pad, figure: FigureConfig.FigureDefinition?, level: number)
-	local key = if figure then figure.Id .. "|" .. level else "empty|" .. level
+local function buildClosedBoxOnPad(slotCF: CFrame, figure: FigureConfig.FigureDefinition): Model
+	local model = Instance.new("Model")
+	model.Name = "UnopenedBox"
+	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
+	local boxCF = slotCF * CFrame.new(0, 1.35, 0)
+	local placed: BasePart? = nil
+	if art and ArtKit.Has(art.Crate) then
+		placed = ArtKit.Place(art.Crate, model, boxCF, { Name = "BoxBody" })
+	end
+	if not placed then
+		local accent = MachineConfig.GetAccentColor(figure.PoolId, figure.SubRosterId)
+		local cap = ArtKit.Place("Capsule_Bottom", model, boxCF, { Name = "BoxBody" })
+		if cap then
+			placed = cap
+			ArtKit.Place("Capsule_Top", model, boxCF, { Name = "BoxTop", Color = accent })
+		else
+			local rarity = FigureConfig.Rarities[figure.Rarity]
+			placed = makePart({
+				Name = "BoxBody",
+				Size = Vector3.new(2.2, 2.2, 2.2),
+				CFrame = boxCF,
+				Color = if rarity then rarity.Color else accent,
+				CanCollide = false,
+				Parent = model,
+			})
+		end
+	end
+	if placed then
+		placed.Anchored = true
+		placed.CanCollide = false
+	end
+	model.WorldPivot = slotCF
+	model:ScaleTo(1.45)
+	return model
+end
+
+local function fillPad(
+	plot: PlotRecord,
+	pad: Pad,
+	figure: FigureConfig.FigureDefinition?,
+	level: number,
+	unopened: boolean?,
+	floorNumber: number?,
+	caseIndex: number?
+)
+	local stateTag = if unopened then "box" else "open"
+	local key = if figure then ("%s|%d|%s"):format(figure.Id, level, stateTag) else "empty|" .. level
 	if pad.Key == key then
 		return
 	end
@@ -444,12 +494,22 @@ local function fillPad(plot: PlotRecord, pad: Pad, figure: FigureConfig.FigureDe
 		pad.Content = nil
 	end
 	if figure then
-		local content = buildCase(pad.SlotCF, figure, level)
+		local content = if unopened then buildClosedBoxOnPad(pad.SlotCF, figure) else buildCase(pad.SlotCF, figure, level)
+		content:SetAttribute("FloorNumber", floorNumber or 1)
+		content:SetAttribute("CaseIndex", caseIndex or 1)
+		content:SetAttribute("IsUnopenedBox", unopened == true)
+		content:SetAttribute("SlotCF", pad.SlotCF)
 		content.Parent = plot.ShowroomFolder
 		pad.Content = content
-		pad.Label.Text = "MANAGE\nLv." .. level
-		pad.Prompt.ActionText = "Manage Case"
-		pad.Prompt.ObjectText = ("%s (Lv.%d)"):format(figure.DisplayName, level)
+		if unopened then
+			pad.Label.Text = "OPENING..."
+			pad.Prompt.ActionText = "Opening..."
+			pad.Prompt.ObjectText = "Unboxing Box"
+		else
+			pad.Label.Text = "MANAGE\nLv." .. level
+			pad.Prompt.ActionText = "Manage Case"
+			pad.Prompt.ObjectText = ("%s (Lv.%d)"):format(figure.DisplayName, level)
+		end
 	else
 		pad.Label.Text = if level > 1 then "PLACE\nLv." .. level else "PLACE\nFIGURE"
 		pad.Prompt.ActionText = "Place Figure"
@@ -768,7 +828,7 @@ local function setMachineScreens(plot: PlotRecord, machine: DataService.MachineS
 		hex(tier.AccentColor, tier.DisplayName .. " Tier"),
 		("Luck %.1fx"):format(tier.LuckMultiplier),
 		("Prizes %d/%d"):format(machine.BoxesRemaining, tier.BoxCount),
-		("Tries %d/%d"):format(machine.TriesRemaining, tier.ClawTries),
+		("Tries %d/%d"):format(machine.TriesRemaining, machine.MaxTries or MachineConfig.GetBaseTries(machine.TierId)),
 	}, "\n")
 	plot.Labels.MachineOdds.Text = table.concat(odds, "\n")
 end
@@ -825,7 +885,10 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 				plot,
 				pad,
 				if item then FigureConfig.GetById(item.FigureId) else nil,
-				math.max(1, levels[tostring(caseIndex)] or 1)
+				math.max(1, levels[tostring(caseIndex)] or 1),
+				if item then item.Unopened == true else false,
+				floorNumber,
+				caseIndex
 			)
 		end
 	end
@@ -887,6 +950,8 @@ local function setOwner(plot: PlotRecord, player: Player?)
 		if d:IsA("ProximityPrompt") then
 			d:SetAttribute("OwnerUserId", userId)
 			d.Enabled = userId ~= nil
+		elseif d:IsA("ClickDetector") then
+			d:SetAttribute("OwnerUserId", userId)
 		end
 	end
 	plot.Prompts.Build.Enabled = false -- until there is a rolled machine to build
@@ -984,7 +1049,16 @@ local function adoptPlot(model: Model): PlotRecord?
 	local figuresPrompt = makePrompt(model, atmScreen, "FiguresPrompt", "My Figures", "View & Sell")
 	figuresPrompt.KeyboardKeyCode = Enum.KeyCode.F
 	figuresPrompt.GamepadKeyCode = Enum.KeyCode.ButtonY
-	makePrompt(model, rollScreen, "RollPrompt", "Roll", "New Machine")
+	-- Roll button is clickable only (no E ProximityPrompt)
+	local function addRollClick(target: BasePart)
+		local cd = Instance.new("ClickDetector")
+		cd.Name = "RollClick"
+		cd.MaxActivationDistance = 14
+		cd:SetAttribute("OwnerUserId", model:GetAttribute("OwnerUserId"))
+		cd.Parent = target
+	end
+	addRollClick(rollScreen)
+	addRollClick(parts.roll_button)
 	local upgradePrompt = makePrompt(model, parts.rosterupgrade_button, "RosterUpgradePrompt", "Unlock", "Roster")
 	upgradePrompt.HoldDuration = 0.4
 	local recoverPrompt = makePrompt(model, parts.rosterrecover_button, "RecoverPrompt", "Recover", "Machine")

@@ -18,6 +18,7 @@ local MonetizationService = require(Services:WaitForChild("MonetizationService")
 local PlotService = require(Services:WaitForChild("PlotService"))
 local RemoteService = require(Services:WaitForChild("RemoteService"))
 local ShowroomService = require(Services:WaitForChild("ShowroomService"))
+local BoxToolService = require(Services:WaitForChild("BoxToolService"))
 local World = Services.Parent:WaitForChild("World")
 local ArtKit = require(World:WaitForChild("ArtKit"))
 local BuildKit = require(World:WaitForChild("BuildKit"))
@@ -551,7 +552,11 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 
 				local cdx = lx - CHUTE_LOCAL_X
 				local cdz = lz - CHUTE_LOCAL_Z
-				if
+				local depositHalf = ClawCfg.ChuteDepositHalfSize or 1.55
+				-- Guaranteed deposit if the slipped box/crate collides with the deposit point
+				if math.abs(cdx) <= depositHalf and math.abs(cdz) <= depositHalf then
+					chuteBounceWin = true
+				elseif
 					math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius
 					and rng:NextNumber(0, 1) < ClawCfg.ChuteBounceChance
 				then
@@ -618,6 +623,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 				InstanceId = instanceId,
 				FigureId = rolled.Id,
 				ObtainedAt = os.time(),
+				Unopened = true,
+				PoolId = machine.PoolId,
+				SubRosterId = machine.SubRosterId,
 			}
 			if not data.DiscoveredFigures[rolled.Id] then
 				data.DiscoveredFigures[rolled.Id] = true
@@ -630,6 +638,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	end
 
 	ShowroomService.PushState(player, data)
+	if newInstanceId then
+		BoxToolService.EquipBox(player, newInstanceId)
+	end
 
 	-- Note: hidden voltage and drop chance are intentionally omitted from the response
 	return {
@@ -669,9 +680,16 @@ local function handleRefillMachine(player: Player)
 	end
 
 	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
+	local startTries = MachineConfig.GetBaseTries(machine.TierId)
+	local chancePct = GameConfig.GetBonusTryChancePercent(data)
+	local bonusAmt = GameConfig.GetBonusTryAmount(data)
+	if chancePct > 0 and bonusAmt > 0 and rng:NextNumber(0, 100) < chancePct then
+		startTries += bonusAmt
+	end
 	data.Tokens -= cost
 	machine.BoxesRemaining = tier.BoxCount
-	machine.TriesRemaining = tier.ClawTries
+	machine.TriesRemaining = startTries
+	machine.MaxTries = startTries
 
 	ClawService.RespawnBoxes(player)
 	ShowroomService.PushState(player, data)
@@ -772,12 +790,19 @@ local function applyMachineSwap(
 		SubRosterId = data.CurrentMachine.SubRosterId,
 		TierId = data.CurrentMachine.TierId,
 	}
+	local startTries = MachineConfig.GetBaseTries(tierId)
+	local chancePct = GameConfig.GetBonusTryChancePercent(data)
+	local bonusAmt = GameConfig.GetBonusTryAmount(data)
+	if chancePct > 0 and bonusAmt > 0 and rng:NextNumber(0, 100) < chancePct then
+		startTries += bonusAmt
+	end
 	data.CurrentMachine = {
 		PoolId = poolId,
 		SubRosterId = subRosterId,
 		TierId = tierId,
 		BoxesRemaining = tier.BoxCount,
-		TriesRemaining = tier.ClawTries,
+		TriesRemaining = startTries,
+		MaxTries = startTries,
 	}
 	data.PendingRoll = nil
 

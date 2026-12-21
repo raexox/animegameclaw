@@ -672,7 +672,8 @@ local function setCabinetGlassClear(plot: Model, clear: boolean)
 	end
 	for _, pane in cabinet:GetChildren() do
 		if pane:IsA("BasePart") and pane.Name:sub(1, 5) == "Glass" then
-			pane.Material = if clear then Enum.Material.SmoothPlastic else Enum.Material.Glass
+			pane.Material = Enum.Material.SmoothPlastic
+			pane.Reflectance = if clear then 0 else 0.22
 		end
 	end
 end
@@ -1191,10 +1192,14 @@ local function triggerDrop()
 	if res.Hit and not slippedEarly and res.FigureId then
 		local fig = FigureConfig.GetById(tostring(res.FigureId))
 		if fig then
-			if chuteBounceWin and OnToast then
-				OnToast("Lucky bounce into the chute!", Theme.Roles.go.bottom)
+			local rarity = FigureConfig.Rarities[fig.Rarity]
+			local rosterName = MachineConfig.GetMachineDisplayName(fig.PoolId, fig.SubRosterId)
+			local msg = if chuteBounceWin
+				then ("Lucky bounce! %s %s Box added to hotbar!"):format(rarity.DisplayName, rosterName)
+				else ("%s %s Box added to hotbar! Place it on a display slot."):format(rarity.DisplayName, rosterName)
+			if OnToast then
+				OnToast(msg, rarity.Color)
 			end
-			showReveal(fig, res.IsNewDiscovery == true)
 		end
 	elseif slippedEarly then
 		if OnToast then

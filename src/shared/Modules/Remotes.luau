@@ -12,6 +12,7 @@ Remotes.EventNames = {
 	ClawResult = "ClawResult",
 	ConstructionFx = "ConstructionFx",
 	PlotAssigned = "PlotAssigned",
+	BoxRevealFx = "BoxRevealFx",
 }
 
 Remotes.FunctionNames = {

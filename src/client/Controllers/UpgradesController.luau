@@ -29,7 +29,13 @@ function UpgradesController.UpdateState(data: { [string]: any })
 		local row = view.Rows[def.Key]
 		local level = GameConfig.GetUpgradeLevel(data, def.Key)
 		row.Level.setValue(level / def.MaxLevel)
-		row.Level.setText(("Lv %d / %d"):format(level, def.MaxLevel))
+		if def.Key == "BonusTryChance" then
+			row.Level.setText(("Lv %d / %d • %d%%"):format(level, def.MaxLevel, level * def.PerLevel))
+		elseif def.Key == "BonusTryAmount" then
+			row.Level.setText(("Lv %d / %d • +%d"):format(level, def.MaxLevel, level * def.PerLevel))
+		else
+			row.Level.setText(("Lv %d / %d"):format(level, def.MaxLevel))
+		end
 		if level >= def.MaxLevel then
 			row.Buy.setRole("done")
 			row.Buy.setIcon("check")

@@ -1,0 +1,244 @@
+--!strict
+-- Syncs unopened, unplaced figure boxes in a player's inventory into Roblox Tools on their hotbar/Backpack.
+-- Holding a box tool shows just the box/crate model with a BillboardGui above it displaying:
+--   1. Rarity  2. Roster  3. Cost/Value
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local ArtConfig = Shared.ArtConfig
+local BoxRevealConfig = Shared.BoxRevealConfig
+local FigureConfig = Shared.FigureConfig
+local Format = Shared.Format
+local MachineConfig = Shared.MachineConfig
+
+local DataService = require(script.Parent:WaitForChild("DataService"))
+local ShowroomService = require(script.Parent:WaitForChild("ShowroomService"))
+local ArtKit = require(script.Parent.Parent:WaitForChild("World"):WaitForChild("ArtKit"))
+
+local BoxToolService = {}
+local Started = false
+
+local function isPlaced(data: DataService.PlayerData, instanceId: string): boolean
+	for _, floorMap in data.PlacedFigures do
+		if type(floorMap) == "table" then
+			for _, id in floorMap do
+				if id == instanceId then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function makeBillboard(handle: BasePart, rarityName: string, rarityColor: Color3, rosterName: string, costText: string)
+	local cfg = BoxRevealConfig.Tool
+	local lines: { string } = {}
+	if cfg.ShowRarity then
+		table.insert(lines, ('<font color="#%s">%s</font>'):format(rarityColor:ToHex(), rarityName:upper()))
+	end
+	if cfg.ShowRoster then
+		table.insert(lines, rosterName)
+	end
+	if cfg.ShowCost then
+		table.insert(lines, ('<font color="#7BF5A6">%s</font>'):format(costText))
+	end
+	if #lines == 0 then
+		return
+	end
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "BoxInfoBillboard"
+	gui.Adornee = handle
+	gui.Size = UDim2.fromScale(cfg.BillboardWidth, cfg.BillboardHeight)
+	gui.StudsOffset = Vector3.new(0, cfg.BillboardOffsetY, 0)
+	gui.MaxDistance = 45
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	gui.Parent = handle
+
+	local label = Instance.new("TextLabel")
+	label.Name = "InfoLabel"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.RichText = true
+	label.Text = table.concat(lines, "\n")
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextScaled = true
+	label.Parent = gui
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(16, 18, 30)
+	stroke.Thickness = 2.5
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.Parent = label
+end
+
+local function weldTo(handle: BasePart, part: BasePart)
+	part.Anchored = false
+	part.CanCollide = false
+	part.Massless = true
+	part.CFrame = handle.CFrame
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = handle
+	weld.Part1 = part
+	weld.Parent = part
+end
+
+local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.FigureDefinition): Tool
+	local rarity = FigureConfig.Rarities[fig.Rarity]
+	local poolId = (item.PoolId or fig.PoolId) :: MachineConfig.PoolId
+	local subRosterId = item.SubRosterId or fig.SubRosterId
+	local rosterName = MachineConfig.GetMachineDisplayName(poolId, subRosterId)
+	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
+	local costText = Format.Cash(fig.SellValue)
+	local scale = BoxRevealConfig.Tool.ToolScale
+
+	local tool = Instance.new("Tool")
+	tool.Name = ("%s %s Box"):format(rarity.DisplayName, rosterName)
+	tool.ToolTip = ("%s • %s • %s"):format(rarity.DisplayName, rosterName, costText)
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool.Grip = BoxRevealConfig.Tool.GripOffset
+	tool:SetAttribute("IsFigureBox", true)
+	tool:SetAttribute("InstanceId", item.InstanceId)
+	tool:SetAttribute("FigureId", fig.Id)
+	tool:SetAttribute("PoolId", poolId)
+	tool:SetAttribute("SubRosterId", subRosterId or "")
+	tool:SetAttribute("Rarity", fig.Rarity)
+	tool:SetAttribute("RosterName", rosterName)
+	tool:SetAttribute("BoxCost", fig.SellValue)
+
+	local art = ArtConfig.GetRosterArt(subRosterId)
+	local handle: BasePart? = nil
+	if art and ArtKit.Has(art.Crate) then
+		handle = ArtKit.Place(art.Crate, tool, CFrame.identity, { Name = "Handle" })
+	end
+	if not handle then
+		local cap = ArtKit.Place("Capsule_Bottom", tool, CFrame.identity, { Name = "Handle" })
+		if cap then
+			handle = cap
+			local top = ArtKit.Place("Capsule_Top", tool, CFrame.identity, { Name = "BoxTop", Color = accent })
+			if top then
+				if scale ~= 1.0 then
+					top.Size *= scale
+				end
+				weldTo(cap, top)
+			end
+		else
+			local part = Instance.new("Part")
+			part.Name = "Handle"
+			part.Size = BoxRevealConfig.Tool.FallbackBoxSize * scale
+			part.Color = rarity.Color
+			part.Material = Enum.Material.SmoothPlastic
+			part.Parent = tool
+			handle = part
+		end
+	end
+
+	local h = handle :: BasePart
+	if h.Name ~= "Handle" then
+		h.Name = "Handle"
+	end
+	if art and scale ~= 1.0 then
+		h.Size *= scale
+	end
+	h.Anchored = false
+	h.CanCollide = false
+	h.Massless = true
+	makeBillboard(h, rarity.DisplayName, rarity.Color, rosterName, costText)
+
+	return tool
+end
+
+function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not backpack then
+		return
+	end
+	local char = player.Character
+
+	-- Collect existing box tools across Backpack and Character
+	local existing: { [string]: Tool } = {}
+	for _, container in { backpack, char } do
+		if container then
+			for _, child in container:GetChildren() do
+				if child:IsA("Tool") and child:GetAttribute("IsFigureBox") == true then
+					local instId = child:GetAttribute("InstanceId")
+					if type(instId) == "string" then
+						existing[instId] = child
+					end
+				end
+			end
+		end
+	end
+
+	local wanted: { [string]: boolean } = {}
+	for instId, item in data.Inventory do
+		if type(item) == "table" and item.Unopened == true and not isPlaced(data, instId) then
+			local fig = FigureConfig.GetById(item.FigureId)
+			if fig then
+				wanted[instId] = true
+				if not existing[instId] then
+					local tool = buildBoxTool(item, fig)
+					tool.Parent = backpack
+				end
+			end
+		end
+	end
+
+	for instId, tool in existing do
+		if not wanted[instId] then
+			tool:Destroy()
+		end
+	end
+end
+
+function BoxToolService.EquipBox(player: Player, instanceId: string)
+	if not BoxRevealConfig.Tool.AutoEquipOnWin then
+		return
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not backpack or not hum then
+		return
+	end
+	for _, child in backpack:GetChildren() do
+		if child:IsA("Tool") and child:GetAttribute("InstanceId") == instanceId then
+			hum:EquipTool(child)
+			return
+		end
+	end
+end
+
+function BoxToolService.Start()
+	if Started then
+		return
+	end
+	Started = true
+
+	ShowroomService.OnStatePushed(function(player: Player, data: DataService.PlayerData)
+		BoxToolService.SyncPlayer(player, data)
+	end)
+
+	local function hookPlayer(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.defer(function()
+				local data = DataService.GetData(player)
+				if data then
+					BoxToolService.SyncPlayer(player, data)
+				end
+			end)
+		end)
+	end
+	Players.PlayerAdded:Connect(hookPlayer)
+	for _, p in Players:GetPlayers() do
+		hookPlayer(p)
+	end
+end
+
+return BoxToolService

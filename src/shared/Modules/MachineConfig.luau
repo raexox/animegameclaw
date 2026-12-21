@@ -53,7 +53,7 @@ MachineConfig.Tiers = {
 		RollWeight = 62,
 		CostMultiplier = 1.0,
 		BoxCount = 6,
-		ClawTries = 8, -- Always 2 more tries than max boxes on Normal rarity
+		ClawTries = 9, -- Always >2 tries over max boxes (6 + 3)
 		LuckMultiplier = 1.0,
 		IncomeAuraMultiplier = 1.0,
 		PrimaryColor = Color3.fromRGB(240, 244, 250),
@@ -66,7 +66,7 @@ MachineConfig.Tiers = {
 		RollWeight = 24,
 		CostMultiplier = 2.6,
 		BoxCount = 8,
-		ClawTries = 5,
+		ClawTries = 11, -- Always >2 tries over max boxes (8 + 3)
 		LuckMultiplier = 1.5,
 		IncomeAuraMultiplier = 1.5,
 		PrimaryColor = Color3.fromRGB(255, 214, 70),
@@ -79,7 +79,7 @@ MachineConfig.Tiers = {
 		RollWeight = 11,
 		CostMultiplier = 6.5,
 		BoxCount = 10,
-		ClawTries = 6,
+		ClawTries = 13, -- Always >2 tries over max boxes (10 + 3)
 		LuckMultiplier = 2.4,
 		IncomeAuraMultiplier = 2.5,
 		PrimaryColor = Color3.fromRGB(115, 232, 255),
@@ -92,7 +92,7 @@ MachineConfig.Tiers = {
 		RollWeight = 3,
 		CostMultiplier = 16.0,
 		BoxCount = 12,
-		ClawTries = 8,
+		ClawTries = 15, -- Always >2 tries over max boxes (12 + 3)
 		LuckMultiplier = 4.0,
 		IncomeAuraMultiplier = 4.5,
 		PrimaryColor = Color3.fromRGB(168, 92, 255),
@@ -310,6 +310,12 @@ function MachineConfig.GetRosterGroups(): { RosterGroup }
 		end
 	end
 	return groups
+end
+
+-- Minimum tries guaranteed on any machine: strictly more than 2 over max BoxCount (i.e. BoxCount + 3)
+function MachineConfig.GetBaseTries(tierId: TierId): number
+	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	return math.max(tier.ClawTries, tier.BoxCount + 3)
 end
 
 return MachineConfig

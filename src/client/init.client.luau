@@ -23,6 +23,7 @@ local ConstructionFxController = require(Controllers:WaitForChild("ConstructionF
 local HologramController = require(Controllers:WaitForChild("HologramController"))
 local IndexController = require(Controllers:WaitForChild("IndexController"))
 local SoundJuiceController = require(Controllers:WaitForChild("SoundJuiceController"))
+local BoxRevealController = require(Controllers:WaitForChild("BoxRevealController"))
 local DebugController = require(Controllers:WaitForChild("DebugController"))
 
 local LastIncomePerSec = 0
@@ -58,6 +59,7 @@ local function bootstrap()
 	UpgradesController.Start(HudController.ShowToast)
 	SettingsController.Start()
 	SoundJuiceController.Start()
+	BoxRevealController.Start()
 	if RunService:IsStudio() then
 		DebugController.Start()
 	end

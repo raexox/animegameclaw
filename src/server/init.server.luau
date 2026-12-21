@@ -15,6 +15,7 @@ local DataService = require(Services:WaitForChild("DataService"))
 local PlotService = require(Services:WaitForChild("PlotService"))
 local ClawService = require(Services:WaitForChild("ClawService"))
 local ShowroomService = require(Services:WaitForChild("ShowroomService"))
+local BoxToolService = require(Services:WaitForChild("BoxToolService"))
 local MonetizationService = require(Services:WaitForChild("MonetizationService"))
 local LeaderboardService = require(Services:WaitForChild("LeaderboardService"))
 local ProgressionService = require(Services:WaitForChild("ProgressionService"))
@@ -28,6 +29,7 @@ local function bootstrap()
 	PlotService.Start()
 	ClawService.Start()
 	ShowroomService.Start()
+	BoxToolService.Start()
 	MonetizationService.Start()
 	LeaderboardService.Start()
 	ProgressionService.Start()
@@ -108,9 +110,11 @@ local function bootstrap()
 				elseif actionRaw == "RefillBoxes" then
 					local tier = MachineConfig.Tiers[data.CurrentMachine.TierId] or MachineConfig.Tiers.Normal
 					data.CurrentMachine.BoxesRemaining = tier.BoxCount
-					data.CurrentMachine.TriesRemaining = tier.ClawTries
+					local baseTries = MachineConfig.GetBaseTries(data.CurrentMachine.TierId)
+					data.CurrentMachine.TriesRemaining = baseTries
+					data.CurrentMachine.MaxTries = baseTries
 					ClawService.RespawnBoxes(player)
-					msg = ("Refilled (%d boxes, %d tries)"):format(tier.BoxCount, tier.ClawTries)
+					msg = ("Refilled (%d boxes, %d tries)"):format(tier.BoxCount, baseTries)
 				elseif actionRaw == "ResetTutorial" then
 					data.TutorialGrabCompleted = false
 					msg = "Tutorial grab reset!"

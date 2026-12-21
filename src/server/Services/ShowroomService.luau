@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local BoxRevealConfig = Shared.BoxRevealConfig
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
@@ -17,6 +18,11 @@ local RemoteService = require(Services:WaitForChild("RemoteService"))
 local ShowroomService = {}
 
 local Started = false
+local StatePushedCallbacks: { (player: Player, data: DataService.PlayerData) -> () } = {}
+
+function ShowroomService.OnStatePushed(cb: (player: Player, data: DataService.PlayerData) -> ())
+	table.insert(StatePushedCallbacks, cb)
+end
 
 local function ensureFloorTables(data: DataService.PlayerData, floorKey: string)
 	if not data.PlacedFigures[floorKey] then
@@ -49,7 +55,7 @@ function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): numb
 		local floorLevels = data.CaseLevels[floorKey] or {}
 		for caseKey, instanceId in floorPlaced do
 			local item = data.Inventory[instanceId]
-			if item then
+			if item and item.Unopened ~= true then
 				local fig = FigureConfig.GetById(item.FigureId)
 				if fig then
 					local level = math.max(1, floorLevels[caseKey] or 1)
@@ -72,6 +78,9 @@ function ShowroomService.PushState(player: Player, data: DataService.PlayerData)
 		PlotService.Sync(plot, data, income)
 	end
 	RemoteService.FireClient(Remotes.EventNames.StateUpdated, player, data, income)
+	for _, cb in StatePushedCallbacks do
+		cb(player, data)
+	end
 end
 
 local pushState = ShowroomService.PushState
@@ -120,8 +129,48 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 
 	data.PlacedFigures[floorKey][caseKey] = instanceId
 	local fig = FigureConfig.GetById(item.FigureId)
+	local wasUnopened = item.Unopened == true
 
 	pushState(player, data)
+
+	if wasUnopened and fig then
+		local plot = PlotService.GetPlayerPlot(player)
+		local timing = BoxRevealConfig.Timing
+		local totalWait = timing.OpenDelaySeconds + timing.ShakeDuration + timing.JumpDuration
+		if plot then
+			RemoteService.FireAllClients(Remotes.EventNames.BoxRevealFx, {
+				PlotIndex = plot.Index,
+				FloorNumber = floorNum,
+				CaseIndex = caseIdx,
+				FigureId = fig.Id,
+				PoolId = item.PoolId or fig.PoolId,
+				SubRosterId = item.SubRosterId or fig.SubRosterId,
+				Level = math.max(1, data.CaseLevels[floorKey][caseKey] or 1),
+				OpenDelay = timing.OpenDelaySeconds,
+				ShakeDuration = timing.ShakeDuration,
+				JumpDuration = timing.JumpDuration,
+				CaseRevealDuration = timing.CaseRevealDuration,
+			})
+		end
+		task.delay(totalWait, function()
+			if not player.Parent then
+				return
+			end
+			local liveData = DataService.GetData(player)
+			if not liveData then
+				return
+			end
+			local liveItem = liveData.Inventory[instanceId]
+			if liveItem and liveItem.Unopened == true then
+				liveItem.Unopened = nil
+				pushState(player, liveData)
+			end
+		end)
+		return {
+			Ok = true,
+			Message = ("Box placed on Case #%d! Opening soon..."):format(caseIdx),
+		}
+	end
 
 	return {
 		Ok = true,

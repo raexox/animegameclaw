@@ -230,22 +230,46 @@ function ShowroomController.Start()
 		call(Remotes.FunctionNames.UpgradeDisplayCase, "Upgraded!", "Upgrade failed.", ActiveFloor, ActiveCase)
 	end)
 
-	-- Prompts on the player's own plot
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
-		if player ~= LocalPlayer or prompt:GetAttribute("OwnerUserId") ~= LocalPlayer.UserId then
+		if player ~= LocalPlayer then
+			return
+		end
+		-- Any player can extract THEIR OWN money from any player's ATM
+		if prompt.Name == "AtmPrompt" then
+			call(Remotes.FunctionNames.WithdrawBank, "Withdrew cash!", "ATM is empty.")
+			return
+		end
+		if prompt:GetAttribute("OwnerUserId") ~= LocalPlayer.UserId then
 			return
 		end
 		local f, c = prompt:GetAttribute("FloorNumber"), prompt:GetAttribute("CaseIndex")
 		if prompt.Name == "ManageCasePrompt" then
-			ActiveFloor = tonumber(f) or 1
-			ActiveCase = tonumber(c) or 1
+			local floorNum = tonumber(f) or 1
+			local caseIdx = tonumber(c) or 1
+			-- If holding an unopened box Tool, place it directly onto this display slot
+			local char = LocalPlayer.Character
+			local held = if char then char:FindFirstChildOfClass("Tool") else nil
+			if held and held:GetAttribute("IsFigureBox") == true then
+				local instId = held:GetAttribute("InstanceId")
+				if type(instId) == "string" and instId ~= "" then
+					call(
+						Remotes.FunctionNames.PlaceFigure,
+						"Box placed! Opening soon...",
+						"Could not place box.",
+						floorNum,
+						caseIdx,
+						instId
+					)
+					return
+				end
+			end
+			ActiveFloor = floorNum
+			ActiveCase = caseIdx
 			if Controller.isOpen(CASE) then
 				refreshCase()
 			else
 				Controller.open(CASE)
 			end
-		elseif prompt.Name == "AtmPrompt" then
-			call(Remotes.FunctionNames.WithdrawBank, "Withdrew cash!", "ATM is empty.")
 		elseif prompt.Name == "ElevatorPrompt" then
 			local elevator = prompt:FindFirstAncestor("elevator")
 			if elevator then

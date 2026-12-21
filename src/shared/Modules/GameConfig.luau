@@ -14,7 +14,7 @@ export type TokenPack = {
 	Label: string,
 }
 
-export type UpgradeKey = "WalkSpeed" | "Income" | "ExpandBase"
+export type UpgradeKey = "WalkSpeed" | "Income" | "ExpandBase" | "BonusTryChance" | "BonusTryAmount"
 
 export type UpgradeDef = {
 	Key: UpgradeKey,
@@ -85,6 +85,24 @@ local GameConfig = {
 			MaxLevel = 108, -- 9 extra floors of 12; every floor is ~130 parts, so check performance before raising
 			PerLevel = 1,
 		},
+		{
+			Key = "BonusTryChance",
+			Name = "Extra Try Chance",
+			Description = "+1% chance for a machine to spawn with bonus tries (MVP: 0%)",
+			BaseCost = 3_000_000,
+			CostMultiplier = 1.55,
+			MaxLevel = 15,
+			PerLevel = 1,
+		},
+		{
+			Key = "BonusTryAmount",
+			Name = "Extra Try Amount",
+			Description = "+1 spontaneous bonus try when Extra Try triggers (MVP: +0)",
+			BaseCost = 3_000_000,
+			CostMultiplier = 3.2,
+			MaxLevel = 10,
+			PerLevel = 1,
+		},
 	} :: { UpgradeDef },
 
 	-- Rewards menu: unlocked by playtime, reset every 24 h (UTC day)
@@ -134,7 +152,8 @@ local GameConfig = {
 		ReturnCarryDuration = 0.85,
 		DropWindowMultiplier = 1.15, -- Max random drop time slightly exceeds return duration
 		SlipTellLeadSeconds = 0.2,
-		ChuteBounceRadius = 1.55,
+		ChuteDepositHalfSize = 1.55, -- guaranteed deposit if a slipped box collides with the chute rim (1.24 + margin)
+		ChuteBounceRadius = 1.85,
 		ChuteBounceChance = 0.3,
 		PityMissThreshold = 3,
 		PityVoltageBonus = 4,
@@ -223,6 +242,16 @@ end
 function GameConfig.GetWalkSpeed(data: { [string]: any }): number
 	local def = GameConfig.GetUpgrade("WalkSpeed") :: UpgradeDef
 	return GameConfig.BaseWalkSpeed + GameConfig.GetUpgradeLevel(data, "WalkSpeed") * def.PerLevel
+end
+
+function GameConfig.GetBonusTryChancePercent(data: { [string]: any }): number
+	local def = GameConfig.GetUpgrade("BonusTryChance") :: UpgradeDef
+	return math.min(def.MaxLevel, GameConfig.GetUpgradeLevel(data, "BonusTryChance")) * def.PerLevel
+end
+
+function GameConfig.GetBonusTryAmount(data: { [string]: any }): number
+	local def = GameConfig.GetUpgrade("BonusTryAmount") :: UpgradeDef
+	return math.min(def.MaxLevel, GameConfig.GetUpgradeLevel(data, "BonusTryAmount")) * def.PerLevel
 end
 
 function GameConfig.GetIncomeMultiplier(data: { [string]: any }): number
