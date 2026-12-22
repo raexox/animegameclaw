@@ -126,6 +126,8 @@ local function buildClawCabinetShell(
 
 	local art = ArtConfig.GetRosterArt(subRosterId)
 	local themed = art ~= nil and ArtKit.Has(art.Cabinet[1])
+	local extraH = if art and themed and art.ExtraHeight then art.ExtraHeight else 0
+	container:SetAttribute("ClawHeightOffset", extraH)
 	if art and themed then
 		-- Themed cabinet (e.g. art/blender/onepiece.py): painted wood, iron tinted by tier
 		for _, name in art.Cabinet do
@@ -135,11 +137,25 @@ local function buildClawCabinetShell(
 			Color = if tier.Id == "Normal" then art.IronColor else tier.PrimaryColor,
 		})
 		ArtKit.Place(art.ChuteBox, container, baseCF, { Transparency = 0.8, Shadow = false })
+		if art.Joystick and art.JoystickLocalPos then
+			local joyCF = baseCF * CFrame.new(art.JoystickLocalPos)
+			local joy = ArtKit.Place(art.Joystick, container, joyCF, { Name = "Joystick" })
+			if joy then
+				joy:SetAttribute("BaseCF", joyCF)
+			end
+		end
+		if art.DropButton and art.DropButtonLocalPos then
+			local btnCF = baseCF * CFrame.new(art.DropButtonLocalPos)
+			local btn = ArtKit.Place(art.DropButton, container, btnCF, { Name = "DropButton" })
+			if btn then
+				btn:SetAttribute("BaseCF", btnCF)
+			end
+		end
 		-- Warm light under the modelled ceiling lamp
 		local lamp = makePart({
 			Name = "LampLight",
 			Size = Vector3.new(1, 0.1, 1),
-			CFrame = baseCF * CFrame.new(0, 11.7, 0),
+			CFrame = baseCF * CFrame.new(0, 11.7 + extraH, 0),
 			Color = Color3.new(1, 1, 1),
 			Transparency = 1,
 			CanCollide = false,
@@ -181,12 +197,14 @@ local function buildClawCabinetShell(
 	-- Clear glossy panes use SmoothPlastic instead of Glass so SurfaceGui/BillboardGui text (like MachineInfo)
 	-- and particles behind the glass are never hidden by Roblox's Glass culling.
 	local glass = Color3.fromRGB(214, 244, 255)
+	local glassH = 7.6 + extraH
+	local glassY = 8.0 + extraH * 0.5
 	for _, g in
 		{
-			{ "GlassFront", Vector3.new(10.8, 7.6, 0.2), Vector3.new(0, 8.0, -4.1) },
-			{ "GlassBack", Vector3.new(10.8, 7.6, 0.2), Vector3.new(0, 8.0, 4.1) },
-			{ "GlassLeft", Vector3.new(0.2, 7.6, 7.8), Vector3.new(-5.6, 8.0, 0) },
-			{ "GlassRight", Vector3.new(0.2, 7.6, 7.8), Vector3.new(5.6, 8.0, 0) },
+			{ "GlassFront", Vector3.new(10.8, glassH, 0.2), Vector3.new(0, glassY, -4.1) },
+			{ "GlassBack", Vector3.new(10.8, glassH, 0.2), Vector3.new(0, glassY, 4.1) },
+			{ "GlassLeft", Vector3.new(0.2, glassH, 7.8), Vector3.new(-5.6, glassY, 0) },
+			{ "GlassRight", Vector3.new(0.2, glassH, 7.8), Vector3.new(5.6, glassY, 0) },
 		}
 	do
 		local pane = makePart({

@@ -154,7 +154,8 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		rig.Name = "ClawRig"
 		rig.Parent = plot.ClawFolder
 
-		local railCF = baseCF * CFrame.new(0, 11.4, 0)
+		local extraH = tonumber(plot.ClawFolder:GetAttribute("ClawHeightOffset")) or 0
+		local railCF = baseCF * CFrame.new(0, 11.4 + extraH, 0)
 		if not ArtKit.Place("Claw_Bridge", rig, railCF, { Name = "XRail", Shadow = false }) then
 			local rail = Instance.new("Part")
 			rail.Name = "XRail"
@@ -167,7 +168,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 			rail.Parent = rig
 		end
 
-		local carriageCF = baseCF * CFrame.new(0, 11.0, 0)
+		local carriageCF = baseCF * CFrame.new(0, 11.0 + extraH, 0)
 		if not ArtKit.Place("Claw_Carriage", rig, carriageCF, { Name = "Carriage" }) then
 			local carriage = Instance.new("Part")
 			carriage.Name = "Carriage"
@@ -191,7 +192,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
-		local headCF = baseCF * CFrame.new(0, BED_Y + prizeHeight + 2.05, 0) -- prongs clear the prizes (as ClawController)
+		local headCF = baseCF * CFrame.new(0, BED_Y + prizeHeight + 2.05 + extraH * 0.72, 0) -- prongs clear the prizes (as ClawController)
 		local headInst: Instance
 		-- Animated claw: hub + three hinged prongs (the client opens and closes them)
 		local placedHub: MeshPart? = nil

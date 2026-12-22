@@ -76,14 +76,33 @@ local function updateJoystickVisual(plot: Model?, inputX: number, inputZ: number
 
 	-- Rotate around the socket base: +Z leans away (+Z), +X leans screen-left (+X)
 	local pivotCF = baseCF * CFrame.Angles(JoyTiltZ, 0, -JoyTiltX)
-	local stick = joy:FindFirstChild("Stick") :: BasePart?
-	local knob = joy:FindFirstChild("Knob") :: BasePart?
-	if stick then
-		stick.CFrame = pivotCF * CFrame.new(0, 0.52, 0) * CFrame.Angles(0, 0, math.rad(90))
+	if joy:IsA("BasePart") then
+		joy:PivotTo(pivotCF)
 	end
-	if knob then
-		knob.CFrame = pivotCF * CFrame.new(0, 1.02, 0)
+end
+
+local function animateDropButtonPress(plot: Model?)
+	local clawFolder = if plot then plot:FindFirstChild("ClawMachine") else nil
+	local btn = if clawFolder then clawFolder:FindFirstChild("DropButton") else nil
+	if not btn or not btn:IsA("BasePart") then
+		return
 	end
+	local baseCF = btn:GetAttribute("BaseCF") :: CFrame?
+	if not baseCF then
+		return
+	end
+	local pressedCF = baseCF * CFrame.new(0, -0.16, 0)
+	local press = TweenService:Create(btn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		CFrame = pressedCF,
+	})
+	press:Play()
+	task.delay(0.16, function()
+		if btn.Parent then
+			TweenService:Create(btn, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				CFrame = baseCF,
+			}):Play()
+		end
+	end)
 end
 
 local View: ClawView.Refs? = nil
@@ -144,9 +163,19 @@ local function getPrizeAttr(name: string, default: number): number
 	return if boxes then (tonumber(boxes:GetAttribute(name)) or default) else default
 end
 
--- Aiming: prong tips clear the tops of the prizes
+local function getHeightOffset(): number
+	local plot = getPlotModel()
+	local clawFolder = if plot then plot:FindFirstChild("ClawMachine") else nil
+	return if clawFolder then (tonumber(clawFolder:GetAttribute("ClawHeightOffset")) or 0) else 0
+end
+
+local function getTopY(): number
+	return TOP_Y + getHeightOffset()
+end
+
+-- Aiming: prong tips clear the tops of the prizes (and sit higher on taller cabinets)
 local function getIdleHeadY(): number
-	return BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05
+	return BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05 + getHeightOffset() * 0.72
 end
 
 -- Carrying: the held prize's base clears the tops of the others
@@ -176,7 +205,7 @@ local function stepPendulum(
 	velX: number?,
 	velZ: number?
 )
-	local L = math.max(0.5, TOP_Y - (getIdleHeadY() + 0.45))
+	local L = math.max(0.5, getTopY() - (getIdleHeadY() + 0.45))
 	local k = stiffness or (32 / L)
 	local c = damping or 1.45
 	local clampedDt = math.min(dt, 0.05)
@@ -567,7 +596,8 @@ local function updateClawRigVisual(
 
 	local angX = swayAngX or 0
 	local angZ = swayAngZ or 0
-	local cableLen = math.max(0.25, TOP_Y - (headY + 0.45))
+	local topY = getTopY()
+	local cableLen = math.max(0.25, topY - (headY + 0.45))
 	local ox, oz = getSwayOffset(cableLen, angX, angZ)
 	local headX = carriageX + ox
 	local headZ = carriageZ + oz
@@ -579,10 +609,10 @@ local function updateClawRigVisual(
 	local hasProngs = rig:FindFirstChild("Prong1") ~= nil
 
 	if rail then
-		rail:PivotTo(baseCF * CFrame.new(0, 11.4, carriageZ))
+		rail:PivotTo(baseCF * CFrame.new(0, 11.4 + getHeightOffset(), carriageZ))
 	end
 	if carriage then
-		carriage:PivotTo(baseCF * CFrame.new(carriageX, TOP_Y, carriageZ))
+		carriage:PivotTo(baseCF * CFrame.new(carriageX, topY, carriageZ))
 	end
 	-- True pendulum arc: raising head slightly by L*(1 - cos(tilt)) keeps the cable length constant
 	local tiltMag = math.min(0.55, math.sqrt(angX * angX + angZ * angZ))
@@ -613,7 +643,7 @@ local function updateClawRigVisual(
 		end
 	end
 	if cable then
-		local topPos = (baseCF * CFrame.new(carriageX, TOP_Y - (if hasProngs then 0.6 else 0), carriageZ)).Position
+		local topPos = (baseCF * CFrame.new(carriageX, topY - (if hasProngs then 0.6 else 0), carriageZ)).Position
 		local botPos = (headCF * CFrame.new(0, if hasProngs then 0.78 else 0.45, 0)).Position
 		local span = topPos - botPos
 		local len = math.max(0.25, span.Magnitude)
@@ -1187,10 +1217,11 @@ local function triggerDrop()
 	end
 
 	IsDropping = true
+	animateDropButtonPress(getPlotModel())
 	if View then
 		SoundJuiceController.PopScale(View.Drop.root)
 	end
-	local cableLen = math.max(0.25, TOP_Y - (HeadY + 0.45))
+	local cableLen = math.max(0.25, getTopY() - (HeadY + 0.45))
 	local swayOffX, swayOffZ = getSwayOffset(cableLen, SwayAngleX, SwayAngleZ)
 
 	local dropRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.DropClaw) :: RemoteFunction

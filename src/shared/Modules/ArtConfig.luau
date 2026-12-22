@@ -32,12 +32,14 @@ ArtConfig.Assets = {
 	},
 	{
 		Name = "CA_OnePieceMachine",
-		AssetId = 91231043032203,
+		AssetId = 128232574075537,
 		Centres = {
-			Op_CabBody = { 0.0, -0.7, 2.8305 },
-			Op_CabFrame = { 0.0, -0.5504, 9.6441 },
-			Op_CabIron = { 0.0, -0.5706, 7.525 },
+			Op_CabBody = { 0.0, -0.7, 2.3 },
+			Op_CabFrame = { 0.0, -0.5504, 10.3891 },
+			Op_CabIron = { 0.0, -0.5706, 8.27 },
 			Op_ChuteBox = { -3.8, -2.5, 4.75 },
+			Op_Joystick = { 0.0, 0.0, 0.6001 }, -- relative to socket pivot (-3.3, -5.25, 4.05)
+			Op_DropButton = { 0.0, 0.0, 0.0305 }, -- relative to bezel pivot (0.45, -5.25, 4.05)
 		},
 	},
 	{
@@ -121,6 +123,11 @@ export type RosterArt = {
 	CaseIron: string, -- light-grey mesh: IronColor at level 1, then the case level's colour
 	CaseGlass: string,
 	CaseFigureY: number, -- top of the case's pedestal, where the figure stands
+	ExtraHeight: number?, -- extra vertical window/beam height above standard cabinet
+	Joystick: string?, -- separate mesh pivoted at its socket base
+	JoystickLocalPos: Vector3?, -- Roblox cabinet-local socket pivot
+	DropButton: string?, -- separate mesh for animated press on drop
+	DropButtonLocalPos: Vector3?, -- Roblox cabinet-local resting pivot
 }
 
 -- Machines with their own themed cabinet, prize crate and display case, by SubRosterId. Every other machine keeps the
@@ -138,6 +145,11 @@ ArtConfig.Rosters = {
 		CaseIron = "Op_CaseIron",
 		CaseGlass = "Op_CaseGlass",
 		CaseFigureY = 2.68,
+		ExtraHeight = 1.49, -- +20% taller window opening
+		Joystick = "Op_Joystick",
+		JoystickLocalPos = Vector3.new(3.3, 4.05, -5.25),
+		DropButton = "Op_DropButton",
+		DropButtonLocalPos = Vector3.new(-0.45, 4.05, -5.25),
 	},
 } :: { [string]: RosterArt }
 
