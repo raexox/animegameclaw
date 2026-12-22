@@ -53,6 +53,39 @@ local HoldRight = false
 local HoldUp = false
 local HoldDown = false
 
+-- Smooth arcade joystick visual tilt (radians, in cabinet space)
+local JoyTiltX = 0
+local JoyTiltZ = 0
+local JOY_MAX_TILT = math.rad(28)
+
+local function updateJoystickVisual(plot: Model?, inputX: number, inputZ: number, dt: number)
+	local clawFolder = if plot then plot:FindFirstChild("ClawMachine") else nil
+	local joy = if clawFolder then clawFolder:FindFirstChild("Joystick") else nil
+	if not joy then
+		return
+	end
+	local baseCF = joy:GetAttribute("BaseCF") :: CFrame?
+	if not baseCF then
+		return
+	end
+	local targetTiltX = math.clamp(inputX, -1, 1) * JOY_MAX_TILT
+	local targetTiltZ = math.clamp(inputZ, -1, 1) * JOY_MAX_TILT
+	local blend = math.min(1, dt * 18)
+	JoyTiltX += (targetTiltX - JoyTiltX) * blend
+	JoyTiltZ += (targetTiltZ - JoyTiltZ) * blend
+
+	-- Rotate around the socket base: +Z leans away (+Z), +X leans screen-left (+X)
+	local pivotCF = baseCF * CFrame.Angles(JoyTiltZ, 0, -JoyTiltX)
+	local stick = joy:FindFirstChild("Stick") :: BasePart?
+	local knob = joy:FindFirstChild("Knob") :: BasePart?
+	if stick then
+		stick.CFrame = pivotCF * CFrame.new(0, 0.52, 0) * CFrame.Angles(0, 0, math.rad(90))
+	end
+	if knob then
+		knob.CFrame = pivotCF * CFrame.new(0, 1.02, 0)
+	end
+end
+
 local View: ClawView.Refs? = nil
 local BaseCameraCF: CFrame? = nil
 local AimFolder: Folder? = nil
@@ -1353,6 +1386,7 @@ function ClawController.Start()
 		local baseCF = if plot then getCabinetBaseCF(plot) else nil
 		if plot and baseCF then
 			updateAimVisuals(plot, baseCF, hx, hz, HeadY, "aim")
+			updateJoystickVisual(plot, moveX, moveZ, dt)
 		end
 	end)
 end
