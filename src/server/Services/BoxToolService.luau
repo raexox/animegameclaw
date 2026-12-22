@@ -19,6 +19,22 @@ local ArtKit = require(script.Parent.Parent:WaitForChild("World"):WaitForChild("
 
 local BoxToolService = {}
 local Started = false
+local PendingToolIds: { [string]: boolean } = {} -- hides won box from hotbar until it finishes falling into the chute
+
+function BoxToolService.DelayTool(player: Player, instanceId: string, delaySeconds: number)
+	PendingToolIds[instanceId] = true
+	task.delay(math.max(0, delaySeconds), function()
+		PendingToolIds[instanceId] = nil
+		if not player.Parent then
+			return
+		end
+		local liveData = DataService.GetData(player)
+		if liveData then
+			BoxToolService.SyncPlayer(player, liveData)
+			BoxToolService.EquipBox(player, instanceId)
+		end
+	end)
+end
 
 local function isPlaced(data: DataService.PlayerData, instanceId: string): boolean
 	for _, floorMap in data.PlacedFigures do
@@ -178,7 +194,7 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 
 	local wanted: { [string]: boolean } = {}
 	for instId, item in data.Inventory do
-		if type(item) == "table" and item.Unopened == true and not isPlaced(data, instId) then
+		if type(item) == "table" and item.Unopened == true and not isPlaced(data, instId) and not PendingToolIds[instId] then
 			local fig = FigureConfig.GetById(item.FigureId)
 			if fig then
 				wanted[instId] = true

@@ -19,7 +19,7 @@ local BoxRevealConfig = {
 		BillboardWidth = 3.8, -- studs
 		BillboardHeight = 1.65, -- studs
 		FallbackBoxSize = Vector3.new(1.5, 1.5, 1.5),
-		GripOffset = CFrame.new(0, -0.68, 0.65), -- forward in front of the hand, sitting cleanly on top
+		GripOffset = CFrame.new(0, 0.55, -0.75), -- R6: +Y = out past hand, -Z = up above hand
 	},
 
 	-- Timing (seconds) for the display-slot unboxing sequence

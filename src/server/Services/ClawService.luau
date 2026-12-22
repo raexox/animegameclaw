@@ -578,6 +578,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 
 	local awardedFigure: FigureConfig.FigureDefinition? = nil
 	local newInstanceId: string? = nil
+	local depositRevealDelay: number? = nil
 	local isNewDiscovery = false
 	local grabbedBoxId: string? = nil
 	local baseCF = plot.MachineCF
@@ -617,6 +618,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			machine.BoxesRemaining = math.max(0, machine.BoxesRemaining - 1)
 			table.remove(boxes, closestIdx)
 			local destroyDelay = 1.43 + returnDuration + 0.45
+			depositRevealDelay = 1.43 + returnDuration + (if chuteBounceWin then 0.46 else 0.28)
 			task.delay(destroyDelay, function()
 				if boxPart and boxPart.Parent then
 					boxPart:Destroy()
@@ -645,10 +647,10 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		MissStreak[player] = (MissStreak[player] or 0) + 1
 	end
 
-	ShowroomService.PushState(player, data)
-	if newInstanceId then
-		BoxToolService.EquipBox(player, newInstanceId)
+	if newInstanceId and depositRevealDelay then
+		BoxToolService.DelayTool(player, newInstanceId, depositRevealDelay)
 	end
+	ShowroomService.PushState(player, data)
 
 	-- Note: hidden voltage and drop chance are intentionally omitted from the response
 	return {
