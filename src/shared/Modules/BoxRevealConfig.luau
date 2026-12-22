@@ -11,15 +11,15 @@ local BoxRevealConfig = {
 	-- Held box tool (deposited into Backpack / hotbar when you win a prize)
 	Tool = {
 		AutoEquipOnWin = false, -- true = immediately hold the box; false = put it in your hotbar/inventory
-		ToolScale = 1.0, -- visual scale multiplier for the held box model
+		ToolScale = 0.85, -- visual scale multiplier for the held box model
 		ShowRarity = true,
 		ShowRoster = true,
 		ShowCost = true,
-		BillboardOffsetY = 2.2, -- studs above the held box
-		BillboardWidth = 5.2, -- studs
-		BillboardHeight = 2.2, -- studs
+		BillboardOffsetY = 1.65, -- studs above the held box
+		BillboardWidth = 3.8, -- studs
+		BillboardHeight = 1.65, -- studs
 		FallbackBoxSize = Vector3.new(1.5, 1.5, 1.5),
-		GripOffset = CFrame.new(0, -0.45, -0.85),
+		GripOffset = CFrame.new(0, -0.68, 0.65), -- forward in front of the hand, sitting cleanly on top
 	},
 
 	-- Timing (seconds) for the display-slot unboxing sequence

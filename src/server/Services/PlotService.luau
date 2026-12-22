@@ -146,7 +146,7 @@ local function buildClawCabinetShell(
 		end
 		if art.DropButton and art.DropButtonLocalPos then
 			local btnCF = baseCF * CFrame.new(art.DropButtonLocalPos)
-			local btn = ArtKit.Place(art.DropButton, container, btnCF, { Name = "DropButton" })
+			local btn = ArtKit.Place(art.DropButton, container, btnCF, { Name = "DropButton", Scale = 0.96 })
 			if btn then
 				btn:SetAttribute("BaseCF", btnCF)
 			end

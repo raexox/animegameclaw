@@ -91,15 +91,23 @@ local function animateDropButtonPress(plot: Model?)
 	if not baseCF then
 		return
 	end
-	local pressedCF = baseCF * CFrame.new(0, -0.16, 0)
-	local press = TweenService:Create(btn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+	local origColor = btn:GetAttribute("OrigColor") :: Color3?
+	if not origColor then
+		origColor = btn.Color
+		btn:SetAttribute("OrigColor", origColor)
+	end
+	-- Slight downward press + split-second red flash (no dramatic size change)
+	local pressedCF = baseCF * CFrame.new(0, -0.09, 0)
+	local flashColor = Color3.fromRGB(255, 62, 72)
+	btn.Color = flashColor
+	TweenService:Create(btn, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		CFrame = pressedCF,
-	})
-	press:Play()
-	task.delay(0.16, function()
+	}):Play()
+	task.delay(0.18, function()
 		if btn.Parent then
-			TweenService:Create(btn, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				CFrame = baseCF,
+				Color = origColor,
 			}):Play()
 		end
 	end)
@@ -173,9 +181,11 @@ local function getTopY(): number
 	return TOP_Y + getHeightOffset()
 end
 
--- Aiming: prong tips clear the tops of the prizes (and sit higher on taller cabinets)
+-- Aiming: prong tips clear the tops of the prizes; rope shortened by 10% so the claw sits higher
 local function getIdleHeadY(): number
-	return BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05 + getHeightOffset() * 0.72
+	local baseIdle = BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05 + getHeightOffset() * 0.72
+	local ropeLen = math.max(0.25, getTopY() - (baseIdle + 0.45))
+	return baseIdle + ropeLen * 0.10
 end
 
 -- Carrying: the held prize's base clears the tops of the others
@@ -710,14 +720,63 @@ local function showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean)
 	end
 end
 
+local SavedJumpHeight: number? = nil
+local SavedJumpPower: number? = nil
+local PlayerControls: any = nil
+
+local function getPlayerControls(): any
+	if PlayerControls then
+		return PlayerControls
+	end
+	local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+	local pm = if ps then ps:FindFirstChild("PlayerModule") else nil
+	if pm then
+		local ok, mod = pcall(require, pm)
+		if ok and mod and mod.GetControls then
+			PlayerControls = mod:GetControls()
+		end
+	end
+	return PlayerControls
+end
+
 local function setCharacterFrozen(frozen: boolean)
 	local char = LocalPlayer.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	if not char or not hum then
 		return
 	end
-	hum.WalkSpeed = if frozen then 0 else (tonumber(LocalPlayer:GetAttribute("WalkSpeed")) or 16) -- set by ProgressionService
-	hum.JumpPower = if frozen then 0 else 50
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if frozen then
+		if SavedJumpHeight == nil then
+			SavedJumpHeight = hum.JumpHeight
+		end
+		if SavedJumpPower == nil then
+			SavedJumpPower = hum.JumpPower
+		end
+		hum.WalkSpeed = 0
+		hum.JumpPower = 0
+		hum.JumpHeight = 0
+		if hrp then
+			hrp.Anchored = true
+		end
+		local controls = getPlayerControls()
+		if controls and controls.Disable then
+			controls:Disable()
+		end
+	else
+		hum.WalkSpeed = tonumber(LocalPlayer:GetAttribute("WalkSpeed")) or 16 -- set by ProgressionService
+		hum.JumpPower = SavedJumpPower or 50
+		hum.JumpHeight = SavedJumpHeight or 7.2
+		SavedJumpHeight = nil
+		SavedJumpPower = nil
+		if hrp then
+			hrp.Anchored = false
+		end
+		local controls = getPlayerControls()
+		if controls and controls.Enable then
+			controls:Enable()
+		end
+	end
 	-- Hide the avatar locally so hats and accessories never poke into the cabinet shot
 	for _, part in char:GetDescendants() do
 		if part:IsA("BasePart") then

@@ -192,7 +192,9 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		cable.Material = Enum.Material.Metal
 		cable.Parent = rig
 
-		local headCF = baseCF * CFrame.new(0, BED_Y + prizeHeight + 2.05 + extraH * 0.72, 0) -- prongs clear the prizes (as ClawController)
+		local baseIdleY = BED_Y + prizeHeight + 2.05 + extraH * 0.72
+		local idleRopeLen = math.max(0.25, (11.0 + extraH) - (baseIdleY + 0.45))
+		local headCF = baseCF * CFrame.new(0, baseIdleY + idleRopeLen * 0.10, 0) -- rope shortened 10% (as ClawController)
 		local headInst: Instance
 		-- Animated claw: hub + three hinged prongs (the client opens and closes them)
 		local placedHub: MeshPart? = nil

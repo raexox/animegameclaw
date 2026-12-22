@@ -44,7 +44,7 @@ ArtConfig.Assets = {
 	},
 	{
 		Name = "CA_OnePieceCrate",
-		AssetId = 85014432110208,
+		AssetId = 75067281140644,
 		Centres = {
 			Op_Crate = { 0.0, -0.0249, -0.0724 },
 		},
