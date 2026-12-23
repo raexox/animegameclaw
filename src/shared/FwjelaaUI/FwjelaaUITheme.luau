@@ -236,28 +236,32 @@ Theme.Size = {
 	inputH = 56,
 	window = Vector2.new(760, 520), -- default window, design units
 	screenMargin = 16, -- gap kept between a window and the safe-area edge
-	hudButton = 64,
+	hudButton = 74, -- ~10% larger overhaul HUD launchers
 }
 
 ---------------------------------------------------------------------------
 -- Motion. All UI tweens take their numbers from here.
 ---------------------------------------------------------------------------
 Theme.Motion = {
-	openTime = 0.22,
-	openFrom = 0.86, -- window scale when it starts to open
+	openTime = 0.28,
+	openFrom = 0.9, -- window scale when it starts to open
+	openOffsetY = 68, -- slide up from below with a cartoonish bounce
 	openStyle = Enum.EasingStyle.Back,
 	openDirection = Enum.EasingDirection.Out,
-	closeTime = 0.12,
-	closeTo = 0.9,
+	closeTime = 0.14,
+	closeTo = 0.92,
+	closeOffsetY = 36,
 	closeStyle = Enum.EasingStyle.Quad,
 	closeDirection = Enum.EasingDirection.In,
 	dimTime = 0.18,
 	dimTransparency = 0.45, -- backdrop at rest when a menu is open
-	hoverScale = 1.04,
-	hoverTime = 0.1,
-	pressScale = 0.96,
-	pressTime = 0.05,
-	releaseTime = 0.16,
+	hoverScale = 1.05,
+	hoverTilt = -5, -- smooth hover tilt (degrees)
+	hoverTime = 0.14,
+	pressScale = 0.95,
+	pressTime = 0.06,
+	releaseTime = 0.18,
+	glistenTime = 0.42, -- diagonal shine sweep across button on hover/press
 	fillTime = 0.35, -- progress bars
 	toggleTime = 0.16,
 	glowTime = 0.8, -- claimable glow breathing half-period

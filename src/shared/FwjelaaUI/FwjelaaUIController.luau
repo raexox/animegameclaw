@@ -226,14 +226,18 @@ local function animate(entry: Entry, wantOpen: boolean)
 	local motion = window.motionScale
 	local previous = entry.tween
 	if previous then
-		previous:Cancel() -- leaves Scale where it is; we retarget from there
+		previous:Cancel() -- leaves Scale/Position where they are; we retarget from there
 	end
 	entry.tween = nil
 	local reduced = Theme.isReducedMotion()
+	local openPos = UDim2.fromScale(0.5, 0.5)
+	local startPos = UDim2.new(0.5, 0, 0.5, M.openOffsetY or 64)
+	local closePos = UDim2.new(0.5, 0, 0.5, M.closeOffsetY or 32)
 
 	if wantOpen then
 		if not window.root.Visible then
 			motion.Scale = if reduced then 1 else M.openFrom
+			window.root.Position = if reduced then openPos else startPos
 			window.root.Visible = true
 		end
 		for _, loop in window.loops do
@@ -241,19 +245,19 @@ local function animate(entry: Entry, wantOpen: boolean)
 		end
 		if reduced then
 			motion.Scale = 1
+			window.root.Position = openPos
 			return
 		end
 		local remaining = remainingFraction(motion.Scale, M.openFrom, 1)
-		local t = TweenService:Create(
-			motion,
-			TweenInfo.new(math.max(M.openTime * remaining, 0.05), M.openStyle, M.openDirection),
-			{ Scale = 1 }
-		)
+		local dur = math.max(M.openTime * math.max(remaining, 0.35), 0.12)
+		local t = TweenService:Create(motion, TweenInfo.new(dur, M.openStyle, M.openDirection), { Scale = 1 })
+		TweenService:Create(window.root, TweenInfo.new(dur, M.openStyle, M.openDirection), { Position = openPos }):Play()
 		entry.tween = t
 		t:Play()
 	else
 		local function finish()
 			window.root.Visible = false
+			window.root.Position = openPos
 			for _, loop in window.loops do
 				loop:Pause()
 			end
@@ -263,11 +267,10 @@ local function animate(entry: Entry, wantOpen: boolean)
 			return
 		end
 		local remaining = remainingFraction(motion.Scale, 1, M.closeTo)
-		local t = TweenService:Create(
-			motion,
-			TweenInfo.new(math.max(M.closeTime * remaining, 0.03), M.closeStyle, M.closeDirection),
-			{ Scale = M.closeTo }
-		)
+		local dur = math.max(M.closeTime * math.max(remaining, 0.35), 0.06)
+		local t = TweenService:Create(motion, TweenInfo.new(dur, M.closeStyle, M.closeDirection), { Scale = M.closeTo })
+		TweenService:Create(window.root, TweenInfo.new(dur, M.closeStyle, M.closeDirection), { Position = closePos })
+			:Play()
 		-- Rule: never hide on a cancelled tween (a reopen interrupted this close).
 		t.Completed:Connect(function(state: Enum.PlaybackState)
 			if state == Enum.PlaybackState.Completed and not entry.open then

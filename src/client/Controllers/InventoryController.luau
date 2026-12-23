@@ -15,7 +15,7 @@ local View: InventoryView.Refs? = nil
 
 function InventoryController.UpdateState(data: { [string]: any })
 	if View then
-		View.Tokens.Text = Format.Tokens(tonumber(data.Tokens) or 0)
+		View.Tokens.Text = "x" .. Format.Number(tonumber(data.Tokens) or 0)
 	end
 end
 
