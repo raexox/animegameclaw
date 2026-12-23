@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local ArtConfig = Shared.ArtConfig
+local MachineConfig = Shared.MachineConfig
 
 local ArtKit = {}
 
@@ -73,6 +74,9 @@ function ArtKit.Load()
 
 	local pending = 0
 	for _, asset in ArtConfig.Assets do
+		if asset.AssetId <= 0 then
+			continue
+		end
 		local complete = true
 		for name in asset.Centres do
 			complete = complete and Templates[name] ~= nil
@@ -87,6 +91,23 @@ function ArtKit.Load()
 	end
 	while pending > 0 do
 		task.wait()
+	end
+	-- The original tier uploads share the normal crate's UVs, but their mesh lacks the floor.
+	-- Reuse the closed geometry with each tier's own texture until those assets are re-exported.
+	local closedCrate = Templates.Op_Crate
+	if closedCrate then
+		for _, name in { "Op_Crate_Gold", "Op_Crate_Diamond", "Op_Crate_Cosmic" } do
+			local crate = Templates[name]
+			if crate and crate.MeshId == "rbxassetid://122546478498247" then
+				local texture = crate.TextureID
+				local size = crate.Size
+				local pivotOffset = crate.PivotOffset
+				crate:ApplyMesh(closedCrate)
+				crate.TextureID = texture
+				crate.Size = size
+				crate.PivotOffset = pivotOffset
+			end
+		end
 	end
 	folder.Parent = ReplicatedStorage
 end
@@ -149,6 +170,89 @@ function ArtKit.Place(name: string, parent: Instance, cf: CFrame, opts: PlaceOpt
 	end
 	part:PivotTo(cf)
 	part.Parent = parent
+	return part
+end
+
+-- Simple placeholder ParticleEmitter aura for non-Normal machine tiers (replace/tune VFX freely).
+function ArtKit.ApplyTierAura(target: BasePart, tierId: string?, rate: number?): ParticleEmitter?
+	local existing = target:FindFirstChild("TierAura")
+	if existing then
+		existing:Destroy()
+	end
+	local normalized = MachineConfig.NormalizeTierId(tierId)
+	if normalized == "Normal" then
+		return nil
+	end
+	local tier = MachineConfig.Tiers[normalized]
+	local att = Instance.new("Attachment")
+	att.Name = "TierAura"
+	att.Parent = target
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = "TierAuraParticles"
+	emitter.Color = ColorSequence.new(tier.PrimaryColor, tier.AccentColor)
+	emitter.LightEmission = 0.65
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.5, 0.45),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = NumberRange.new(0.65, 1.15)
+	emitter.Rate = rate or 14
+	emitter.Speed = NumberRange.new(0.6, 1.6)
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.Acceleration = Vector3.new(0, 1.8, 0)
+	emitter.LockedToPart = true
+	emitter.Parent = att
+	return emitter
+end
+
+-- Tints an untextured crate or capsule part to match its machine tier and attaches a placeholder tier aura.
+-- Textured crates should use dedicated Blender tier meshes via ArtKit.PlaceCrate (never runtime SurfaceAppearance,
+-- which triggers TexturePack upload rate limits in Studio).
+function ArtKit.ApplyCrateTier(part: BasePart, tierId: string?, rate: number?)
+	local normalized = MachineConfig.NormalizeTierId(tierId)
+	part:SetAttribute("TierId", normalized)
+	if normalized == "Normal" then
+		return
+	end
+	local tier = MachineConfig.Tiers[normalized]
+	if not (part:IsA("MeshPart") and part.TextureID ~= "") then
+		part.Color = tier.PrimaryColor
+		part.Material = Enum.Material.Metal
+		part.Reflectance = 0.25
+	end
+	ArtKit.ApplyTierAura(part, normalized, rate or 8)
+end
+
+-- Places a themed crate, preferring a dedicated Blender tier mesh (<base>_<Tier>) when present in ArtKit.
+-- Always attaches the placeholder tier aura for non-Normal tiers.
+function ArtKit.PlaceCrate(
+	baseCrateName: string,
+	tierId: string?,
+	parent: Instance,
+	cf: CFrame,
+	opts: PlaceOpts?,
+	auraRate: number?
+): MeshPart?
+	local normalized = MachineConfig.NormalizeTierId(tierId)
+	local tieredName = ArtConfig.GetTierCrateName(baseCrateName, normalized)
+	if normalized ~= "Normal" and ArtKit.Has(tieredName) then
+		local part = ArtKit.Place(tieredName, parent, cf, opts)
+		if part then
+			part:SetAttribute("TierId", normalized)
+			ArtKit.ApplyTierAura(part, normalized, auraRate or 8)
+		end
+		return part
+	end
+	local part = ArtKit.Place(baseCrateName, parent, cf, opts)
+	if part then
+		ArtKit.ApplyCrateTier(part, normalized, auraRate or 8)
+	end
 	return part
 end
 

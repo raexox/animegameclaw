@@ -551,6 +551,7 @@ def build_crate():
     hemp = iron("hemp", "#8A6A40", "#B8935E", "#DDBE8A", ao=0.85)
     hx, hy = 3.2, 3.1
     c = [M(box((hx * 2 - 0.9, hy * 2 - 0.9, 5.8), (0, 0, 2.95), bevel=0), dark, "x")]
+    crate_floor(c, hx, hy, red)
     # body: rails, posts, recessed plank panels
     frame_boards(c, hx, hy, 0.35, 0.7, 0.62, red, 0.07)
     frame_boards(c, hx, hy, 4.05, 0.6, 0.62, red, 0.07)
@@ -609,6 +610,11 @@ def build_crate():
     return c
 
 
+def crate_floor(parts, hx, hy, mat):
+    # Seat a solid wooden floor into the lower frame, covering the recessed opening.
+    parts.append(M(box((2 * (hx - 0.17), 2 * (hy - 0.17), 0.16), (0, 0, 0.12), bevel=0), mat, "x"))
+
+
 # ---------------------------------------------------------------- join, cull, unwrap, bake
 def select(ob):
     bpy.ops.object.select_all(action="DESELECT")
@@ -626,7 +632,7 @@ def join(name, parts):
     return ob
 
 
-def cull_hidden(ob, others=(), reach=0.35):
+def cull_hidden(ob, others=(), reach=0.35, keep_ground=False):
     """Delete faces nothing can see (glued or buried): every ray leaving them hits something close by."""
     verts, polys = [], []
     for o in (ob, *others):
@@ -650,7 +656,9 @@ def cull_hidden(ob, others=(), reach=0.35):
                     return True
         return False
 
-    dead = [f for f in bm.faces if not seen(f) or (f.normal.z < -0.9 and f.calc_center_median().z < 0.05)]
+    dead = [f for f in bm.faces if not seen(f) or (
+        not keep_ground and f.normal.z < -0.9 and f.calc_center_median().z < 0.05
+    )]
     bmesh.ops.delete(bm, geom=dead, context="FACES")
     bm.to_mesh(ob.data)
     bm.free()
@@ -762,7 +770,7 @@ def main():
     which = sys.argv[-1]
     if which == "crate":
         crate = join("Op_Crate", build_crate())
-        cull_hidden(crate, reach=0.2)
+        cull_hidden(crate, reach=0.2, keep_ground=True)
         shade(crate)
         set_mat(crate, bake_texture(crate, 1024))
         crate.data.transform(Matrix.Scale(CRATE_SCALE, 4) @ Matrix.Translation((0, 0, -CRATE_PIVOT)))

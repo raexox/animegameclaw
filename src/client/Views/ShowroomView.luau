@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
+local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
@@ -107,7 +108,16 @@ function ShowroomView.buildCase(name: string): CaseRefs
 end
 
 -- One spare figure: rarity pill, name, income, PLACE button (returned for the controller to wire)
-function ShowroomView.pickerRow(parent: Instance, order: number, fig: FigureConfig.FigureDefinition): C.Button
+function ShowroomView.pickerRow(
+	parent: Instance,
+	order: number,
+	fig: FigureConfig.FigureDefinition,
+	tierIdRaw: string?
+): C.Button
+	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
+	local tier = MachineConfig.Tiers[tierId]
+	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
 	local card = C.Card({
 		name = "Pick_" .. order,
 		size = UDim2.new(1, 0, 0, 84),
@@ -116,14 +126,15 @@ function ShowroomView.pickerRow(parent: Instance, order: number, fig: FigureConf
 		parent = parent,
 	})
 	FiguresView.rarityPill(fig.Rarity, { parent = card.content })
-	C.Text("title", fig.DisplayName, {
+	C.Text("title", tierPrefix .. fig.DisplayName, {
+		color = if tierId ~= "Normal" then tier.PrimaryColor else nil,
 		size = UDim2.new(1, -330, 0, 28),
 		position = UDim2.fromOffset(0, 32),
 		align = Enum.TextXAlignment.Left,
 		scaled = true,
 		parent = card.content,
 	})
-	C.Text("small", Format.CashPerSec(fig.BaseIncomePerSec), {
+	C.Text("small", Format.CashPerSec(income), {
 		color = Theme.Roles.go.top,
 		size = UDim2.fromOffset(150, 28),
 		anchor = Vector2.new(1, 0.5),

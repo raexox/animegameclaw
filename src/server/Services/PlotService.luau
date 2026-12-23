@@ -289,8 +289,15 @@ end
 
 local CASE_FIGURE_Y = 3.4 -- the standard case's trim, where figures stand
 
-local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureConfig.FigureDefinition, level: number)
+local function buildFigurePreview(
+	slotModel: Model,
+	slotCF: CFrame,
+	fig: FigureConfig.FigureDefinition,
+	level: number,
+	tierId: MachineConfig.TierId
+)
 	local rarity = FigureConfig.Rarities[fig.Rarity]
+	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
 	local figModel = Instance.new("Model")
 	figModel.Name = "FigurePreview"
 	figModel.Parent = slotModel
@@ -303,8 +310,11 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 		local body = ArtKit.Place("Fig_Chibi", figModel, figCF)
 		ArtKit.Place("Fig_ChibiOutfit", figModel, figCF, { Color = fig.AccentColor })
 		ArtKit.Place("Fig_ChibiHair", figModel, figCF, { Color = art.Hair })
+		if body then
+			ArtKit.ApplyTierAura(body, tierId, 14)
+		end
 		local glow = Instance.new("PointLight")
-		glow.Color = rarity.Color
+		glow.Color = if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
 		glow.Brightness = math.min(2.2, 0.6 + (rarity.Order * 0.2) + (level * 0.08))
 		glow.Range = 8
 		glow.Parent = body
@@ -370,12 +380,13 @@ local function buildFigurePreview(slotModel: Model, slotCF: CFrame, fig: FigureC
 		Parent = figModel,
 	})
 
-	-- Soft aura light scaling with rarity & case level
+	-- Soft aura light scaling with rarity & case level (and placeholder particle aura for non-Normal tiers)
 	local light = Instance.new("PointLight")
-	light.Color = rarity.Color
+	light.Color = if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
 	light.Brightness = math.min(2.2, 0.6 + (rarity.Order * 0.2) + (level * 0.08))
 	light.Range = 8
 	light.Parent = torso
+	ArtKit.ApplyTierAura(torso, tierId, 14)
 end
 
 -- Floating label (rich text): readable from the walkway, unlike text on a horizontal top face
@@ -408,21 +419,42 @@ local function billboard(adornee: BasePart, text: string, offsetY: number, color
 end
 
 -- Glass case and figure standing on a pad
-local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, level: number): Model
+local function buildCase(
+	slotCF: CFrame,
+	figure: FigureConfig.FigureDefinition,
+	level: number,
+	tierId: MachineConfig.TierId
+): Model
 	local model = Instance.new("Model")
 	model.Name = "Case"
-	-- A figure whose anime has its own art gets that anime's case
+	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	-- A figure whose anime has its own art gets that anime's case; metal bits match the figure's tier
 	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
 	local figureCF = slotCF
 	if art and ArtKit.Place(art.Case, model, slotCF) then
-		ArtKit.Place(art.CaseIron, model, slotCF, {
-			Color = if level >= 2 then getCaseTrimColor(level) else art.IronColor,
+		local ironColor = if tierId ~= "Normal"
+			then tier.PrimaryColor
+			elseif level >= 2 then getCaseTrimColor(level)
+			else art.IronColor
+		local iron = ArtKit.Place(art.CaseIron, model, slotCF, {
+			Color = ironColor,
+			Material = if tierId ~= "Normal" then Enum.Material.Metal else nil,
 		})
+		if iron and tierId ~= "Normal" then
+			iron.Reflectance = 0.25
+		end
 		ArtKit.Place(art.CaseGlass, model, slotCF, { Transparency = 0.85, Shadow = false })
 		figureCF = slotCF * CFrame.new(0, art.CaseFigureY - CASE_FIGURE_Y, 0)
 	else
 		ArtKit.Place("Case_Base", model, slotCF)
-		ArtKit.Place("Case_Trim", model, slotCF, { Color = getCaseTrimColor(level) })
+		local trimColor = if tierId ~= "Normal" then tier.PrimaryColor else getCaseTrimColor(level)
+		local trim = ArtKit.Place("Case_Trim", model, slotCF, {
+			Color = trimColor,
+			Material = if tierId ~= "Normal" then Enum.Material.Metal else nil,
+		})
+		if trim and tierId ~= "Normal" then
+			trim.Reflectance = 0.25
+		end
 		local caseGlass = ArtKit.Place("Case_Glass", model, slotCF, {
 			Material = Enum.Material.SmoothPlastic,
 			Transparency = 0.78,
@@ -442,36 +474,51 @@ local function buildCase(slotCF: CFrame, figure: FigureConfig.FigureDefinition, 
 		CanCollide = false,
 		Parent = model,
 	})
-	buildFigurePreview(model, figureCF, figure, level)
+	buildFigurePreview(model, figureCF, figure, level, tierId)
 	model.WorldPivot = slotCF
 	model:ScaleTo(CASE_SCALE)
 
 	local rarity = FigureConfig.Rarities[figure.Rarity]
-	local rate = math.floor(figure.BaseIncomePerSec * GameConfig.GetCaseLevelIncomeMultiplier(level) + 0.5)
+	local rate = math.floor(
+		figure.BaseIncomePerSec
+			* MachineConfig.GetTierIncomeMultiplier(tierId)
+			* GameConfig.GetCaseLevelIncomeMultiplier(level)
+			+ 0.5
+	)
+	local titleLine = if tierId ~= "Normal"
+		then ("%s %s"):format(tier.DisplayName, figure.DisplayName)
+		else figure.DisplayName
 	billboard(
 		collider,
-		("%s\nLv.%d • %s"):format(figure.DisplayName, level, Format.CashPerSec(rate)),
+		("%s\nLv.%d • %s"):format(titleLine, level, Format.CashPerSec(rate)),
 		CASE_SCALE * 4.8 + 1.6,
-		rarity.Color
+		if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
 	)
 	return model
 end
 
-local function buildClosedBoxOnPad(slotCF: CFrame, figure: FigureConfig.FigureDefinition): Model
+local function buildClosedBoxOnPad(
+	slotCF: CFrame,
+	figure: FigureConfig.FigureDefinition,
+	tierId: MachineConfig.TierId
+): Model
 	local model = Instance.new("Model")
 	model.Name = "UnopenedBox"
 	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
 	local boxCF = slotCF * CFrame.new(0, 1.35, 0)
 	local placed: BasePart? = nil
+	local boxTop: BasePart? = nil
+	local usedTieredCrate = false
 	if art and ArtKit.Has(art.Crate) then
-		placed = ArtKit.Place(art.Crate, model, boxCF, { Name = "BoxBody" })
+		placed = ArtKit.PlaceCrate(art.Crate, tierId, model, boxCF, { Name = "BoxBody" }, 10)
+		usedTieredCrate = placed ~= nil
 	end
 	if not placed then
 		local accent = MachineConfig.GetAccentColor(figure.PoolId, figure.SubRosterId)
 		local cap = ArtKit.Place("Capsule_Bottom", model, boxCF, { Name = "BoxBody" })
 		if cap then
 			placed = cap
-			ArtKit.Place("Capsule_Top", model, boxCF, { Name = "BoxTop", Color = accent })
+			boxTop = ArtKit.Place("Capsule_Top", model, boxCF, { Name = "BoxTop", Color = accent })
 		else
 			local rarity = FigureConfig.Rarities[figure.Rarity]
 			placed = makePart({
@@ -483,6 +530,15 @@ local function buildClosedBoxOnPad(slotCF: CFrame, figure: FigureConfig.FigureDe
 				Parent = model,
 			})
 		end
+	end
+	if placed and not usedTieredCrate then
+		ArtKit.ApplyCrateTier(placed, tierId, 10)
+	end
+	if boxTop and tierId ~= "Normal" then
+		local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+		boxTop.Color = tier.PrimaryColor
+		boxTop.Material = Enum.Material.Metal
+		boxTop.Reflectance = 0.25
 	end
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
@@ -504,10 +560,12 @@ local function fillPad(
 	level: number,
 	unopened: boolean?,
 	floorNumber: number?,
-	caseIndex: number?
+	caseIndex: number?,
+	tierIdRaw: string?
 )
+	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
 	local stateTag = if unopened then "box" else "open"
-	local key = if figure then ("%s|%d|%s"):format(figure.Id, level, stateTag) else "empty|" .. level
+	local key = if figure then ("%s|%d|%s|%s"):format(figure.Id, level, stateTag, tierId) else "empty|" .. level
 	if pad.Key == key then
 		return
 	end
@@ -517,10 +575,13 @@ local function fillPad(
 		pad.Content = nil
 	end
 	if figure then
-		local content = if unopened then buildClosedBoxOnPad(pad.SlotCF, figure) else buildCase(pad.SlotCF, figure, level)
+		local content = if unopened
+			then buildClosedBoxOnPad(pad.SlotCF, figure, tierId)
+			else buildCase(pad.SlotCF, figure, level, tierId)
 		content:SetAttribute("FloorNumber", floorNumber or 1)
 		content:SetAttribute("CaseIndex", caseIndex or 1)
 		content:SetAttribute("IsUnopenedBox", unopened == true)
+		content:SetAttribute("TierId", tierId)
 		content:SetAttribute("SlotCF", pad.SlotCF)
 		content:SetAttribute("FullScale", if unopened then 1.45 else CASE_SCALE)
 		content.Parent = plot.ShowroomFolder
@@ -530,9 +591,10 @@ local function fillPad(
 			pad.Prompt.ActionText = "Opening..."
 			pad.Prompt.ObjectText = "Unboxing Box"
 		else
+			local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 			pad.Label.Text = "MANAGE\nLv." .. level
 			pad.Prompt.ActionText = "Manage Case"
-			pad.Prompt.ObjectText = ("%s (Lv.%d)"):format(figure.DisplayName, level)
+			pad.Prompt.ObjectText = ("%s%s (Lv.%d)"):format(tierPrefix, figure.DisplayName, level)
 		end
 	else
 		pad.Label.Text = if level > 1 then "PLACE\nLv." .. level else "PLACE\nFIGURE"
@@ -912,7 +974,8 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 				math.max(1, levels[tostring(caseIndex)] or 1),
 				if item then item.Unopened == true else false,
 				floorNumber,
-				caseIndex
+				caseIndex,
+				if item then item.TierId else nil
 			)
 		end
 	end

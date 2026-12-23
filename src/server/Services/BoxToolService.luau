@@ -49,9 +49,20 @@ local function isPlaced(data: DataService.PlayerData, instanceId: string): boole
 	return false
 end
 
-local function makeBillboard(handle: BasePart, rarityName: string, rarityColor: Color3, rosterName: string, costText: string)
+local function makeBillboard(
+	handle: BasePart,
+	rarityName: string,
+	rarityColor: Color3,
+	rosterName: string,
+	costText: string,
+	tierId: MachineConfig.TierId
+)
 	local cfg = BoxRevealConfig.Tool
 	local lines: { string } = {}
+	if tierId ~= "Normal" then
+		local tier = MachineConfig.Tiers[tierId]
+		table.insert(lines, ('<font color="#%s">%s</font>'):format(tier.PrimaryColor:ToHex(), tier.DisplayName:upper()))
+	end
 	if cfg.ShowRarity then
 		table.insert(lines, ('<font color="#%s">%s</font>'):format(rarityColor:ToHex(), rarityName:upper()))
 	end
@@ -108,14 +119,18 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 	local rarity = FigureConfig.Rarities[fig.Rarity]
 	local poolId = (item.PoolId or fig.PoolId) :: MachineConfig.PoolId
 	local subRosterId = item.SubRosterId or fig.SubRosterId
+	local tierId = MachineConfig.NormalizeTierId(item.TierId)
+	local tier = MachineConfig.Tiers[tierId]
+	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
 	local rosterName = MachineConfig.GetMachineDisplayName(poolId, subRosterId)
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
-	local costText = Format.Cash(fig.SellValue)
+	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
+	local costText = Format.Cash(sellValue)
 	local scale = BoxRevealConfig.Tool.ToolScale
 
 	local tool = Instance.new("Tool")
-	tool.Name = ("%s %s Box"):format(rarity.DisplayName, rosterName)
-	tool.ToolTip = ("%s • %s • %s"):format(rarity.DisplayName, rosterName, costText)
+	tool.Name = ("%s%s %s Box"):format(tierPrefix, rarity.DisplayName, rosterName)
+	tool.ToolTip = ("%s%s • %s • %s"):format(tierPrefix, rarity.DisplayName, rosterName, costText)
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
 	tool.Grip = BoxRevealConfig.Tool.GripOffset
@@ -124,14 +139,18 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 	tool:SetAttribute("FigureId", fig.Id)
 	tool:SetAttribute("PoolId", poolId)
 	tool:SetAttribute("SubRosterId", subRosterId or "")
+	tool:SetAttribute("TierId", tierId)
 	tool:SetAttribute("Rarity", fig.Rarity)
 	tool:SetAttribute("RosterName", rosterName)
-	tool:SetAttribute("BoxCost", fig.SellValue)
+	tool:SetAttribute("BoxCost", sellValue)
 
 	local art = ArtConfig.GetRosterArt(subRosterId)
 	local handle: BasePart? = nil
+	local boxTop: BasePart? = nil
+	local usedTieredCrate = false
 	if art and ArtKit.Has(art.Crate) then
-		handle = ArtKit.Place(art.Crate, tool, CFrame.identity, { Name = "Handle" })
+		handle = ArtKit.PlaceCrate(art.Crate, tierId, tool, CFrame.identity, { Name = "Handle", Scale = scale }, 8)
+		usedTieredCrate = handle ~= nil
 	end
 	if not handle then
 		local cap = ArtKit.Place("Capsule_Bottom", tool, CFrame.identity, { Name = "Handle" })
@@ -139,6 +158,7 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 			handle = cap
 			local top = ArtKit.Place("Capsule_Top", tool, CFrame.identity, { Name = "BoxTop", Color = accent })
 			if top then
+				boxTop = top
 				if scale ~= 1.0 then
 					top.Size *= scale
 				end
@@ -159,13 +179,25 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 	if h.Name ~= "Handle" then
 		h.Name = "Handle"
 	end
-	if art and scale ~= 1.0 then
+	if art and not usedTieredCrate and scale ~= 1.0 then
 		h.Size *= scale
+	end
+	if usedTieredCrate then
+		-- The grip is in Handle space: the chest's rear face meets the palm.
+		tool.Grip = CFrame.new(0, -0.08, h.Size.Z / 2 + 0.03)
 	end
 	h.Anchored = false
 	h.CanCollide = false
 	h.Massless = true
-	makeBillboard(h, rarity.DisplayName, rarity.Color, rosterName, costText)
+	if not usedTieredCrate then
+		ArtKit.ApplyCrateTier(h, tierId, 8)
+	end
+	if boxTop and tierId ~= "Normal" then
+		boxTop.Color = tier.PrimaryColor
+		boxTop.Material = Enum.Material.Metal
+		boxTop.Reflectance = 0.25
+	end
+	makeBillboard(h, rarity.DisplayName, rarity.Color, rosterName, costText, tierId)
 
 	return tool
 end

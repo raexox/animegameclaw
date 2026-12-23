@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
+local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
@@ -55,7 +56,13 @@ local function isInstancePlaced(data: { [string]: any }, instanceId: string): bo
 	return false
 end
 
-local function wireAction(button: C.Button, instanceId: string, fig: FigureConfig.FigureDefinition, placed: boolean)
+local function wireAction(
+	button: C.Button,
+	instanceId: string,
+	fig: FigureConfig.FigureDefinition,
+	placed: boolean,
+	tierId: MachineConfig.TierId
+)
 	if placed then
 		button.setRole("done")
 		button.setText("PLACED")
@@ -70,7 +77,8 @@ local function wireAction(button: C.Button, instanceId: string, fig: FigureConfi
 			end
 		end)
 	else
-		local sellText = "SELL " .. Format.Cash(fig.SellValue)
+		local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
+		local sellText = "SELL " .. Format.Cash(sellValue)
 		button.setText(sellText)
 		button.setCallback(function()
 			button.setEnabled(false)
@@ -101,12 +109,16 @@ function FiguresController.Refresh()
 		end
 	end
 
-	local items: { { InstanceId: string, Fig: FigureConfig.FigureDefinition } } = {}
+	local items: { { InstanceId: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
 	for instanceId, entry in data.Inventory or {} do
 		if type(entry) == "table" and type(entry.FigureId) == "string" then
 			local fig = FigureConfig.GetById(entry.FigureId)
 			if fig then
-				table.insert(items, { InstanceId = tostring(instanceId), Fig = fig })
+				table.insert(items, {
+					InstanceId = tostring(instanceId),
+					Fig = fig,
+					TierId = MachineConfig.NormalizeTierId(entry.TierId),
+				})
 			end
 		end
 	end
@@ -116,14 +128,19 @@ function FiguresController.Refresh()
 		if rA ~= rB then
 			return rA > rB
 		end
+		local tA = MachineConfig.Tiers[a.TierId].Order
+		local tB = MachineConfig.Tiers[b.TierId].Order
+		if tA ~= tB then
+			return tA > tB
+		end
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
 
 	view.Window.setTitle(("My Figures (%d)"):format(#items))
 	view.Empty.Visible = #items == 0
 	for idx, item in items do
-		local button = FiguresView.card(view.Grid, idx, item.Fig)
-		wireAction(button, item.InstanceId, item.Fig, isInstancePlaced(data, item.InstanceId))
+		local button = FiguresView.card(view.Grid, idx, item.Fig, item.TierId)
+		wireAction(button, item.InstanceId, item.Fig, isInstancePlaced(data, item.InstanceId), item.TierId)
 	end
 end
 

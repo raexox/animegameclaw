@@ -15,6 +15,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local BoxRevealConfig = Shared.BoxRevealConfig
 local FigureConfig = Shared.FigureConfig
+local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 
 local SoundJuiceController = require(script.Parent:WaitForChild("SoundJuiceController"))
@@ -78,8 +79,11 @@ local function playRevealSequence(payload: { [string]: any })
 	local caseIdx = tonumber(payload.CaseIndex) or 1
 	local figId = tostring(payload.FigureId or "")
 	local fig = FigureConfig.GetById(figId)
+	local tierId = MachineConfig.NormalizeTierId(if type(payload.TierId) == "string" then payload.TierId else nil)
 	local rarityColor = BoxRevealConfig.Vfx.DefaultColor
-	if BoxRevealConfig.Vfx.UseRarityColor and fig then
+	if tierId ~= "Normal" then
+		rarityColor = MachineConfig.Tiers[tierId].PrimaryColor
+	elseif BoxRevealConfig.Vfx.UseRarityColor and fig then
 		local rarity = FigureConfig.Rarities[fig.Rarity]
 		if rarity then
 			rarityColor = rarity.Color

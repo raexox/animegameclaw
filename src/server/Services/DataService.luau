@@ -17,6 +17,7 @@ export type InventoryItem = {
 	Unopened: boolean?, -- true while still boxed in hotbar/on pad before reveal finishes
 	PoolId: MachineConfig.PoolId?,
 	SubRosterId: string?,
+	TierId: MachineConfig.TierId?, -- machine tier this crate/figure came from (nil = "Normal")
 }
 
 export type MachineState = {

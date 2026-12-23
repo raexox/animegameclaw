@@ -8,6 +8,7 @@ local BoxRevealConfig = Shared.BoxRevealConfig
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
+local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 
 local Services = script.Parent
@@ -60,7 +61,8 @@ function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): numb
 				if fig then
 					local level = math.max(1, floorLevels[caseKey] or 1)
 					local mult = GameConfig.GetCaseLevelIncomeMultiplier(level)
-					total += fig.BaseIncomePerSec * mult
+					local tierMult = MachineConfig.GetTierIncomeMultiplier(item.TierId)
+					total += fig.BaseIncomePerSec * tierMult * mult
 				end
 			end
 		end
@@ -145,6 +147,7 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 				FigureId = fig.Id,
 				PoolId = item.PoolId or fig.PoolId,
 				SubRosterId = item.SubRosterId or fig.SubRosterId,
+				TierId = MachineConfig.NormalizeTierId(item.TierId),
 				Level = math.max(1, data.CaseLevels[floorKey][caseKey] or 1),
 				OpenDelay = timing.OpenDelaySeconds,
 				ShakeDuration = timing.ShakeDuration,

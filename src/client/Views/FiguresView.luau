@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
+local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
@@ -62,23 +63,33 @@ end
 
 -- One figure card: rarity pill (colour + name, never colour alone), name, income, and an action button
 -- the controller configures. Returns the button.
-function FiguresView.card(parent: Instance, order: number, fig: FigureConfig.FigureDefinition): C.Button
+function FiguresView.card(
+	parent: Instance,
+	order: number,
+	fig: FigureConfig.FigureDefinition,
+	tierIdRaw: string?
+): C.Button
 	local rarity = FigureConfig.Rarities[fig.Rarity]
+	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
+	local tier = MachineConfig.Tiers[tierId]
+	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
 	local card = C.Card({
 		name = "Card_" .. order,
 		size = UDim2.fromOffset(CARD.X, CARD.Y),
-		featured = rarity.Order >= 4,
+		featured = rarity.Order >= 4 or tierId ~= "Normal",
 		layoutOrder = order,
 		parent = parent,
 	})
 	FiguresView.rarityPill(fig.Rarity, { layoutOrder = 1, parent = card.content })
-	C.Text("title", fig.DisplayName, {
+	C.Text("title", tierPrefix .. fig.DisplayName, {
+		color = if tierId ~= "Normal" then tier.PrimaryColor else nil,
 		size = UDim2.new(1, 0, 0, 56),
 		wrap = true,
 		layoutOrder = 2,
 		parent = card.content,
 	})
-	C.Text("small", Format.CashPerSec(fig.BaseIncomePerSec), {
+	C.Text("small", Format.CashPerSec(income), {
 		color = Theme.Roles.go.top,
 		size = UDim2.new(1, 0, 0, 22),
 		layoutOrder = 3,

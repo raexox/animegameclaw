@@ -49,6 +49,29 @@ ArtConfig.Assets = {
 			Op_Crate = { 0.0, -0.0249, -0.0724 },
 		},
 	},
+	-- Dedicated Blender tier crates (art/blender/tier_crates.py -> art/export/CA_OnePieceCrate_<Tier>.glb).
+	-- Paste the uploaded AssetId here after importing; until then ArtKit falls back to runtime tinting Op_Crate.
+	{
+		Name = "CA_OnePieceCrate_Gold",
+		AssetId = 73552521543715,
+		Centres = {
+			Op_Crate_Gold = { 0.0, -0.0249, -0.0724 },
+		},
+	},
+	{
+		Name = "CA_OnePieceCrate_Diamond",
+		AssetId = 80926246467074,
+		Centres = {
+			Op_Crate_Diamond = { 0.0, -0.0249, -0.0724 },
+		},
+	},
+	{
+		Name = "CA_OnePieceCrate_Cosmic",
+		AssetId = 111809820825826,
+		Centres = {
+			Op_Crate_Cosmic = { 0.0, -0.0249, -0.0724 },
+		},
+	},
 	{
 		Name = "CA_OnePieceCase",
 		AssetId = 105441108909661,
@@ -155,6 +178,13 @@ ArtConfig.Rosters = {
 
 function ArtConfig.GetRosterArt(subRosterId: string?): RosterArt?
 	return if subRosterId then ArtConfig.Rosters[subRosterId] else nil
+end
+
+function ArtConfig.GetTierCrateName(baseCrateName: string, tierId: string?): string
+	if tierId and tierId ~= "Normal" then
+		return baseCrateName .. "_" .. tierId
+	end
+	return baseCrateName
 end
 
 -- Figures with finished Blender art (CA_Figure chibi kit). Every other figure keeps the placeholder until

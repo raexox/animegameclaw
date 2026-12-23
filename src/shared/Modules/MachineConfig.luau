@@ -312,6 +312,26 @@ function MachineConfig.GetRosterGroups(): { RosterGroup }
 	return groups
 end
 
+function MachineConfig.NormalizeTierId(tierId: string?): TierId
+	if tierId and (MachineConfig.Tiers :: { [string]: TierConfig })[tierId] then
+		return tierId :: TierId
+	end
+	return "Normal"
+end
+
+function MachineConfig.GetTierIncomeMultiplier(tierId: string?): number
+	local tier = MachineConfig.Tiers[MachineConfig.NormalizeTierId(tierId)]
+	return if tier then tier.IncomeAuraMultiplier else 1.0
+end
+
+function MachineConfig.GetFigureIncome(baseIncomePerSec: number, tierId: string?): number
+	return math.floor((baseIncomePerSec * MachineConfig.GetTierIncomeMultiplier(tierId)) + 0.5)
+end
+
+function MachineConfig.GetFigureSellValue(baseSellValue: number, tierId: string?): number
+	return math.floor((baseSellValue * MachineConfig.GetTierIncomeMultiplier(tierId)) + 0.5)
+end
+
 -- Minimum tries guaranteed on any machine: strictly more than 2 over max BoxCount (i.e. BoxCount + 3)
 function MachineConfig.GetBaseTries(tierId: TierId): number
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal

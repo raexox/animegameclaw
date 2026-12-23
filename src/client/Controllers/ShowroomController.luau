@@ -11,6 +11,7 @@ local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
+local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
@@ -82,10 +83,18 @@ local function refreshCase()
 	view.Window.setTitle(("Case #%d \u{2022} Floor %d"):format(ActiveCase, ActiveFloor))
 	view.Level.Text = "LV." .. level
 
-	local placedFig = placedId and inv[placedId] and FigureConfig.GetById(inv[placedId].FigureId)
+	local placedEntry = placedId and inv[placedId]
+	local placedFig = placedEntry and FigureConfig.GetById(placedEntry.FigureId)
 	if placedFig then
-		local rate = math.floor(placedFig.BaseIncomePerSec * GameConfig.GetCaseLevelIncomeMultiplier(level) + 0.5)
-		view.Name.Text = placedFig.DisplayName
+		local tierId = MachineConfig.NormalizeTierId(placedEntry.TierId)
+		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
+		local rate = math.floor(
+			placedFig.BaseIncomePerSec
+				* MachineConfig.GetTierIncomeMultiplier(tierId)
+				* GameConfig.GetCaseLevelIncomeMultiplier(level)
+				+ 0.5
+		)
+		view.Name.Text = tierPrefix .. placedFig.DisplayName
 		view.Income.Text = "Earning " .. Format.CashPerSec(rate)
 	else
 		view.Name.Text = "Empty Case"
@@ -112,13 +121,17 @@ local function refreshCase()
 			child:Destroy()
 		end
 	end
-	local spare: { { Id: string, Fig: FigureConfig.FigureDefinition } } = {}
+	local spare: { { Id: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
 	for instId, entry in inv do
 		local id = tostring(instId)
 		if type(entry) == "table" and type(entry.FigureId) == "string" and not isPlacedAnywhere(data, id) then
 			local fig = FigureConfig.GetById(entry.FigureId)
 			if fig then
-				table.insert(spare, { Id = id, Fig = fig })
+				table.insert(spare, {
+					Id = id,
+					Fig = fig,
+					TierId = MachineConfig.NormalizeTierId(entry.TierId),
+				})
 			end
 		end
 	end
@@ -127,11 +140,15 @@ local function refreshCase()
 		if rA ~= rB then
 			return rA > rB
 		end
+		local tA, tB = MachineConfig.Tiers[a.TierId].Order, MachineConfig.Tiers[b.TierId].Order
+		if tA ~= tB then
+			return tA > tB
+		end
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
 	view.Empty.Visible = #spare == 0
 	for i, item in spare do
-		local button = ShowroomView.pickerRow(view.Picker, i, item.Fig)
+		local button = ShowroomView.pickerRow(view.Picker, i, item.Fig, item.TierId)
 		if i == 1 and not placedFig then
 			button.setRole("go")
 		end

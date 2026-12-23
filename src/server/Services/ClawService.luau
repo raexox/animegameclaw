@@ -131,9 +131,10 @@ local function makeBoxPart(
 	boxId: string,
 	worldCF: CFrame,
 	accentColor: Color3,
-	art: ArtConfig.RosterArt?
+	art: ArtConfig.RosterArt?,
+	tierId: MachineConfig.TierId
 ): BasePart
-	local crate = if art then ArtKit.Place(art.Crate, parent, worldCF, { Name = boxId }) else nil
+	local crate = if art then ArtKit.PlaceCrate(art.Crate, tierId, parent, worldCF, { Name = boxId }, 8) else nil
 	if art and crate then
 		crate:SetAttribute("BoxId", boxId)
 		return crate
@@ -141,7 +142,14 @@ local function makeBoxPart(
 	local part: BasePart = ArtKit.Place("Capsule_Bottom", parent, worldCF, { Name = boxId })
 		or BuildKit.ball(parent, boxId, BOX_SIZE.X, worldCF, accentColor, { Collide = false })
 	part:SetAttribute("BoxId", boxId)
-	ArtKit.Place("Capsule_Top", part, worldCF, { Color = accentColor })
+	local top = ArtKit.Place("Capsule_Top", part, worldCF, { Color = accentColor })
+	ArtKit.ApplyCrateTier(part, tierId, 8)
+	if top and tierId ~= "Normal" then
+		local tier = MachineConfig.Tiers[MachineConfig.NormalizeTierId(tierId)]
+		top.Color = tier.PrimaryColor
+		top.Material = Enum.Material.Metal
+		top.Reflectance = 0.25
+	end
 	return part
 end
 
@@ -376,7 +384,7 @@ function ClawService.RespawnBoxes(player: Player)
 
 		local worldCF = getRestCF(baseCF, localX, localZ, art)
 		local boxId = "Box_" .. tostring(i) .. "_" .. HttpService:GenerateGUID(false):sub(1, 6)
-		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art)
+		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art, machine.TierId)
 		table.insert(list, {
 			Id = boxId,
 			LocalX = localX,
@@ -636,6 +644,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 				Unopened = true,
 				PoolId = machine.PoolId,
 				SubRosterId = machine.SubRosterId,
+				TierId = machine.TierId,
 			}
 			if not data.DiscoveredFigures[rolled.Id] then
 				data.DiscoveredFigures[rolled.Id] = true
@@ -668,6 +677,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		LandLocalZ = landLocalZ,
 		FigureId = if awardedFigure then awardedFigure.Id else nil,
 		InstanceId = newInstanceId,
+		TierId = machine.TierId,
 		IsNewDiscovery = isNewDiscovery,
 		BoxesRemaining = machine.BoxesRemaining,
 		TriesRemaining = machine.TriesRemaining,
@@ -737,18 +747,21 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 		return { Ok = false, Error = "Unknown figure definition." }
 	end
 
+	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, item.TierId)
+	local tierId = MachineConfig.NormalizeTierId(item.TierId)
+	local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 	data.Inventory[instanceId] = nil
-	data.Cash += fig.SellValue
-	data.TotalCashEarned += fig.SellValue
+	data.Cash += sellValue
+	data.TotalCashEarned += sellValue
 
 	ShowroomService.PushState(player, data)
 
 	return {
 		Ok = true,
-		SoldFor = fig.SellValue,
+		SoldFor = sellValue,
 		DisplayName = fig.DisplayName,
 		NewCash = data.Cash,
-		Message = ("Sold %s for %s!"):format(fig.DisplayName, Format.Cash(fig.SellValue)),
+		Message = ("Sold %s%s for %s!"):format(tierPrefix, fig.DisplayName, Format.Cash(sellValue)),
 	}
 end
 

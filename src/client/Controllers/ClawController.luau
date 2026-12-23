@@ -697,16 +697,20 @@ local function hideReveal()
 	end
 end
 
-local function showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean)
+local function showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, tierIdRaw: string?)
 	local view = View
 	if not view then
 		return
 	end
+	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
+	local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
+	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
 	ClawView.setRarity(view, fig.Rarity)
-	view.RevealName.Text = fig.DisplayName
-	view.RevealIncome.Text = Format.CashPerSec(fig.BaseIncomePerSec)
+	view.RevealName.Text = tierPrefix .. fig.DisplayName
+	view.RevealIncome.Text = Format.CashPerSec(income)
 		.. "  \u{2022}  Sell "
-		.. Format.Cash(fig.SellValue)
+		.. Format.Cash(sellValue)
 	view.RevealNew.Visible = isNew
 	view.Reveal.Visible = true
 	if not Theme.isReducedMotion() then
