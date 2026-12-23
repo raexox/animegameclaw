@@ -36,6 +36,7 @@ local TOP_Y = 11.0
 local AssignedPlotIndex: number? = nil
 local LatestData: { [string]: any }? = nil
 local InClawMode = false
+local ModeTransition = false
 local IsDropping = false
 local AimX = 0 -- -1..1
 local AimZ = 0 -- -1..1
@@ -743,13 +744,25 @@ local function getPlayerControls(): any
 	return PlayerControls
 end
 
+local function setLocalCharacterHidden(hidden: boolean)
+	local char = LocalPlayer.Character
+	if not char then
+		return
+	end
+	local target = if hidden then 1 else 0
+	for _, part in char:GetDescendants() do
+		if part:IsA("BasePart") and part.LocalTransparencyModifier ~= target then
+			part.LocalTransparencyModifier = target
+		end
+	end
+end
+
 local function setCharacterFrozen(frozen: boolean)
 	local char = LocalPlayer.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	if not char or not hum then
 		return
 	end
-	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if frozen then
 		if SavedJumpHeight == nil then
 			SavedJumpHeight = hum.JumpHeight
@@ -760,9 +773,6 @@ local function setCharacterFrozen(frozen: boolean)
 		hum.WalkSpeed = 0
 		hum.JumpPower = 0
 		hum.JumpHeight = 0
-		if hrp then
-			hrp.Anchored = true
-		end
 		local controls = getPlayerControls()
 		if controls and controls.Disable then
 			controls:Disable()
@@ -773,20 +783,13 @@ local function setCharacterFrozen(frozen: boolean)
 		hum.JumpHeight = SavedJumpHeight or 7.2
 		SavedJumpHeight = nil
 		SavedJumpPower = nil
-		if hrp then
-			hrp.Anchored = false
-		end
 		local controls = getPlayerControls()
 		if controls and controls.Enable then
 			controls:Enable()
 		end
 	end
-	-- Hide the avatar locally so hats and accessories never poke into the cabinet shot
-	for _, part in char:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.LocalTransparencyModifier = if frozen then 1 else 0
-		end
-	end
+	-- Hide the avatar locally only so hats and accessories never poke into the cabinet shot, while other players still see them
+	setLocalCharacterHidden(frozen)
 end
 
 -- Glass material hides every transparent part, decal and particle behind it, which would swallow all the
@@ -805,7 +808,7 @@ local function setCabinetGlassClear(plot: Model, clear: boolean)
 end
 
 function ClawController.EnterClawMode()
-	if InClawMode then
+	if InClawMode or ModeTransition then
 		return
 	end
 	local plot = getPlotModel()
@@ -817,6 +820,20 @@ function ClawController.EnterClawMode()
 	end
 	local baseCF = getCabinetBaseCF(plot)
 	if not baseCF then
+		return
+	end
+	local char = LocalPlayer.Character
+	ModeTransition = true
+	local ok, result = Remotes.Invoke(Remotes.FunctionNames.SetClawMode, true)
+	ModeTransition = false
+	if not ok then
+		if OnToast then
+			OnToast((result and result.Error) or "Could not enter the claw machine.", Theme.Roles.danger.top)
+		end
+		return
+	end
+	if LocalPlayer.Character ~= char then
+		Remotes.Invoke(Remotes.FunctionNames.SetClawMode, false)
 		return
 	end
 
@@ -834,6 +851,7 @@ function ClawController.EnterClawMode()
 	HoldUp = false
 	HoldDown = false
 
+	-- The server has placed the character; controls and transparency are local.
 	setCharacterFrozen(true)
 	ProximityPromptService.Enabled = false
 	if OnModeChanged then
@@ -861,7 +879,16 @@ function ClawController.EnterClawMode()
 end
 
 function ClawController.ExitClawMode()
-	if not InClawMode then
+	if not InClawMode or ModeTransition then
+		return
+	end
+	ModeTransition = true
+	local ok = Remotes.Invoke(Remotes.FunctionNames.SetClawMode, false)
+	ModeTransition = false
+	if not ok then
+		if OnToast then
+			OnToast("Could not leave the claw machine. Try again.", Theme.Roles.danger.top)
+		end
 		return
 	end
 	InClawMode = false
@@ -1391,6 +1418,7 @@ function ClawController.Start()
 	end)
 	view.RevealOk.setCallback(hideReveal)
 	view.Reveal.Activated:Connect(hideReveal)
+	LocalPlayer.CharacterRemoving:Connect(ClawController.ExitClawMode)
 	bindHold(view.Up.hit, function(h)
 		HoldUp = h
 	end)
@@ -1429,7 +1457,12 @@ function ClawController.Start()
 
 	-- Smooth X/Z aim loop
 	RunService.RenderStepped:Connect(function(dt: number)
-		if not InClawMode or IsDropping then
+		if not InClawMode then
+			return
+		end
+		-- Keep the local player hidden only to themselves throughout claw mode (including during drops)
+		setLocalCharacterHidden(true)
+		if IsDropping then
 			return
 		end
 		local moveX = 0

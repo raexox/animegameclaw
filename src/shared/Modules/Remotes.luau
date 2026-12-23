@@ -17,6 +17,7 @@ Remotes.EventNames = {
 
 Remotes.FunctionNames = {
 	GetInitialState = "GetInitialState",
+	SetClawMode = "SetClawMode",
 	DropClaw = "DropClaw",
 	RefillMachine = "RefillMachine",
 	RerollMachine = "RerollMachine",

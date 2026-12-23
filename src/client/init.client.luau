@@ -65,7 +65,6 @@ local function bootstrap()
 	end
 
 	-- Wire controller callbacks
-	HudController.SetOnClawClicked(ClawController.ToggleClawMode)
 	-- Any kit window opening leaves claw mode
 	UIController.onChanged(function(_name: string, isOpen: boolean)
 		if isOpen then

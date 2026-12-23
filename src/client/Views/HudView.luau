@@ -4,7 +4,7 @@
 --   bottom left   cash (big) + tokens, reserved event-currency space, friends boost + weather
 --   top middle    Sell, HOME (centre, bigger), Plaza
 --   top right     small Roblox-style Settings / Profile / Calendar
---   bottom centre PLAY CLAW, toast on its own layer
+--   toast on its own layer
 -- Layout only: HudController fills the values and wires the actions.
 
 local Players = game:GetService("Players")
@@ -42,9 +42,7 @@ export type Refs = {
 	Settings: TextButton,
 	Profile: TextButton,
 	Calendar: TextButton,
-	-- bottom centre / toast
-	BottomBar: Frame,
-	PlayButton: C.Button,
+	-- toast
 	Toast: Frame,
 	ToastScale: UIScale,
 	ToastLabel: TextLabel,
@@ -307,18 +305,6 @@ function HudView.build(): Refs
 	local profile = coreButton(topRight, "Profile", 2)
 	local settings = coreButton(topRight, "Settings", 3)
 
-	-- BOTTOM CENTRE: PLAY CLAW
-	local bottomBar =
-		cluster(gui, "BottomActions", Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18), UDim2.fromOffset(310, 82))
-	local playButton = C.NeonButton({
-		name = "PlayClaw",
-		text = "PLAY CLAW",
-		icon = "claw",
-		depth = 4,
-		size = UDim2.fromOffset(310, 80),
-		parent = bottomBar,
-	}, Color3.fromHex("#3DFFA2"), 4)
-
 	-- Toast: own layer above the menus and their dimmer, so feedback is never greyed out
 	local toastLayer = Instance.new("ScreenGui")
 	toastLayer.Name = "ClawanimeToast"
@@ -354,8 +340,8 @@ function HudView.build(): Refs
 	C.corner(bar, UDim.new(1, 0))
 
 	-- One scale for every cluster from the safe area: height sets it, width caps it so the top row
-	-- (Sell / Home / Plaza between the corners) and the bottom row (wallet beside PLAY CLAW) never collide
-	local clusters: { GuiObject } = { left, bottomLeft, top, topRight, bottomBar }
+	-- (Sell / Home / Plaza between the corners) never collides
+	local clusters: { GuiObject } = { left, bottomLeft, top, topRight }
 	local scales: { UIScale } = {}
 	for _, frame in clusters do
 		local s = Instance.new("UIScale")
@@ -395,8 +381,6 @@ function HudView.build(): Refs
 		Settings = settings,
 		Profile = profile,
 		Calendar = calendar,
-		BottomBar = bottomBar,
-		PlayButton = playButton,
 		Toast = toast,
 		ToastScale = toastScale,
 		ToastLabel = C.Text("button", "", {

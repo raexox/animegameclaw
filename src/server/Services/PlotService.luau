@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
@@ -35,9 +36,11 @@ type Floor = {
 
 type Labels = {
 	Owner: TextLabel,
+	OwnerStats: TextLabel,
 	OwnerIcon: ImageLabel,
 	MachineName: TextLabel,
 	MachineInfo: TextLabel,
+	MachineMiddle: TextLabel,
 	MachineOdds: TextLabel,
 	Atm: TextLabel,
 	RosterUpgrade: TextLabel,
@@ -901,22 +904,55 @@ local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
 		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.TierId)
 end
 
+-- Fit the authored rows to the physical sign without splitting words or odds across lines.
+local function setFittedScreenText(label: TextLabel, text: string)
+	if label.Text == text and not label.TextScaled then
+		return
+	end
+	local gui = label.Parent :: SurfaceGui
+	local screen = gui.Parent :: BasePart
+	local pad = label:FindFirstChildOfClass("UIPadding") :: UIPadding
+	local canvas = Vector2.new(screen.Size.X, screen.Size.Y) * gui.PixelsPerStud
+	local width = canvas.X * label.Size.X.Scale * (1 - pad.PaddingLeft.Scale - pad.PaddingRight.Scale)
+	local height = canvas.Y * label.Size.Y.Scale * (1 - pad.PaddingTop.Scale - pad.PaddingBottom.Scale)
+	local plainText = if label.RichText then text:gsub("<[^>]+>", "") else text
+	local bounds = TextService:GetTextSize(plainText, 100, label.Font, Vector2.new(100000, 100000))
+	local fit = math.min(width / math.max(1, bounds.X), height / math.max(1, bounds.Y * label.LineHeight))
+	label.TextScaled = false
+	label.TextWrapped = false
+	label.TextSize = math.clamp(math.floor(97 * fit), 1, 100)
+	label.Text = text
+end
+
 local function setMachineScreens(plot: PlotRecord, machine: DataService.MachineState)
 	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
-	local odds: { string } = {}
+	local rosterName = MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId)
+	local rosterColor = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
+	local odds: { string } = { "Chances" }
 	for _, entry in FigureConfig.GetRarityOdds(machine.PoolId, machine.SubRosterId, machine.TierId) do
 		table.insert(odds, hex(entry.Rarity.Color, entry.Rarity.DisplayName .. " " .. Format.Odds(entry.Chance)))
 	end
-	plot.Labels.MachineName.Text =
-		MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId):upper()
-	plot.Labels.MachineName.TextColor3 = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
-	plot.Labels.MachineInfo.Text = table.concat({
-		hex(tier.AccentColor, tier.DisplayName .. " Tier"),
-		("Luck %.1fx"):format(tier.LuckMultiplier),
-		("Prizes %d/%d"):format(machine.BoxesRemaining, tier.BoxCount),
-		("Tries %d/%d"):format(machine.TriesRemaining, machine.MaxTries or MachineConfig.GetBaseTries(machine.TierId)),
-	}, "\n")
-	plot.Labels.MachineOdds.Text = table.concat(odds, "\n")
+	setFittedScreenText(
+		plot.Labels.MachineName,
+		hex(tier.AccentColor, tier.DisplayName:upper()) .. " " .. hex(rosterColor, rosterName:upper())
+	)
+	setFittedScreenText(
+		plot.Labels.MachineInfo,
+		table.concat({
+			"Prizes",
+			("%d/%d"):format(machine.BoxesRemaining, tier.BoxCount),
+			"Tries",
+			("%d/%d"):format(machine.TriesRemaining, machine.MaxTries or MachineConfig.GetBaseTries(machine.TierId)),
+		}, "\n")
+	)
+	setFittedScreenText(
+		plot.Labels.MachineMiddle,
+		table.concat({
+			hex(tier.AccentColor, tier.DisplayName),
+			hex(rosterColor, (rosterName:gsub(" (%S+)$", "\n%1"))),
+		}, "\n")
+	)
+	setFittedScreenText(plot.Labels.MachineOdds, table.concat(odds, "\n"))
 end
 
 local function setRosterButtons(plot: PlotRecord, data: DataService.PlayerData)
@@ -990,8 +1026,8 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 
 	local owner = plot.Owner
 	if owner then
-		plot.Labels.Owner.Text = ("%s's Arcade\n%s\n%d Floor%s"):format(
-			owner.DisplayName,
+		plot.Labels.Owner.Text = owner.DisplayName .. "'s Arcade"
+		plot.Labels.OwnerStats.Text = ("%s\n%d Floor%s"):format(
 			Format.CashPerSec(incomePerSec),
 			floorCount,
 			if floorCount == 1 then "" else "s"
@@ -1019,10 +1055,12 @@ local function clearPlot(plot: PlotRecord)
 	plot.ClawFolder:ClearAllChildren()
 	setHologram(plot, nil)
 	plot.Labels.Owner.Text = "OPEN PLOT " .. plot.Index
+	plot.Labels.OwnerStats.Text = ""
 	plot.Labels.OwnerIcon.Image = ""
-	plot.Labels.MachineName.Text = "CLAW MACHINE"
+	setFittedScreenText(plot.Labels.MachineName, "CLAW MACHINE")
 	plot.Labels.MachineName.TextColor3 = Color3.new(1, 1, 1)
 	plot.Labels.MachineInfo.Text = ""
+	plot.Labels.MachineMiddle.Text = ""
 	plot.Labels.MachineOdds.Text = ""
 	plot.Labels.Atm.Text = "BANK\n$0"
 	plot.Labels.RosterUpgrade.Text = "UPGRADE ROSTER"
@@ -1044,6 +1082,7 @@ local function setOwner(plot: PlotRecord, player: Player?)
 	plot.Prompts.Build.Enabled = false -- until there is a rolled machine to build
 	if player then
 		plot.Labels.Owner.Text = player.DisplayName .. "'s Arcade"
+		plot.Labels.OwnerStats.Text = ""
 		plot.Labels.OwnerIcon.Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=420&h=420"):format(player.UserId)
 	end
 end
@@ -1066,6 +1105,7 @@ local function adoptPlot(model: Model): PlotRecord?
 	local parts: { [string]: BasePart } = {}
 	for _, name in
 		{
+			"top_screen",
 			"ownerdisplay_screen",
 			"namedisplay_screen",
 			"machineinfo_screen",
@@ -1099,32 +1139,68 @@ local function adoptPlot(model: Model): PlotRecord?
 		return label, screen
 	end
 
-	-- Street side: the owner's picture next to their name
-	local ownerLabel = screenText("ownerdisplay_screen", outward, { PixelsPerStud = 30, StrokeThickness = 5 })
+	-- Street side: owner's name on top_screen; avatar + enlarged $/s & floor count on ownerdisplay_screen
+	local ownerLabel = screenText("top_screen", outward, { PixelsPerStud = 30, StrokeThickness = 5 })
 	ownerLabel.RichText = false -- holds a player's display name
-	ownerLabel.AnchorPoint = Vector2.new(1, 0)
-	ownerLabel.Position = UDim2.fromScale(1, 0)
-	ownerLabel.Size = UDim2.fromScale(0.56, 1)
+	local ownerNamePadding = ownerLabel:FindFirstChildOfClass("UIPadding")
+	if ownerNamePadding then
+		ownerNamePadding.PaddingLeft = UDim.new(0.03, 0)
+		ownerNamePadding.PaddingRight = UDim.new(0.03, 0)
+		ownerNamePadding.PaddingTop = UDim.new(0.06, 0)
+		ownerNamePadding.PaddingBottom = UDim.new(0.06, 0)
+	end
+
+	local ownerStatsLabel = screenText("ownerdisplay_screen", outward, { PixelsPerStud = 30, StrokeThickness = 6 })
+	ownerStatsLabel.AnchorPoint = Vector2.new(1, 0.5)
+	ownerStatsLabel.Position = UDim2.fromScale(0.98, 0.5)
+	ownerStatsLabel.Size = UDim2.fromScale(0.56, 0.88)
+	local statsPadding = ownerStatsLabel:FindFirstChildOfClass("UIPadding")
+	if statsPadding then
+		statsPadding.PaddingLeft = UDim.new(0.02, 0)
+		statsPadding.PaddingRight = UDim.new(0.02, 0)
+		statsPadding.PaddingTop = UDim.new(0.02, 0)
+		statsPadding.PaddingBottom = UDim.new(0.02, 0)
+	end
 	local icon = Instance.new("ImageLabel")
 	icon.Name = "Icon"
 	icon.BackgroundTransparency = 1
 	icon.AnchorPoint = Vector2.new(0.5, 0.5)
 	icon.Position = UDim2.fromScale(0.24, 0.5)
-	icon.Size = UDim2.fromScale(0.8, 0.8)
+	icon.Size = UDim2.fromScale(0.84, 0.84)
 	icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
-	icon.Parent = ownerLabel.Parent
+	icon.Parent = ownerStatsLabel.Parent
 
 	local nameLabel = screenText("namedisplay_screen", inward, { PixelsPerStud = 30, StrokeThickness = 4 })
 	local namePadding = nameLabel:FindFirstChildOfClass("UIPadding")
 	if namePadding then
 		namePadding.PaddingBottom = UDim.new(0.34, 0) -- the crossbeam covers the bottom of this screen
 	end
-	-- Two columns against the edges, so they show on either side of the machine
+	-- Three columns matching the reference layout: Prizes/Tries (left), Tier/Roster (middle), Chances (right)
 	local infoLabel = screenText("machineinfo_screen", inward, { PixelsPerStud = 40, StrokeThickness = 3 })
-	infoLabel.Size = UDim2.fromScale(0.3, 1)
+	infoLabel.AnchorPoint = Vector2.new(0, 0)
+	infoLabel.Position = UDim2.fromScale(0.05, 0)
+	infoLabel.Size = UDim2.fromScale(0.25, 1)
+	infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+	local infoPadding = infoLabel:FindFirstChildOfClass("UIPadding")
+	if infoPadding then
+		infoPadding.PaddingLeft = UDim.new(0.04, 0)
+		infoPadding.PaddingRight = UDim.new(0.04, 0)
+		infoPadding.PaddingTop = UDim.new(0.06, 0)
+		infoPadding.PaddingBottom = UDim.new(0.06, 0)
+	end
+	local middleLabel = infoLabel:Clone()
+	middleLabel.Name = "MiddleLabel"
+	middleLabel.AnchorPoint = Vector2.new(0.5, 0)
+	middleLabel.Position = UDim2.fromScale(0.48, 0)
+	middleLabel.Size = UDim2.fromScale(0.32, 1)
+	middleLabel.TextYAlignment = Enum.TextYAlignment.Center
+	middleLabel.Parent = infoLabel.Parent
 	local oddsLabel = infoLabel:Clone()
+	oddsLabel.Name = "OddsLabel"
 	oddsLabel.AnchorPoint = Vector2.new(1, 0)
-	oddsLabel.Position = UDim2.fromScale(1, 0)
+	oddsLabel.Position = UDim2.fromScale(0.95, 0)
+	oddsLabel.Size = UDim2.fromScale(0.30, 1)
+	oddsLabel.LineHeight = 1.5
 	oddsLabel.Parent = infoLabel.Parent
 	local atmLabel, atmScreen =
 		screenText("atm_screenbutton", outward + up * 0.3, { PixelsPerStud = 120, StrokeThickness = 4 })
@@ -1174,9 +1250,11 @@ local function adoptPlot(model: Model): PlotRecord?
 		Floors = { { Model = nil, Pads = pads } },
 		Labels = {
 			Owner = ownerLabel,
+			OwnerStats = ownerStatsLabel,
 			OwnerIcon = icon,
 			MachineName = nameLabel,
 			MachineInfo = infoLabel,
+			MachineMiddle = middleLabel,
 			MachineOdds = oddsLabel,
 			Atm = atmLabel,
 			RosterUpgrade = billboard(parts.rosterupgrade_button, "\n\n", 3.4, Color3.fromRGB(150, 236, 255)),

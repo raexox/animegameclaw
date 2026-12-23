@@ -1,6 +1,6 @@
 --!strict
--- HUD logic: fills cash / tokens / income, plays toasts, wires the left menu, travel buttons, system buttons
--- and PLAY CLAW. Layout lives in Views/HudView.
+-- HUD logic: fills cash / tokens / income, plays toasts, wires the left menu, travel buttons and system buttons.
+-- Layout lives in Views/HudView.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -17,12 +17,7 @@ local HudController = {}
 
 local View: HudView.Refs? = nil
 local ToastToken = 0
-local OnClawClicked: (() -> ())? = nil
 local LastCash: number? = nil
-
-function HudController.SetOnClawClicked(cb: () -> ())
-	OnClawClicked = cb
-end
 
 -- Claw mode hides the whole HUD so nothing covers the cabinet
 function HudController.SetBottomVisible(visible: boolean)
@@ -148,13 +143,6 @@ function HudController.Start()
 	view.Settings.Activated:Connect(opens("Settings"))
 	view.Profile.Activated:Connect(soon("Your profile"))
 	view.Calendar.Activated:Connect(soon("The daily streak calendar"))
-
-	view.PlayButton.setCallback(function()
-		Controller.closeAll()
-		if OnClawClicked then
-			OnClawClicked()
-		end
-	end)
 end
 
 return HudController

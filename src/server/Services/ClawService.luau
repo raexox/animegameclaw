@@ -49,6 +49,7 @@ local SpawnedBoxes: { [Player]: { SpawnedBox } } = {}
 local BusyPlayers: { [Player]: number } = {}
 local MissStreak: { [Player]: number } = {}
 local ActiveDropToken: { [Player]: number } = {}
+local ActiveClawSessions: { [Player]: { Root: BasePart, Died: RBXScriptConnection } } = {}
 local Started = false
 
 local rng = Random.new()
@@ -1015,12 +1016,80 @@ local function handleUpgradeRoster(player: Player)
 	return { Ok = true, Message = ("Unlocked the %s roster! Roll to find it."):format(name) }
 end
 
+local function releaseClawPlayer(player: Player)
+	local session = ActiveClawSessions[player]
+	if not session then
+		return
+	end
+	ActiveClawSessions[player] = nil
+	session.Died:Disconnect()
+	if session.Root.Parent then
+		session.Root.Anchored = false
+	end
+end
+
+local function handleSetClawMode(player: Player, enabled: any, ...: any)
+	if type(enabled) ~= "boolean" or select("#", ...) ~= 0 then
+		return { Ok = false, Error = "Invalid claw mode request." }
+	end
+	if not enabled then
+		releaseClawPlayer(player)
+		return { Ok = true }
+	end
+
+	local plot = PlotService.GetPlayerPlot(player)
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	local deck = if plot then plot.ClawFolder:FindFirstChild("ControlDeck") else nil
+	local prompt = if deck then deck:FindFirstChild("ClawPrompt") else nil
+	if not plot or not char or not hum or hum.Health <= 0 or not root or not root:IsA("BasePart") then
+		return { Ok = false, Error = "Your character or machine is unavailable." }
+	end
+	if
+		not deck
+		or not deck:IsA("BasePart")
+		or not prompt
+		or not prompt:IsA("ProximityPrompt")
+		or not prompt.Enabled
+		or prompt:GetAttribute("OwnerUserId") ~= player.UserId
+	then
+		return { Ok = false, Error = "Your machine is unavailable." }
+	end
+	local distance = (root.Position - deck.Position).Magnitude
+	if not Remotes.isFiniteNumber(distance) or distance > prompt.MaxActivationDistance + 2 then
+		return { Ok = false, Error = "Walk up to your claw machine first!" }
+	end
+	local active = ActiveClawSessions[player]
+	if active and active.Root == root then
+		return { Ok = true }
+	end
+	releaseClawPlayer(player)
+	if root.Anchored then
+		return { Ok = false, Error = "Your character is busy." }
+	end
+
+	-- Place and immobilize on the server so every client sees the player in front of the cabinet.
+	char:PivotTo(plot.MachineCF * CFrame.new(0, 3, -9.5) * CFrame.Angles(0, math.pi, 0))
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.Anchored = true
+	ActiveClawSessions[player] = {
+		Root = root,
+		Died = hum.Died:Connect(function()
+			releaseClawPlayer(player)
+		end),
+	}
+	return { Ok = true }
+end
+
 function ClawService.Start()
 	if Started then
 		return
 	end
 	Started = true
 
+	RemoteService.OnFunction(Remotes.FunctionNames.SetClawMode, handleSetClawMode, 1.0, 8)
 	RemoteService.OnFunction(Remotes.FunctionNames.DropClaw, handleDropClaw, 1.0, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.RefillMachine, handleRefillMachine, 1.0, 3)
 	RemoteService.OnFunction(Remotes.FunctionNames.SellFigure, handleSellFigure, 0.5, 5)
@@ -1031,11 +1100,21 @@ function ClawService.Start()
 	RemoteService.OnFunction(Remotes.FunctionNames.UpgradeRoster, handleUpgradeRoster, 0.5, 2)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
+		releaseClawPlayer(player)
 		SpawnedBoxes[player] = nil
 		BusyPlayers[player] = nil
 		MissStreak[player] = nil
 		ActiveDropToken[player] = nil
 	end)
+	local function watchCharacter(player: Player)
+		player.CharacterRemoving:Connect(function()
+			releaseClawPlayer(player)
+		end)
+	end
+	Players.PlayerAdded:Connect(watchCharacter)
+	for _, player in Players:GetPlayers() do
+		watchCharacter(player)
+	end
 end
 
 return ClawService
