@@ -92,7 +92,6 @@ function HudController.UpdateState(data: { [string]: any }, incomePerSec: number
 	end
 	LastCash = cash
 	view.Cash.Text = Format.Cash(cash)
-	view.Tokens.Text = Format.Number(tonumber(data.Tokens) or 0)
 	view.Income.Text = if (incomePerSec or 0) > 0 then "+" .. Format.CashPerSec(incomePerSec :: number) else ""
 end
 
@@ -123,7 +122,7 @@ function HudController.Start()
 	view.Upgrades.button.setCallback(opens("Upgrades"))
 
 	-- Travel
-	view.Sell.setCallback(soon("The Sell shop"))
+	view.Sell.setCallback(soon("The Seller"))
 	view.Plaza.setCallback(function()
 		Controller.closeAll()
 		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportPlaza)

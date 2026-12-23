@@ -386,11 +386,12 @@ function Components.addHalftone(
 	color: Color3,
 	radius: UDim,
 	transparency: number?,
-	zIndex: number?
-): Frame?
-	local asset = Icons.get("halftone")
+	zIndex: number?,
+	assetOverride: string?
+): (Frame?, ImageLabel?)
+	local asset = assetOverride or Icons.randomHalftone() or Icons.get("halftone")
 	if not asset then
-		return nil
+		return nil, nil
 	end
 	local holder = blank("HalftoneLayer", UDim2.fromScale(1, 1))
 	holder.ClipsDescendants = true
@@ -402,14 +403,13 @@ function Components.addHalftone(
 	img.Size = UDim2.fromScale(1, 1)
 	img.Image = asset
 	img.ImageColor3 = color
-	img.ImageTransparency = transparency or 0.68
-	img.ScaleType = Enum.ScaleType.Tile
-	img.TileSize = UDim2.fromOffset(88, 88)
+	img.ImageTransparency = transparency or 0.62
+	img.ScaleType = Enum.ScaleType.Crop
 	img.ZIndex = 1
 	corner(img, radius)
 	img.Parent = holder
 	holder.Parent = parent
-	return holder
+	return holder, img
 end
 
 function Components.Card(props: CardProps?): Card
@@ -636,6 +636,7 @@ export type ButtonProps = {
 	zIndex: number?,
 	parent: Instance?,
 	onActivated: (() -> ())?,
+	interactionEffect: ((focused: boolean, pressed: boolean, duration: number) -> ())?,
 }
 
 export type Button = {
@@ -661,6 +662,67 @@ local function offsetOf(value: UDim2, axis: "X" | "Y", fallback: number): number
 	return fallback
 end
 
+-- One interaction state drives the visuals for mouse, touch, and gamepad.
+local function bindButtonInteraction(
+	hit: TextButton,
+	onActivated: (() -> ())?,
+	feedback: (focused: boolean, pressed: boolean, duration: number) -> ()
+)
+	local enabled = true
+	local selected = false
+	local focused = false
+	local pressed = false
+	local callback = onActivated
+
+	local function refresh()
+		local state = hit.GuiState
+		local nextPressed = enabled and state == Enum.GuiState.Press
+		local nextFocused = enabled and (selected or state == Enum.GuiState.Hover or nextPressed)
+		if focused == nextFocused and pressed == nextPressed then
+			return
+		end
+		local duration = if nextPressed then M.pressTime elseif pressed then M.releaseTime else M.hoverTime
+		if nextFocused and not focused and not nextPressed then
+			Components.playSound("hover")
+		end
+		focused, pressed = nextFocused, nextPressed
+		feedback(focused, pressed, duration)
+	end
+
+	hit:GetPropertyChangedSignal("GuiState"):Connect(refresh)
+	hit.SelectionGained:Connect(function()
+		selected = true
+		refresh()
+	end)
+	hit.SelectionLost:Connect(function()
+		selected = false
+		refresh()
+	end)
+	hit.Activated:Connect(function()
+		if enabled then
+			Components.playSound("click")
+			if callback then
+				callback()
+			end
+		end
+	end)
+
+	return {
+		setEnabled = function(value: boolean)
+			enabled = value
+			hit.Interactable = value
+			hit.Selectable = value
+			refresh()
+		end,
+		isEnabled = function(): boolean
+			return enabled
+		end,
+		setCallback = function(fn: (() -> ())?)
+			callback = fn
+		end,
+	}
+end
+
 function Components.Button(props: ButtonProps): Button
 	local swatch: Swatch = props.swatch or Theme.role(props.role or "go")
 	local depth = props.depth or S.depth
@@ -670,11 +732,6 @@ function Components.Button(props: ButtonProps): Button
 	local height = offsetOf(size, "Y", S.buttonH)
 	local hasText = props.text ~= nil and props.text ~= ""
 	local iconPx = math.floor((height - depth) * (if hasText then 0.6 else 0.66))
-
-	local enabled = true
-	local hovering = false
-	local pressed = false
-	local callback = props.onActivated
 
 	local root = blank(props.name or "Button", size)
 	root.Position = props.position or UDim2.new()
@@ -789,87 +846,19 @@ function Components.Button(props: ButtonProps): Button
 		end
 	end
 
-	local function settle(kind: "press" | "release" | "hover")
-		local scaleGoal = 1
-		if not Theme.isReducedMotion() then
-			scaleGoal = if pressed then M.pressScale elseif hovering then M.hoverScale else 1
-		end
-		local faceGoal = UDim2.fromOffset(0, if pressed then depth - 2 else 0)
-		local time: number = M.hoverTime
-		local style: Enum.EasingStyle = Enum.EasingStyle.Quad
-		if kind == "press" then
-			time = M.pressTime
-		elseif kind == "release" then
-			time = M.releaseTime
-			style = Enum.EasingStyle.Back
-		end
-		tween(fx, time, style, Enum.EasingDirection.Out, { Scale = scaleGoal })
-		tween(face, time, style, Enum.EasingDirection.Out, { Position = faceGoal })
-	end
-
-	local function isPointer(input: InputObject): boolean
-		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
-	end
-
-	hit.MouseEnter:Connect(function()
-		if enabled then
-			hovering = true
-			settle("hover")
-			Components.playSound("hover")
+	local interaction = bindButtonInteraction(hit, props.onActivated, function(focused, pressed, duration)
+		local reduced = Theme.isReducedMotion()
+		local scaleGoal = if reduced then 1 elseif pressed then M.pressScale elseif focused then M.hoverScale else 1
+		local faceGoal = UDim2.fromOffset(0, if pressed and not reduced then math.max(0, depth - 2) else 0)
+		tween(fx, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Scale = scaleGoal })
+		tween(face, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Position = faceGoal,
+			BackgroundColor3 = P.white:Lerp(P.ink, if pressed then 0.12 elseif focused then 0.035 else 0),
+		})
+		if props.interactionEffect then
+			props.interactionEffect(focused, pressed, duration)
 		end
 	end)
-	hit.MouseLeave:Connect(function()
-		if hovering or pressed then
-			hovering = false
-			pressed = false
-			settle("release")
-		end
-	end)
-	hit.SelectionGained:Connect(function()
-		if enabled then
-			hovering = true
-			settle("hover")
-		end
-	end)
-	hit.SelectionLost:Connect(function()
-		hovering = false
-		pressed = false
-		settle("release")
-	end)
-	hit.InputBegan:Connect(function(input: InputObject)
-		if enabled and isPointer(input) then
-			pressed = true
-			settle("press")
-		end
-	end)
-	hit.InputEnded:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.Touch then
-			hovering = false -- touch has no reliable MouseLeave; never stay "hovered"
-		end
-		if pressed and isPointer(input) then
-			pressed = false
-			settle("release")
-		end
-	end)
-	hit.Activated:Connect(function()
-		if not enabled then
-			return
-		end
-		Components.playSound("click")
-		if callback then
-			callback()
-		end
-	end)
-
-	local function setEnabled(value: boolean)
-		enabled = value
-		hit.Selectable = value
-		if not value and (hovering or pressed) then
-			hovering = false
-			pressed = false
-			settle("release")
-		end
-	end
 
 	setIcon(props.icon)
 	if props.parent then
@@ -890,13 +879,9 @@ function Components.Button(props: ButtonProps): Button
 		end,
 		setSwatch = setSwatch,
 		setIcon = setIcon,
-		setEnabled = setEnabled,
-		isEnabled = function(): boolean
-			return enabled
-		end,
-		setCallback = function(fn: (() -> ())?)
-			callback = fn
-		end,
+		setEnabled = interaction.setEnabled,
+		isEnabled = interaction.isEnabled,
+		setCallback = interaction.setCallback,
 		destroy = function()
 			root:Destroy()
 		end,
@@ -1083,15 +1068,86 @@ end
 -- CloseButton and HeaderAction
 ---------------------------------------------------------------------------
 function Components.CloseButton(onActivated: (() -> ())?): Button
-	return Components.Button({
-		name = "Close",
-		role = "danger",
-		icon = "close",
-		round = true,
-		depth = S.depthSmall,
-		size = UDim2.fromOffset(S.close, S.close),
-		onActivated = onActivated,
-	})
+	local closeAsset = Icons.get("close")
+	if not closeAsset then
+		return Components.Button({
+			name = "Close",
+			role = "danger",
+			icon = "close",
+			round = true,
+			depth = S.depthSmall,
+			size = UDim2.fromOffset(S.close, S.close),
+			onActivated = onActivated,
+		})
+	end
+
+	local sz = 58
+
+	local root = blank("Close", UDim2.fromOffset(sz, sz))
+	root.ZIndex = 30
+
+	local body = blank("Body")
+	body.AnchorPoint = Vector2.new(0.5, 0.5)
+	body.Position = UDim2.fromScale(0.5, 0.5)
+	body.Parent = root
+	local fx = Instance.new("UIScale")
+	fx.Name = "Fx"
+	fx.Parent = body
+
+	local img = Instance.new("ImageLabel")
+	img.Name = "Art"
+	img.BackgroundTransparency = 1
+	img.Size = UDim2.fromScale(1, 1)
+	img.Image = closeAsset
+	img.ScaleType = Enum.ScaleType.Fit
+	img.Parent = body
+
+	local label = makeText("button", "", { size = UDim2.fromScale(1, 1), parent = body })
+	label.Visible = false
+
+	local hit = Instance.new("TextButton")
+	hit.Name = "Hit"
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BackgroundTransparency = 1
+	hit.AnchorPoint = Vector2.new(0.5, 0.5)
+	hit.Position = UDim2.fromScale(0.5, 0.5)
+	hit.Size = UDim2.fromOffset(sz + 6, sz + 6)
+	hit.ZIndex = 40
+	hit.Selectable = true
+	hit.SelectionImageObject = selectionRing(px(14))
+	hit.Parent = root
+
+	local interaction = bindButtonInteraction(hit, onActivated, function(focused, pressed, duration)
+		local scaleGoal = if Theme.isReducedMotion()
+			then 1
+			elseif pressed then M.pressScale
+			elseif focused then M.hoverScale
+			else 1
+		tween(fx, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Scale = scaleGoal })
+		tween(img, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			ImageColor3 = P.white:Lerp(P.ink, if pressed then 0.15 elseif focused then 0.05 else 0),
+		})
+	end)
+
+	return {
+		root = root,
+		hit = hit,
+		face = body,
+		label = label,
+		setText = function(t: string)
+			label.Text = t
+		end,
+		setRole = function(_r: RoleName) end,
+		setSwatch = function(_s: Swatch) end,
+		setIcon = function(_n: string?) end,
+		setEnabled = interaction.setEnabled,
+		isEnabled = interaction.isEnabled,
+		setCallback = interaction.setCallback,
+		destroy = function()
+			root:Destroy()
+		end,
+	}
 end
 
 export type HeaderActionProps = {
@@ -1135,84 +1191,147 @@ export type HudButton = {
 	setBadge: (visible: boolean) -> (),
 }
 
--- Dark translucent neon-rimmed arcade button with crisp outer glow and clipped halftone dots.
+-- Neon arcade slab with a gentle tint and rim highlight on focus.
 function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickness: number?): Button
-	local darkTint = accent:Lerp(P.ink, 0.84)
+	local darkTop = accent:Lerp(P.ink, 0.78)
+	local darkBot = accent:Lerp(P.ink, 0.90)
+	local lightAccent = accent:Lerp(P.white, 0.28)
 	local radius = if props.round then Theme.Radius.pill else px(Theme.Radius.button)
+	local innerRadius = if props.round then Theme.Radius.pill else px(math.max(4, Theme.Radius.button - 3))
+
 	local btnProps: ButtonProps = table.clone(props)
 	btnProps.swatch = {
-		top = darkTint:Lerp(accent, 0.16),
-		bottom = P.ink:Lerp(darkTint, 0.45),
-		shade = accent:Lerp(P.ink, 0.86),
+		top = darkTop,
+		bottom = darkBot,
+		shade = P.ink,
 		text = P.white,
 		textStroke = P.ink,
 	}
 	btnProps.depth = props.depth or 3
+	local applyFeedback: ((boolean, boolean, number) -> ())? = nil
+	btnProps.interactionEffect = function(focused, pressed, duration)
+		if applyFeedback then
+			applyFeedback(focused, pressed, duration)
+		end
+		if props.interactionEffect then
+			props.interactionEffect(focused, pressed, duration)
+		end
+	end
 	local button = Components.Button(btnProps)
-	button.face.BackgroundTransparency = 0
-	local faceStroke = outline(button.face, strokeThickness or 3.5, accent)
-	faceStroke.Name = "NeonStroke"
+	local body = button.root:FindFirstChild("Body") :: Frame
+	local base = body:FindFirstChild("Base") :: Frame
+	local outerStroke = base:FindFirstChildOfClass("UIStroke") :: UIStroke?
+	if outerStroke then
+		outerStroke.Color = P.ink
+		outerStroke.Thickness = 4.2
+	end
 
-	local glowRing = blank("GlowRing", UDim2.new(1, 6, 1, 6))
-	glowRing.AnchorPoint = Vector2.new(0.5, 0.5)
-	glowRing.Position = UDim2.fromScale(0.5, 0.5)
-	glowRing.ZIndex = 0
-	corner(glowRing, if props.round then Theme.Radius.pill else px(Theme.Radius.button + 3))
-	local glowStroke = outline(glowRing, 5, accent)
-	glowStroke.Transparency = 0.55
-	glowRing.Parent = button.face
-
-	Components.addHalftone(button.face, accent, radius, 0.8, 1)
-	return button
-end
-
-function Components.HudButton(props: HudButtonProps): HudButton
-	local size = S.hudButton + 28
-	local swatch = Theme.menu(props.theme)
-	local accent = swatch.top
-	local btnRadius = px(Theme.Radius.button)
-
-	local root = blank("Hud_" .. props.label, UDim2.fromOffset(size, size))
-	root.LayoutOrder = props.layoutOrder or 0
-
-	local button = Components.NeonButton({
-		name = "Slab",
-		depth = 3,
-		size = UDim2.fromOffset(size, size),
-		onActivated = props.onActivated,
-		parent = root,
-	}, accent, 4)
-
-	-- Inner subtle highlight rim for double-border neon feel
+	-- Inner colored outline (like the Inventory reference frame)
 	local innerRim = blank("InnerRim", UDim2.new(1, -6, 1, -6))
 	innerRim.AnchorPoint = Vector2.new(0.5, 0.5)
 	innerRim.Position = UDim2.fromScale(0.5, 0.5)
 	innerRim.ZIndex = 2
-	corner(innerRim, btnRadius)
-	local innerStroke = outline(innerRim, 1.5, P.white)
-	innerStroke.Transparency = 0.72
+	corner(innerRim, innerRadius)
+	local innerStroke = outline(innerRim, strokeThickness or 2.8, accent)
+	innerStroke.Name = "NeonStroke"
 	innerRim.Parent = button.face
 
+	-- Soft outer glow halo (subtly visible at rest, brightens on hover)
+	local glowRing = blank("GlowRing", UDim2.new(1, 8, 1, 8))
+	glowRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	glowRing.Position = UDim2.fromScale(0.5, 0.5)
+	glowRing.ZIndex = 0
+	corner(glowRing, if props.round then Theme.Radius.pill else px(Theme.Radius.button + 4))
+	local glowStroke = outline(glowRing, 5, accent)
+	glowStroke.Transparency = 0.65
+	glowRing.Parent = button.face
+
+	Components.addHalftone(button.face, accent, radius, 0.62, 1)
+	-- A solid, clipped-to-shape tint can tween smoothly without changing the gradient or spilling over the rim.
+	local highlight = blank("HoverTint")
+	highlight.BackgroundColor3 = accent
+	highlight.ZIndex = 1
+	corner(highlight, radius)
+	highlight.Parent = button.face
+
+	-- Tint any icon inside Content so it glows with the button's main color at rest
+	local function getIconArts(): { ImageLabel }
+		local arts: { ImageLabel } = {}
+		for _, desc in button.face:GetDescendants() do
+			if desc:IsA("ImageLabel") and desc.Name == "Art" then
+				table.insert(arts, desc)
+			end
+		end
+		return arts
+	end
+	local iconRestColor = accent:Lerp(P.white, 0.22)
+	local iconHoverColor = accent:Lerp(P.white, 0.48)
+	for _, art in getIconArts() do
+		art.ImageColor3 = iconRestColor
+	end
+
+	applyFeedback = function(focused, pressed, duration)
+		tween(highlight, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			BackgroundTransparency = if pressed then 0.94 elseif focused then 0.86 else 1,
+		})
+		tween(innerStroke, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Color = if focused then lightAccent else accent,
+		})
+		tween(glowStroke, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+			Transparency = if pressed then 0.55 elseif focused then 0.40 else 0.65,
+		})
+		for _, art in getIconArts() do
+			tween(art, duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
+				ImageColor3 = if focused then iconHoverColor else iconRestColor,
+			})
+		end
+	end
+
+	return button
+end
+
+function Components.HudButton(props: HudButtonProps): HudButton
+	local size = S.hudButton + 28 -- 102 px (~10% larger than old 92 px)
+	local swatch = Theme.menu(props.theme)
+	local accent = swatch.top
+
+	local root = blank("Hud_" .. props.label, UDim2.fromOffset(size, size))
+	root.LayoutOrder = props.layoutOrder or 0
+
+	-- The shared focus effect also finds the HUD icon when it is added to the face.
+	local button = Components.NeonButton({
+		name = "Slab",
+		depth = 4,
+		size = UDim2.fromOffset(size, size),
+		onActivated = props.onActivated,
+		parent = root,
+	}, accent, 3)
+
 	if props.icon then
-		local iconObj = Icons.make(props.icon, UDim2.fromOffset(52, 52))
+		local iconObj = Icons.make(props.icon, UDim2.fromOffset(58, 58), accent:Lerp(P.white, 0.22))
 		iconObj.AnchorPoint = Vector2.new(0.5, 0.5)
-		iconObj.Position = UDim2.fromScale(0.5, 0.4)
+		iconObj.Position = UDim2.fromScale(0.5, 0.39)
 		iconObj.ZIndex = 4
 		iconObj.Parent = button.face
 	end
 
-	makeText("small", props.label, {
+	local caption = makeText("small", props.label, {
 		name = "Caption",
 		scaled = true,
-		size = UDim2.new(1, -10, 0, 22),
-		position = UDim2.new(0.5, 0, 1, -5),
+		size = UDim2.new(1, -6, 0, 26),
+		position = UDim2.new(0.5, 0, 1, -4),
 		anchor = Vector2.new(0.5, 1),
 		zIndex = 5,
 		parent = button.face,
 	})
+	caption.TextTruncate = Enum.TextTruncate.None
+	local capLimit = caption:FindFirstChildOfClass("UITextSizeConstraint")
+	if capLimit then
+		capLimit.MinTextSize = 10
+	end
 
 	-- Notification badge: top-left crisp alert dot with "!" glyph
-	local badge = blank("Badge", UDim2.fromOffset(26, 26))
+	local badge = blank("Badge", UDim2.fromOffset(28, 28))
 	badge.BackgroundTransparency = 0
 	badge.BackgroundColor3 = Theme.Roles.danger.top
 	badge.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1254,11 +1373,14 @@ export type WindowProps = {
 
 function Components.Window(props: WindowProps): Window
 	local themeName: ThemeName = props.theme or "neutral"
-	local swatch = Theme.menu(themeName)
 	local design = props.size or S.window
-	local inset = S.headerInset
-	local headerH = S.headerH
-	local lip = S.depth
+	local bannerBlue = Color3.fromHex("#73C2FB")
+	local bannerBlueMid = Color3.fromHex("#4F9EE8")
+	local bannerBlueBot = Color3.fromHex("#2F79C6")
+	local frameBorder = Color3.fromHex("#5CA9E6")
+	local navyTop = Color3.fromHex("#09111F")
+	local navyMid = Color3.fromHex("#0F1D33")
+	local navyBot = Color3.fromHex("#080E1A")
 
 	local root = blank(props.name, UDim2.fromOffset(design.X, design.Y))
 	root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1268,94 +1390,131 @@ function Components.Window(props: WindowProps): Window
 	fitScale.Name = "Fit"
 	fitScale.Parent = root
 
+	-- Outer dark navy panel with bold black border + thin inner cyan/blue rim (Reference Image 11)
 	local panel = blank("Panel")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.BackgroundTransparency = 0
-	panel.BackgroundColor3 = P.dusk
+	panel.BackgroundColor3 = Color3.new(1, 1, 1)
 	panel.Active = true -- sinks taps so they never reach the backdrop (which closes the menu)
-	corner(panel, px(Theme.Radius.panel))
-	outline(panel, Theme.Stroke.panel, swatch.top)
+	corner(panel, px(20))
+	outline(panel, 4.5, P.ink)
+	local panelGrad = Instance.new("UIGradient")
+	panelGrad.Rotation = 90
+	panelGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, navyTop),
+		ColorSequenceKeypoint.new(0.5, navyMid),
+		ColorSequenceKeypoint.new(1, navyBot),
+	})
+	panelGrad.Parent = panel
 	panel.Parent = root
+
 	local motionScale = Instance.new("UIScale")
 	motionScale.Name = "Motion"
 	motionScale.Parent = panel
 
-	-- Subtle accent halftone only on the header slab, keeping the window body crisp and clean.
-	local header = blank("Header", UDim2.new(1, -inset * 2, 0, headerH))
-	header.Position = UDim2.fromOffset(inset, inset)
-	header.ZIndex = 2
+	-- Inner thin cyan/blue frame border
+	local innerFrame = blank("InnerBorder", UDim2.new(1, -6, 1, -6))
+	innerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerFrame.Position = UDim2.fromScale(0.5, 0.5)
+	innerFrame.ZIndex = 1
+	corner(innerFrame, px(17))
+	outline(innerFrame, 2.2, frameBorder)
+	innerFrame.Parent = panel
+
+	-- Subtle vignette halftone dots along top & bottom edges of the panel
+	Components.addHalftone(panel, Color3.fromHex("#3A7EC2"), px(20), 0.72, 1, Icons.get("halftone_d"))
+
+	-- Top dark header strip matching Reference Image 11
+	local headerStrip = blank("HeaderStrip", UDim2.new(1, -10, 0, 44))
+	headerStrip.Position = UDim2.fromOffset(5, 5)
+	headerStrip.BackgroundTransparency = 0.35
+	headerStrip.BackgroundColor3 = Color3.fromHex("#162B4D")
+	headerStrip.ZIndex = 2
+	corner(headerStrip, px(14))
+	headerStrip.Parent = panel
+
+	-- Centered solid light-blue beveled header banner overlapping the top edge!
+	local header = blank("Header", UDim2.fromOffset(math.clamp(math.floor(design.X * 0.44), 260, 380), 56))
+	header.AnchorPoint = Vector2.new(0.5, 0)
+	header.Position = UDim2.new(0.5, 0, 0, -14)
+	header.ZIndex = 12
 	header.Parent = panel
 
-	local headerDark = swatch.top:Lerp(P.ink, 0.82)
-	local headerBase = blank("Base")
+	local headerBase = blank("Banner")
 	headerBase.BackgroundTransparency = 0
-	headerBase.BackgroundColor3 = swatch.shade:Lerp(P.ink, 0.82)
-	corner(headerBase, px(Theme.Radius.header))
-	outline(headerBase, Theme.Stroke.card, swatch.top)
+	headerBase.BackgroundColor3 = Color3.new(1, 1, 1)
+	headerBase.ZIndex = 12
+	corner(headerBase, px(14))
+	outline(headerBase, 3.5, P.ink)
+	local bannerGrad = Instance.new("UIGradient")
+	bannerGrad.Rotation = 90
+	bannerGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, bannerBlue),
+		ColorSequenceKeypoint.new(0.48, bannerBlueMid),
+		ColorSequenceKeypoint.new(1, bannerBlueBot),
+	})
+	bannerGrad.Parent = headerBase
 	headerBase.Parent = header
 
-	local headerFace = blank("Face", UDim2.new(1, 0, 1, -lip))
-	headerFace.BackgroundTransparency = 0
-	headerFace.BackgroundColor3 = Color3.new(1, 1, 1)
-	headerFace.ZIndex = 2
-	corner(headerFace, px(Theme.Radius.header))
-	outline(headerFace, 3, swatch.top)
-	faceGradient(headerFace, {
-		top = headerDark:Lerp(swatch.top, 0.22),
-		bottom = P.ink:Lerp(headerDark, 0.45),
-		shade = P.ink,
-		text = P.white,
-		textStroke = P.ink,
+	-- Crisp inner white highlight rim on top banner
+	local bannerRim = blank("InnerRim", UDim2.new(1, -6, 1, -6))
+	bannerRim.AnchorPoint = Vector2.new(0.5, 0.5)
+	bannerRim.Position = UDim2.fromScale(0.5, 0.5)
+	bannerRim.ZIndex = 13
+	corner(bannerRim, px(11))
+	local bannerRimStroke = outline(bannerRim, 1.5, P.white)
+	bannerRimStroke.Transparency = 0.45
+	bannerRim.Parent = headerBase
+
+	-- Subtle diagonal gloss stripe across the blue header banner
+	local glossClip = blank("GlossClip", UDim2.fromScale(1, 1))
+	glossClip.ClipsDescendants = true
+	glossClip.ZIndex = 13
+	corner(glossClip, px(14))
+	glossClip.Parent = headerBase
+	local glossStripe = blank("Gloss", UDim2.new(0.18, 0, 2, 0))
+	glossStripe.AnchorPoint = Vector2.new(0.5, 0.5)
+	glossStripe.Position = UDim2.fromScale(0.32, 0.5)
+	glossStripe.Rotation = 26
+	glossStripe.BackgroundTransparency = 0.72
+	glossStripe.BackgroundColor3 = P.white
+	glossStripe.Parent = glossClip
+	local glossStripe2 = blank("Gloss2", UDim2.new(0.06, 0, 2, 0))
+	glossStripe2.AnchorPoint = Vector2.new(0.5, 0.5)
+	glossStripe2.Position = UDim2.fromScale(0.46, 0.5)
+	glossStripe2.Rotation = 26
+	glossStripe2.BackgroundTransparency = 0.78
+	glossStripe2.BackgroundColor3 = P.white
+	glossStripe2.Parent = glossClip
+
+	-- Menu title centered directly inside the solid blue top banner!
+	local title = makeText("display", props.title, {
+		name = "Title",
+		scaled = true,
+		align = Enum.TextXAlignment.Center,
+		size = UDim2.new(1, -28, 1, -12),
+		position = UDim2.fromScale(0.5, 0.5),
+		anchor = Vector2.new(0.5, 0.5),
+		zIndex = 15,
+		color = P.white,
 	})
-	Components.addHalftone(headerFace, swatch.top, px(Theme.Radius.header), 0.78, 1)
-	headerFace.Parent = header
+	title.Parent = headerBase
 
-	local faceH = headerH - lip
-	local left = SP.md
-	if props.icon then
-		local chip = Icons.make(props.icon, UDim2.fromOffset(faceH - 18, faceH - 18))
-		chip.AnchorPoint = Vector2.new(0, 0.5)
-		chip.Position = UDim2.new(0, left, 0.5, 0)
-		chip.ZIndex = 4
-		chip.Parent = headerFace
-		left += faceH - 18 + SP.sm
-	end
-
-	-- Right cluster: [header action] [close]
-	local cluster = blank("Actions", UDim2.fromOffset(0, S.close))
-	cluster.AutomaticSize = Enum.AutomaticSize.X
-	cluster.AnchorPoint = Vector2.new(1, 0.5)
-	cluster.Position = UDim2.new(1, -SP.sm - 2, 0.5, 0)
-	cluster.ZIndex = 4
-	list(cluster, Enum.FillDirection.Horizontal, SP.sm, Enum.HorizontalAlignment.Right)
-	cluster.Parent = headerFace
-
-	local rightW = S.close + SP.sm + 2
+	-- Optional header action tucked neatly to the top-left of the panel
 	local actionButton: Button? = nil
 	local actionProps = props.headerAction
 	if actionProps then
 		local action = Components.HeaderAction(actionProps)
-		action.root.LayoutOrder = 1
-		action.root.Parent = cluster
+		action.root.AnchorPoint = Vector2.new(0, 0.5)
+		action.root.Position = UDim2.fromOffset(14, 24)
+		action.root.ZIndex = 14
+		action.root.Parent = panel
 		actionButton = action
-		rightW += action.root.Size.X.Offset + SP.sm
 	end
 
-	local title = makeText("display", props.title, {
-		name = "Title",
-		scaled = true,
-		align = Enum.TextXAlignment.Left,
-		size = UDim2.new(1, -(left + rightW + SP.md), 1, -14),
-		position = UDim2.new(0, left, 0.5, 0),
-		anchor = Vector2.new(0, 0.5),
-		zIndex = 4,
-		color = swatch.text,
-	})
-	title.Parent = headerFace
-
 	-- Body
-	local top = inset + headerH + SP.md
+	local top = 56
 	local body: GuiObject
 	if props.scroll ~= false then
 		local scroll = Instance.new("ScrollingFrame")
@@ -1366,7 +1525,7 @@ function Components.Window(props: WindowProps): Window
 		scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 		scroll.CanvasSize = UDim2.new()
 		scroll.ScrollBarThickness = 6
-		scroll.ScrollBarImageColor3 = P.textLow
+		scroll.ScrollBarImageColor3 = frameBorder
 		scroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
 		body = scroll
 	else
@@ -1374,8 +1533,7 @@ function Components.Window(props: WindowProps): Window
 	end
 	body.Position = UDim2.fromOffset(SP.lg, top)
 	body.Size = UDim2.new(1, -SP.lg * 2, 1, -(top + SP.lg))
-	body.ZIndex = 2
-	-- Padding keeps ink outlines, glows and hover growth from being clipped.
+	body.ZIndex = 4
 	pad(body, SP.sm)
 	if (props.bodyLayout or "list") == "list" then
 		list(
@@ -1391,11 +1549,14 @@ function Components.Window(props: WindowProps): Window
 	local loops: { Tween } = {}
 	local window: Window
 
+	-- Glossy red X button overlapping the top-right corner of the window frame (Reference Image 12)
 	local close = Components.CloseButton(function()
 		window.requestClose()
 	end)
-	close.root.LayoutOrder = 2
-	close.root.Parent = cluster
+	close.root.AnchorPoint = Vector2.new(0.5, 0.5)
+	close.root.Position = UDim2.new(1, -10, 0, 10)
+	close.root.ZIndex = 30
+	close.root.Parent = panel
 
 	window = {
 		name = props.name,

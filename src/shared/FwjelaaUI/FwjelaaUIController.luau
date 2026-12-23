@@ -49,6 +49,7 @@ type Entry = {
 	window: Window,
 	open: boolean,
 	tween: Tween?,
+	positionTween: Tween?,
 }
 
 local Controller = {}
@@ -193,24 +194,25 @@ local function setDim(visible: boolean)
 	dimTween = nil
 	if visible then
 		d.Visible = true
-		if Theme.isReducedMotion() then
-			d.BackgroundTransparency = M.dimTransparency
-			return
-		end
-		local t = TweenService:Create(d, TweenInfo.new(M.dimTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			BackgroundTransparency = M.dimTransparency,
-		})
+		local remaining = remainingFraction(d.BackgroundTransparency, 1, M.dimTransparency)
+		local t = TweenService:Create(
+			d,
+			TweenInfo.new(math.max(0.03, M.dimTime * remaining), Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{
+				BackgroundTransparency = M.dimTransparency,
+			}
+		)
 		dimTween = t
 		t:Play()
 	else
-		if Theme.isReducedMotion() then
-			d.BackgroundTransparency = 1
-			d.Visible = false
-			return
-		end
-		local t = TweenService:Create(d, TweenInfo.new(M.closeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			BackgroundTransparency = 1,
-		})
+		local remaining = remainingFraction(d.BackgroundTransparency, M.dimTransparency, 1)
+		local t = TweenService:Create(
+			d,
+			TweenInfo.new(math.max(0.03, M.closeTime * remaining), Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{
+				BackgroundTransparency = 1,
+			}
+		)
 		t.Completed:Connect(function(state: Enum.PlaybackState)
 			if state == Enum.PlaybackState.Completed and current == nil then
 				d.Visible = false
@@ -221,19 +223,28 @@ local function setDim(visible: boolean)
 	end
 end
 
-local function animate(entry: Entry, wantOpen: boolean)
+local function animate(entry: Entry, wantOpen: boolean, immediate: boolean?)
 	local window = entry.window
 	local motion = window.motionScale
 	local previous = entry.tween
 	if previous then
-		previous:Cancel() -- leaves Scale where it is; we retarget from there
+		previous:Cancel()
+	end
+	if entry.positionTween then
+		entry.positionTween:Cancel()
 	end
 	entry.tween = nil
-	local reduced = Theme.isReducedMotion()
+	entry.positionTween = nil
+	local reduced = Theme.isReducedMotion() or immediate
+	local openPos = UDim2.fromScale(0.5, 0.5)
+	local startPos = UDim2.new(0.5, 0, 0.5, M.openOffsetY)
+	local closePos = UDim2.new(0.5, 0, 0.5, M.closeOffsetY)
+	local panel = window.panel
 
 	if wantOpen then
 		if not window.root.Visible then
 			motion.Scale = if reduced then 1 else M.openFrom
+			panel.Position = if reduced then openPos else startPos
 			window.root.Visible = true
 		end
 		for _, loop in window.loops do
@@ -241,19 +252,26 @@ local function animate(entry: Entry, wantOpen: boolean)
 		end
 		if reduced then
 			motion.Scale = 1
+			panel.Position = openPos
 			return
 		end
-		local remaining = remainingFraction(motion.Scale, M.openFrom, 1)
-		local t = TweenService:Create(
-			motion,
-			TweenInfo.new(math.max(M.openTime * remaining, 0.05), M.openStyle, M.openDirection),
-			{ Scale = 1 }
+		local remaining = math.max(
+			remainingFraction(motion.Scale, M.openFrom, 1),
+			remainingFraction(panel.Position.Y.Offset, M.openOffsetY, 0)
 		)
+		local dur = math.max(M.openTime * remaining, 0.04)
+		local t = TweenService:Create(motion, TweenInfo.new(dur, M.openStyle, M.openDirection), { Scale = 1 })
+		local positionTween =
+			TweenService:Create(panel, TweenInfo.new(dur, M.openStyle, M.openDirection), { Position = openPos })
 		entry.tween = t
+		entry.positionTween = positionTween
+		positionTween:Play()
 		t:Play()
 	else
 		local function finish()
 			window.root.Visible = false
+			panel.Position = openPos
+			motion.Scale = 1
 			for _, loop in window.loops do
 				loop:Pause()
 			end
@@ -262,12 +280,14 @@ local function animate(entry: Entry, wantOpen: boolean)
 			finish()
 			return
 		end
-		local remaining = remainingFraction(motion.Scale, 1, M.closeTo)
-		local t = TweenService:Create(
-			motion,
-			TweenInfo.new(math.max(M.closeTime * remaining, 0.03), M.closeStyle, M.closeDirection),
-			{ Scale = M.closeTo }
+		local remaining = math.max(
+			remainingFraction(motion.Scale, 1, M.closeTo),
+			remainingFraction(panel.Position.Y.Offset, 0, M.closeOffsetY)
 		)
+		local dur = math.max(M.closeTime * remaining, 0.04)
+		local t = TweenService:Create(motion, TweenInfo.new(dur, M.closeStyle, M.closeDirection), { Scale = M.closeTo })
+		local positionTween =
+			TweenService:Create(panel, TweenInfo.new(dur, M.closeStyle, M.closeDirection), { Position = closePos })
 		-- Rule: never hide on a cancelled tween (a reopen interrupted this close).
 		t.Completed:Connect(function(state: Enum.PlaybackState)
 			if state == Enum.PlaybackState.Completed and not entry.open then
@@ -275,6 +295,8 @@ local function animate(entry: Entry, wantOpen: boolean)
 			end
 		end)
 		entry.tween = t
+		entry.positionTween = positionTween
+		positionTween:Play()
 		t:Play()
 	end
 end
@@ -414,7 +436,7 @@ end
 function Controller.register(window: Window)
 	Controller.start()
 	assert(entries[window.name] == nil, `[FwjelaaUI] a window named "{window.name}" is already registered`)
-	local entry: Entry = { window = window, open = false, tween = nil }
+	local entry: Entry = { window = window, open = false, tween = nil, positionTween = nil }
 	entries[window.name] = entry
 	window.requestClose = function()
 		closeWindow(window.name)
@@ -447,11 +469,16 @@ function Controller.open(name: string)
 		local other = entries[previousName]
 		if other and other.open then
 			other.open = false
-			animate(other, false)
+			animate(other, false, true)
 			notify(previousName, false)
 		end
 	else
 		returnFocus = GuiService.SelectedObject -- opened from the HUD / world
+	end
+	for _, other in entries do
+		if other ~= entry and not other.open and other.window.root.Visible then
+			animate(other, false, true)
+		end
 	end
 
 	entry.open = true
