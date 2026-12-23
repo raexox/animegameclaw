@@ -30,6 +30,7 @@ export type Refs = {
 	Cash: TextLabel,
 	CashPop: UIScale,
 	Income: TextLabel,
+	Tokens: TextLabel,
 	EventSlot: Frame, -- empty on purpose: seasonal currency goes here
 	FriendsBoost: TextLabel,
 	Weather: Frame, -- hidden until weather events exist
@@ -50,11 +51,8 @@ export type Refs = {
 
 local HudView = {}
 
-local TweenService = game:GetService("TweenService")
-
-local GAP = 16 -- even breathing room so the 5 left buttons never touch
-local SQUARE = Theme.Size.hudButton + 28 -- 102 px (~10% larger)
-local SHOP_H = 84 -- ~10% larger than 76
+local GAP = 10
+local SQUARE = Theme.Size.hudButton + 28 -- C.HudButton's own size
 
 local function cluster(gui: ScreenGui, name: string, anchor: Vector2, position: UDim2, size: UDim2): Frame
 	local frame = Instance.new("Frame")
@@ -113,124 +111,26 @@ local GLYPHS: { [string]: (box: Frame) -> () } = {
 	end,
 }
 
--- Circular top-right system button: translucent dark circle, crisp icon (calendar PNG or drawn glyph),
--- faint background brightening on hover, and a small tooltip text box underneath when hovered.
+-- Small Roblox-style square: translucent dark grey, white drawn icon, soft corners
 local function coreButton(parent: Instance, name: string, order: number): TextButton
-	local slot = Instance.new("Frame")
-	slot.Name = name .. "_Slot"
-	slot.LayoutOrder = order
-	slot.Size = UDim2.fromOffset(48, 48)
-	slot.BackgroundTransparency = 1
-	slot.Parent = parent
-
-	local restBg = Color3.fromRGB(18, 18, 24)
-	local hoverBg = Color3.fromRGB(58, 62, 82)
 	local button = Instance.new("TextButton")
 	button.Name = name
-	button.Size = UDim2.fromScale(1, 1)
-	button.AutoButtonColor = false
-	button.BackgroundColor3 = restBg
-	button.BackgroundTransparency = 0.28
+	button.LayoutOrder = order
+	button.Size = UDim2.fromOffset(44, 44)
+	button.AutoButtonColor = true
+	button.BackgroundColor3 = Color3.fromRGB(18, 18, 21)
+	button.BackgroundTransparency = 0.3
 	button.Text = ""
-	button.Parent = slot
-	C.corner(button, UDim.new(0.5, 0))
-	local rim = Instance.new("UIStroke")
-	rim.Color = Color3.fromRGB(255, 255, 255)
-	rim.Transparency = 0.78
-	rim.Thickness = 1.5
-	rim.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	rim.Parent = button
-
-	if name == "Calendar" and Icons.has("calendar") then
-		local icon = Icons.make("calendar", UDim2.fromOffset(30, 30))
-		icon.AnchorPoint = Vector2.new(0.5, 0.5)
-		icon.Position = UDim2.fromScale(0.5, 0.5)
-		icon.ZIndex = 3
-		icon.Parent = button
-	else
-		local box = Instance.new("Frame")
-		box.Name = "Glyph"
-		box.AnchorPoint = Vector2.new(0.5, 0.5)
-		box.Position = UDim2.fromScale(0.5, 0.5)
-		box.Size = UDim2.fromOffset(24, 24)
-		box.BackgroundTransparency = 1
-		box.Parent = button
-		GLYPHS[name](box)
-	end
-
-	-- Hover tooltip text box underneath the circular button
-	local tooltip = Instance.new("Frame")
-	tooltip.Name = "Tooltip"
-	tooltip.AnchorPoint = Vector2.new(0.5, 0)
-	tooltip.Position = UDim2.new(0.5, 0, 1, 6)
-	tooltip.Size = UDim2.fromOffset(0, 24)
-	tooltip.AutomaticSize = Enum.AutomaticSize.X
-	tooltip.BackgroundColor3 = Color3.fromRGB(16, 18, 28)
-	tooltip.BackgroundTransparency = 1
-	tooltip.Visible = false
-	tooltip.ZIndex = 20
-	tooltip.Parent = slot
-	C.corner(tooltip, UDim.new(0, 7))
-	C.pad(tooltip, 0, 9, 0, 9)
-	local tipStroke = Instance.new("UIStroke")
-	tipStroke.Color = Color3.fromRGB(190, 210, 255)
-	tipStroke.Transparency = 1
-	tipStroke.Thickness = 1.2
-	tipStroke.Parent = tooltip
-	local tipLabel = C.Text("caption", name, {
-		name = "Label",
-		size = UDim2.fromScale(0, 1),
-		color = P.white,
-		zIndex = 21,
-		parent = tooltip,
-	})
-	tipLabel.AutomaticSize = Enum.AutomaticSize.X
-	tipLabel.TextTruncate = Enum.TextTruncate.None
-	tipLabel.TextTransparency = 1
-
-	local selected = false
-	local tooltipShown = false
-	local function refresh()
-		local pressed = button.GuiState == Enum.GuiState.Press
-		local focused = selected or button.GuiState == Enum.GuiState.Hover
-		local motion = Theme.Motion
-		local info = TweenInfo.new(
-			if pressed then motion.pressTime else motion.hoverTime,
-			Enum.EasingStyle.Quad,
-			Enum.EasingDirection.Out
-		)
-		TweenService:Create(button, info, {
-			BackgroundColor3 = if pressed then restBg:Lerp(hoverBg, 0.35) elseif focused then hoverBg else restBg,
-			BackgroundTransparency = if focused then 0.14 else 0.28,
-		}):Play()
-		TweenService:Create(rim, info, { Transparency = if focused then 0.45 else 0.78 }):Play()
-
-		if tooltipShown == focused then
-			return
-		end
-		tooltipShown = focused
-		if focused then
-			tooltip.Visible = true
-		end
-		local fade = TweenService:Create(tooltip, info, { BackgroundTransparency = if focused then 0.14 else 1 })
-		TweenService:Create(tipStroke, info, { Transparency = if focused then 0.55 else 1 }):Play()
-		TweenService:Create(tipLabel, info, { TextTransparency = if focused then 0 else 1 }):Play()
-		fade.Completed:Once(function(state)
-			if state == Enum.PlaybackState.Completed and not tooltipShown then
-				tooltip.Visible = false
-			end
-		end)
-		fade:Play()
-	end
-	button:GetPropertyChangedSignal("GuiState"):Connect(refresh)
-	button.SelectionGained:Connect(function()
-		selected = true
-		refresh()
-	end)
-	button.SelectionLost:Connect(function()
-		selected = false
-		refresh()
-	end)
+	button.Parent = parent
+	C.corner(button, UDim.new(0, 10))
+	local box = Instance.new("Frame")
+	box.Name = "Glyph"
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.Size = UDim2.fromOffset(24, 24)
+	box.BackgroundTransparency = 1
+	box.Parent = button
+	GLYPHS[name](box)
 	return button
 end
 
@@ -266,26 +166,26 @@ function HudView.build(): Refs
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- LEFT MIDDLE: Shop spans both columns, then two rows of square launchers (~10% larger, evenly spaced)
+	-- LEFT MIDDLE: Shop spans both columns, then two rows of square launchers
 	local gridW = SQUARE * 2 + GAP
 	local left = cluster(
 		gui,
 		"LeftMenu",
 		Vector2.new(0, 0.5),
-		UDim2.new(0, 18, 0.5, 0),
-		UDim2.fromOffset(gridW, SHOP_H + SQUARE * 2 + GAP * 2)
+		UDim2.new(0, 16, 0.5, 0),
+		UDim2.fromOffset(gridW, 76 + SQUARE * 2 + GAP * 2)
 	)
 	local shop = C.NeonButton({
 		name = "Shop",
 		text = "Shop",
 		icon = "shop",
 		depth = 4,
-		size = UDim2.fromOffset(gridW, SHOP_H),
+		size = UDim2.fromOffset(gridW, 76),
 		parent = left,
-	}, Theme.Menus.shop.top, 3)
+	}, Theme.Menus.shop.top, 4)
 	local function square(label: string, icon: string, theme: Theme.ThemeName, row: number, col: number): C.HudButton
 		local b = C.HudButton({ label = label, icon = icon, theme = theme, parent = left })
-		b.root.Position = UDim2.fromOffset((col - 1) * (SQUARE + GAP), SHOP_H + GAP + (row - 1) * (SQUARE + GAP))
+		b.root.Position = UDim2.fromOffset((col - 1) * (SQUARE + GAP), 76 + GAP + (row - 1) * (SQUARE + GAP))
 		return b
 	end
 	local inventory = square("Inventory", "inventory", "daily", 1, 1)
@@ -293,8 +193,8 @@ function HudView.build(): Refs
 	local rewards = square("Rewards", "gift", "codes", 2, 1)
 	local upgrades = square("Upgrades", "upgrades", "settings", 2, 2)
 
-	-- BOTTOM LEFT: stacked bottom-up (cash, event space, friends boost + weather; tokens moved into Inventory!)
-	local bottomLeft = cluster(gui, "Wallet", Vector2.new(0, 1), UDim2.new(0, 18, 1, -14), UDim2.fromOffset(420, 0))
+	-- BOTTOM LEFT: stacked bottom-up (cash, event space, friends boost + weather)
+	local bottomLeft = cluster(gui, "Wallet", Vector2.new(0, 1), UDim2.new(0, 16, 1, -14), UDim2.fromOffset(420, 0))
 	bottomLeft.AutomaticSize = Enum.AutomaticSize.Y
 	C.list(bottomLeft, Enum.FillDirection.Vertical, 4, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom)
 
@@ -302,7 +202,7 @@ function HudView.build(): Refs
 	boostRow.Name = "Boosts"
 	boostRow.LayoutOrder = 1
 	boostRow.BackgroundTransparency = 1
-	boostRow.Size = UDim2.fromOffset(0, 56)
+	boostRow.Size = UDim2.fromOffset(0, 34)
 	boostRow.AutomaticSize = Enum.AutomaticSize.X
 	boostRow.Parent = bottomLeft
 	C.list(boostRow, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
@@ -310,11 +210,11 @@ function HudView.build(): Refs
 	friends.Name = "FriendsBoost"
 	friends.LayoutOrder = 1
 	friends.BackgroundTransparency = 1
-	friends.Size = UDim2.fromOffset(0, 56)
+	friends.Size = UDim2.fromOffset(0, 34)
 	friends.AutomaticSize = Enum.AutomaticSize.X
 	friends.Parent = boostRow
-	C.list(friends, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
-	local friendsIcon = Icons.make("friends", UDim2.fromOffset(54, 54))
+	C.list(friends, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	local friendsIcon = Icons.make("friends", UDim2.fromOffset(32, 32))
 	friendsIcon.LayoutOrder = 1
 	friendsIcon.Parent = friends
 	local friendsLabel = C.Text("small", "+0%", {
@@ -323,10 +223,10 @@ function HudView.build(): Refs
 	})
 	friendsLabel.LayoutOrder = 2
 	friendsLabel.AutomaticSize = Enum.AutomaticSize.X
-	friendsLabel.Size = UDim2.fromOffset(0, 32)
-	friendsLabel.TextSize = 22
+	friendsLabel.Size = UDim2.fromOffset(0, 28)
+	friendsLabel.TextSize = 20
 	friendsLabel.TextXAlignment = Enum.TextXAlignment.Left
-	friendsLabel.TextColor3 = Color3.fromHex("#FFE03A")
+	friendsLabel.TextColor3 = Color3.fromHex("#FFE27A")
 	local weather = Instance.new("Frame")
 	weather.Name = "Weather"
 	weather.LayoutOrder = 2
@@ -348,19 +248,18 @@ function HudView.build(): Refs
 	moneyRow.Name = "Money"
 	moneyRow.LayoutOrder = 3
 	moneyRow.BackgroundTransparency = 1
-	moneyRow.Size = UDim2.fromOffset(0, 74)
+	moneyRow.Size = UDim2.fromOffset(0, 72)
 	moneyRow.AutomaticSize = Enum.AutomaticSize.X
 	moneyRow.Parent = bottomLeft
 	C.list(moneyRow, Enum.FillDirection.Horizontal, 14, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom)
-	local cashRow, cash = amountRow(moneyRow, "Cash", "cash", 74, "display", 1)
+	local cashRow, cash = amountRow(moneyRow, "Cash", "cash", 72, "display", 1)
 	cash.TextSize = 64
 	cash.TextColor3 = Color3.fromHex("#7CFFB2")
-	local cashStroke = cash:FindFirstChildOfClass("UIStroke")
-	if cashStroke then
-		cashStroke.Transparency = 0.35 -- slightly transparent black border around cash amount
-	end
 	local cashPop = Instance.new("UIScale")
 	cashPop.Parent = cashRow
+	local tokenRow, tokens = amountRow(moneyRow, "Tokens", "token", 36, "number", 2)
+	tokens.TextColor3 = Color3.fromHex("#9CF2FF")
+	tokenRow.Size = UDim2.fromOffset(0, 40)
 	local income = C.Text("small", "", { name = "Income", parent = bottomLeft })
 	income.LayoutOrder = 4
 	income.AutomaticSize = Enum.AutomaticSize.X
@@ -368,40 +267,40 @@ function HudView.build(): Refs
 	income.TextXAlignment = Enum.TextXAlignment.Left
 	income.TextColor3 = Color3.fromHex("#FFE27A")
 
-	-- TOP MIDDLE: Seller | Arcade (centre, bigger) | Market (~10% larger)
-	local top = cluster(gui, "Travel", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 6), UDim2.fromOffset(720, 88))
-	C.list(top, Enum.FillDirection.Horizontal, 16, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	-- TOP MIDDLE: Sell | HOME | Plaza, Home centred and larger
+	local top = cluster(gui, "Travel", Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 6), UDim2.fromOffset(640, 80))
+	C.list(top, Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	local sell = C.NeonButton({
-		name = "Seller",
-		text = "Seller",
+		name = "Sell",
+		text = "Sell",
 		icon = "sell",
 		depth = 4,
 		layoutOrder = 1,
-		size = UDim2.fromOffset(204, 70),
+		size = UDim2.fromOffset(186, 64),
 		parent = top,
-	}, Color3.fromHex("#FF4D6D"), 3)
+	}, Color3.fromHex("#FF4D6D"), 3.5)
 	local home = C.NeonButton({
-		name = "Arcade",
-		text = "Arcade",
+		name = "Home",
+		text = "Home",
 		icon = "home",
 		depth = 5,
 		layoutOrder = 2,
-		size = UDim2.fromOffset(246, 84),
+		size = UDim2.fromOffset(224, 78),
 		parent = top,
-	}, Color3.fromHex("#E266FF"), 3.5)
+	}, Color3.fromHex("#E266FF"), 4)
 	local plaza = C.NeonButton({
-		name = "Market",
-		text = "Market",
+		name = "Plaza",
+		text = "Plaza",
 		icon = "plaza",
 		depth = 4,
 		layoutOrder = 3,
-		size = UDim2.fromOffset(204, 70),
+		size = UDim2.fromOffset(186, 64),
 		parent = top,
-	}, Color3.fromHex("#FFCC33"), 3)
+	}, Color3.fromHex("#FFCC33"), 3.5)
 
-	-- TOP RIGHT: circular dark buttons with hover tooltips
-	local topRight = cluster(gui, "System", Vector2.new(1, 0), UDim2.new(1, -14, 0, 8), UDim2.fromOffset(180, 50))
-	C.list(topRight, Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Top)
+	-- TOP RIGHT: small grey/white buttons
+	local topRight = cluster(gui, "System", Vector2.new(1, 0), UDim2.new(1, -12, 0, 8), UDim2.fromOffset(160, 44))
+	C.list(topRight, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Top)
 	local calendar = coreButton(topRight, "Calendar", 1)
 	local profile = coreButton(topRight, "Profile", 2)
 	local settings = coreButton(topRight, "Settings", 3)
@@ -472,6 +371,7 @@ function HudView.build(): Refs
 		Cash = cash,
 		CashPop = cashPop,
 		Income = income,
+		Tokens = tokens,
 		EventSlot = eventSlot,
 		FriendsBoost = friendsLabel,
 		Weather = weather,

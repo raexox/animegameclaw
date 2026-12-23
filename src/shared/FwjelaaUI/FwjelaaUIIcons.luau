@@ -36,7 +36,7 @@ export type Fallback = {
 ---------------------------------------------------------------------------
 local ASSETS: { [string]: string } = {
 	-- interface
-	close = "rbxassetid://89970540562620", -- overhaul glossy red X button (ov_close.png)
+	close = "rbxassetid://98660855693668", -- Clawanime art/icons/icon_close.png
 	back = "", -- PLACEHOLDER
 	info = "", -- PLACEHOLDER
 	check = "rbxassetid://81544163969553", -- Clawanime art/icons/icon_check.png
@@ -45,25 +45,24 @@ local ASSETS: { [string]: string } = {
 	arrow_right = "", -- PLACEHOLDER
 	plus = "rbxassetid://133801012429496", -- Clawanime art/icons/icon_plus.png
 	-- menus (HUD launcher buttons)
-	shop = "rbxassetid://88304716668671", -- overhaul line-art cart (ov_shop.png)
+	shop = "rbxassetid://108315432305893", -- Clawanime art/icons/neon_shop.png
 	codes = "", -- PLACEHOLDER
 	rebirth = "rbxassetid://134498120856398", -- Clawanime art/icons/icon_rebirth.png
 	settings = "", -- PLACEHOLDER
 	daily = "", -- PLACEHOLDER
-	calendar = "rbxassetid://84717184406325", -- overhaul calendar+clock (ov_calendar.png)
 	-- currencies and rewards
 	coin = "rbxassetid://109516746175513", -- Clawanime art/icons/icon_coin.png
 	gem = "rbxassetid://134759037007841", -- Clawanime art/icons/icon_gem.png
 	robux = "", -- PLACEHOLDER: use Roblox's official Robux icon per their brand guidelines
-	cash = "rbxassetid://128592990192235", -- overhaul outlined green cash stack (ov_cash.png)
+	cash = "rbxassetid://112879323498160", -- Clawanime art/icons/neon_cash.png
 	cash_button = "rbxassetid://127349294035353", -- Clawanime art/icons/icon_cash.png (dark outline for green buttons)
-	token = "rbxassetid://86138038404621", -- overhaul Trait Token crystal shard (ov_token.png)
+	token = "rbxassetid://134768094052291", -- Clawanime art/icons/neon_token.png
 	income = "rbxassetid://123839789733487", -- Clawanime art/icons/neon_income.png
 	bank = "rbxassetid://87401938850849", -- Clawanime art/icons/neon_bank.png
 	claw = "rbxassetid://127545749761136", -- Clawanime art/icons/neon_claw.png
 	figures = "rbxassetid://98750934123573", -- Clawanime art/icons/neon_figures.png
 	machines = "rbxassetid://114726984393527", -- Clawanime art/icons/neon_machines.png
-	gift = "rbxassetid://100078841779302", -- overhaul hand+gift (ov_rewards.png)
+	gift = "rbxassetid://137082977551602", -- Clawanime art/icons/neon_gift.png
 	star = "rbxassetid://124459132881926", -- Clawanime art/icons/icon_star.png
 	crown = "rbxassetid://78581375086580", -- Clawanime art/icons/icon_crown.png
 	boost = "rbxassetid://118152426168128", -- Clawanime art/icons/icon_boost.png
@@ -77,19 +76,15 @@ local ASSETS: { [string]: string } = {
 	-- decoration (optional art; procedural versions are drawn when empty)
 	pattern = "", -- PLACEHOLDER: a seamless tile for the panel background (white on transparent)
 	sunburst = "", -- PLACEHOLDER: a white ray burst (white on transparent), spun behind featured items
-	halftone = "rbxassetid://125690905061546", -- overhaul bottom-fade halftone (ov_halftone_b.png)
-	halftone_a = "rbxassetid://114879143636984", -- overhaul diagonal halftone (ov_halftone_a.png)
-	halftone_b = "rbxassetid://125690905061546", -- overhaul bottom-fade halftone (ov_halftone_b.png)
-	halftone_c = "rbxassetid://112441668241432", -- overhaul corner-bloom halftone (ov_halftone_c.png)
-	halftone_d = "rbxassetid://121232319395082", -- overhaul vignette halftone (ov_halftone_d.png)
+	halftone = "rbxassetid://118705482325608", -- Clawanime art/icons/neon_halftone.png (seamless uniform micro-dot)
 	-- HUD launcher & travel icons
-	inventory = "rbxassetid://71217205614600", -- overhaul glowing backpack (ov_inventory.png)
-	index = "rbxassetid://72285561349776", -- overhaul book+magnifier (ov_index.png)
-	upgrades = "rbxassetid://110399042591519", -- overhaul gear+arrow (ov_upgrades.png)
-	sell = "rbxassetid://100684640425776", -- overhaul Seller person+$ (ov_seller.png)
-	home = "rbxassetid://109353923395463", -- overhaul Arcade claw machine (ov_arcade.png)
-	plaza = "rbxassetid://102420641863165", -- overhaul Market stall (ov_market.png)
-	friends = "rbxassetid://134027878105202", -- overhaul yellow high-five (ov_friends.png)
+	inventory = "rbxassetid://120119663893862", -- Clawanime art/icons/neon_inventory.png
+	index = "rbxassetid://81206797037134", -- Clawanime art/icons/neon_index.png
+	upgrades = "rbxassetid://112778418026045", -- Clawanime art/icons/neon_upgrades.png
+	sell = "rbxassetid://123946841030122", -- Clawanime art/icons/neon_sell.png
+	home = "rbxassetid://75244151878421", -- Clawanime art/icons/neon_home.png
+	plaza = "rbxassetid://126026009451724", -- Clawanime art/icons/neon_plaza.png
+	friends = "rbxassetid://139648362626705", -- Clawanime art/icons/neon_friends.png
 }
 Icons.Assets = ASSETS
 
@@ -210,37 +205,14 @@ function Icons.fallback(name: string): Fallback
 	return Icons.Fallbacks[name] or DEFAULT_FALLBACK
 end
 
-local HALFTONE_NAMES = { "halftone_a", "halftone_b", "halftone_c", "halftone_d" }
-local halftoneRng = Random.new()
-
-function Icons.randomHalftone(): string?
-	local pick = HALFTONE_NAMES[halftoneRng:NextInteger(1, #HALFTONE_NAMES)]
-	return Icons.get(pick)
-end
-
--- Returns the icon image scale factor: overhaul PNGs already carry tight balanced padding.
-local TIGHT_ICONS: { [string]: number } = {
-	close = 1.0,
-	shop = 1.02,
-	inventory = 1.04,
-	index = 1.02,
-	gift = 1.04,
-	upgrades = 1.04,
-	sell = 1.02,
-	home = 1.02,
-	plaza = 1.02,
-	friends = 1.0,
-	cash = 1.08,
-	token = 1.04,
-	calendar = 1.0,
-}
-
 -- Builds the icon: an ImageLabel when an asset is registered, otherwise a drawn
 -- fallback. Always square (UIAspectRatioConstraint), always non-interactive.
 -- `tint` recolours a registered image (leave nil for full-colour icons).
 function Icons.make(name: string, size: UDim2, tint: Color3?): GuiObject
 	local asset = Icons.get(name)
 	if asset then
+		-- The layout box keeps the requested size; the art draws 25% larger inside it, because the PNGs carry
+		-- transparent padding for their outline and shadow (Clawanime art/icons).
 		local box = Instance.new("Frame")
 		box.Name = "Icon_" .. name
 		box.Size = size
@@ -248,12 +220,11 @@ function Icons.make(name: string, size: UDim2, tint: Color3?): GuiObject
 		local ratio = Instance.new("UIAspectRatioConstraint")
 		ratio.AspectRatio = 1
 		ratio.Parent = box
-		local artScale = TIGHT_ICONS[name] or 1.25
 		local image = Instance.new("ImageLabel")
 		image.Name = "Art"
 		image.AnchorPoint = Vector2.new(0.5, 0.5)
 		image.Position = UDim2.fromScale(0.5, 0.5)
-		image.Size = UDim2.fromScale(artScale, artScale)
+		image.Size = UDim2.fromScale(1.25, 1.25)
 		image.BackgroundTransparency = 1
 		image.Image = asset
 		image.ScaleType = Enum.ScaleType.Fit
