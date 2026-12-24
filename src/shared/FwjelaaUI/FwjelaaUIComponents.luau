@@ -1303,9 +1303,8 @@ export type HudButton = {
 
 -- Dark translucent neon-rimmed arcade button matching Reference Images 1 & 2:
 --   rest:  bold black outer border, inner colored outline, randomized halftone dots, glowing accent icon
---   hover: smooth tilt (stays tilted until mouse leaves), border + background shift to lighter version
+--   hover: border + background shift to lighter version
 --          of main color, icon brightens toward white/tinted glow, quick diagonal glisten sweep!
-local tiltToggle = 0
 function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickness: number?): Button
 	local darkTop = accent:Lerp(P.ink, 0.78)
 	local darkBot = accent:Lerp(P.ink, 0.90)
@@ -1376,13 +1375,9 @@ function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickne
 		art.ImageColor3 = iconRestColor
 	end
 
-	-- Alternating subtle tilt angle per button so neighbors feel lively
-	tiltToggle += 1
-	local myTilt = if tiltToggle % 2 == 0 then 5 else -5
-
+	-- Keep the body upright so GlistenClip can clip the sweep throughout the pop.
 	local function applyHover(active: boolean)
 		local dur = M.hoverTime
-		local style = Enum.EasingStyle.Back
 		if outerStroke then
 			tween(outerStroke, dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
 				Color = if active then lightAccent else P.ink,
@@ -1411,11 +1406,6 @@ function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickne
 		for _, art in getIconArts() do
 			tween(art, dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
 				ImageColor3 = if active then iconHoverColor else iconRestColor,
-			})
-		end
-		if not Theme.isReducedMotion() then
-			tween(body, dur, style, Enum.EasingDirection.Out, {
-				Rotation = if active then myTilt else 0,
 			})
 		end
 	end
