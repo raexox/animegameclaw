@@ -36,7 +36,8 @@ export type Fallback = {
 ---------------------------------------------------------------------------
 local ASSETS: { [string]: string } = {
 	-- interface
-	close = "rbxassetid://89970540562620", -- overhaul glossy red X button (ov_close.png)
+	close = "rbxassetid://136391122998430", -- supplied menu close button
+	menu_background = "rbxassetid://83306953919808", -- supplied menu background
 	back = "", -- PLACEHOLDER
 	info = "", -- PLACEHOLDER
 	check = "rbxassetid://81544163969553", -- Clawanime art/icons/icon_check.png
@@ -77,11 +78,11 @@ local ASSETS: { [string]: string } = {
 	-- decoration (optional art; procedural versions are drawn when empty)
 	pattern = "", -- PLACEHOLDER: a seamless tile for the panel background (white on transparent)
 	sunburst = "", -- PLACEHOLDER: a white ray burst (white on transparent), spun behind featured items
-	halftone = "rbxassetid://125690905061546", -- overhaul bottom-fade halftone (ov_halftone_b.png)
-	halftone_a = "rbxassetid://114879143636984", -- overhaul diagonal halftone (ov_halftone_a.png)
-	halftone_b = "rbxassetid://125690905061546", -- overhaul bottom-fade halftone (ov_halftone_b.png)
-	halftone_c = "rbxassetid://112441668241432", -- overhaul corner-bloom halftone (ov_halftone_c.png)
-	halftone_d = "rbxassetid://121232319395082", -- overhaul vignette halftone (ov_halftone_d.png)
+	halftone = "rbxassetid://75086311602210", -- softened halftone supplied by the creator
+	halftone_a = "rbxassetid://75086311602210",
+	halftone_b = "rbxassetid://75086311602210",
+	halftone_c = "rbxassetid://75086311602210",
+	halftone_d = "rbxassetid://75086311602210",
 	-- HUD launcher & travel icons
 	inventory = "rbxassetid://71217205614600", -- overhaul glowing backpack (ov_inventory.png)
 	index = "rbxassetid://72285561349776", -- overhaul book+magnifier (ov_index.png)

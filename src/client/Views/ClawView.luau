@@ -40,6 +40,27 @@ export type Refs = {
 
 local ClawView = {}
 
+local function addDoubleBorder(frame: Frame, radius: UDim, horizontalPadding: number?)
+	local outer = frame:FindFirstChildOfClass("UIStroke")
+	if not outer then
+		return
+	end
+	local accent = outer.Color
+	outer.Color = P.ink
+	outer.Thickness = 4
+	local rim = Instance.new("Frame")
+	rim.Name = "InnerRim"
+	rim.BackgroundTransparency = 1
+	rim.AnchorPoint = Vector2.new(0.5, 0.5)
+	rim.Position = UDim2.fromScale(0.5, 0.5)
+	-- Pill padding also affects child frames, so extend the rim back across it.
+	rim.Size = UDim2.new(1, (horizontalPadding or 0) - 6, 1, -6)
+	rim.ZIndex = frame.ZIndex + 1
+	C.corner(rim, radius)
+	C.outline(rim, 2, accent)
+	rim.Parent = frame
+end
+
 local function pillLabel(pill: Frame): TextLabel
 	return pill:FindFirstChildOfClass("TextLabel") :: TextLabel
 end
@@ -65,7 +86,7 @@ function ClawView.build(): Refs
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- Machine plate: dark translucent glass with glowing gold neon border + halftone
+	-- Machine title plate
 	local plate = Instance.new("Frame")
 	plate.Name = "MachinePlate"
 	plate.AnchorPoint = Vector2.new(0.5, 0)
@@ -79,6 +100,7 @@ function ClawView.build(): Refs
 	plateMax.Parent = plate
 	C.corner(plate, UDim.new(0, 16))
 	C.outline(plate, 3.5, P.gold)
+	addDoubleBorder(plate, UDim.new(0, 13))
 	local machineName = C.Text("title", "", {
 		size = UDim2.new(1, -24, 1, -10),
 		position = UDim2.fromOffset(12, 5),
@@ -90,17 +112,19 @@ function ClawView.build(): Refs
 	local counts = Instance.new("Frame")
 	counts.Name = "Counts"
 	counts.AnchorPoint = Vector2.new(0.5, 0)
-	counts.Position = UDim2.new(0.5, 0, 0, 72)
+	counts.Position = UDim2.new(0.5, 0, 0, 80)
 	counts.Size = UDim2.new(1, -372, 0, 30)
 	counts.BackgroundTransparency = 1
 	counts.Parent = gui
-	C.list(counts, Enum.FillDirection.Horizontal, Theme.Space.sm)
+	C.list(counts, Enum.FillDirection.Horizontal, 12)
 	local capsules = C.Pill("", { role = "info", layoutOrder = 1, parent = counts })
 	local tries = C.Pill("", { role = "premium", layoutOrder = 2, parent = counts })
+	addDoubleBorder(capsules, Theme.Radius.pill, 24)
+	addDoubleBorder(tries, Theme.Radius.pill, 24)
 	local tutorial = C.Pill("\u{2605} FIRST GRAB GUARANTEED!", {
 		role = "go",
 		anchor = Vector2.new(0.5, 0),
-		position = UDim2.new(0.5, 0, 0, 112),
+		position = UDim2.new(0.5, 0, 0, 122),
 		parent = gui,
 	})
 
@@ -143,7 +167,7 @@ function ClawView.build(): Refs
 	C.corner(hub, UDim.new(1, 0))
 	C.outline(hub, 3, Color3.fromHex("#7CA6FF"))
 
-	-- Drop: the focal neon-mint arcade button
+	-- Drop button
 	local drop = C.NeonButton({
 		name = "Drop",
 		text = "DROP!",

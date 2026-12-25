@@ -49,14 +49,9 @@ end
 function FiguresView.rarityPill(rarityId: FigureConfig.RarityId, props: C.PillProps?): Frame
 	local rarity = FigureConfig.Rarities[rarityId]
 	local pill = C.Pill(rarity.DisplayName:upper(), props)
-	local gradient = pill:FindFirstChildOfClass("UIGradient")
-	if gradient then
-		gradient:Destroy()
-	end
-	pill.BackgroundColor3 = rarity.Color
-	local label = pill:FindFirstChildOfClass("TextLabel")
-	if label then
-		label.TextColor3 = Theme.Palette.textHi
+	local border = pill:FindFirstChildOfClass("UIStroke")
+	if border then
+		border.Color = rarity.Color
 	end
 	return pill
 end

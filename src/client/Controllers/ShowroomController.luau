@@ -90,8 +90,8 @@ local function refreshCase()
 		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 		local rate = math.floor(
 			placedFig.BaseIncomePerSec
-				* MachineConfig.GetTierIncomeMultiplier(tierId)
-				* GameConfig.GetCaseLevelIncomeMultiplier(level)
+					* MachineConfig.GetTierIncomeMultiplier(tierId)
+					* GameConfig.GetCaseLevelIncomeMultiplier(level)
 				+ 0.5
 		)
 		view.Name.Text = tierPrefix .. placedFig.DisplayName

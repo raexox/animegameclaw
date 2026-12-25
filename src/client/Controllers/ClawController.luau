@@ -698,7 +698,7 @@ local function hideReveal()
 	end
 end
 
-local function showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, tierIdRaw: string?)
+local function _showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, tierIdRaw: string?)
 	local view = View
 	if not view then
 		return
@@ -709,9 +709,7 @@ local function showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, ti
 	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
 	ClawView.setRarity(view, fig.Rarity)
 	view.RevealName.Text = tierPrefix .. fig.DisplayName
-	view.RevealIncome.Text = Format.CashPerSec(income)
-		.. "  \u{2022}  Sell "
-		.. Format.Cash(sellValue)
+	view.RevealIncome.Text = Format.CashPerSec(income) .. "  \u{2022}  Sell " .. Format.Cash(sellValue)
 	view.RevealNew.Visible = isNew
 	view.Reveal.Visible = true
 	if not Theme.isReducedMotion() then
@@ -1350,7 +1348,10 @@ local function triggerDrop()
 			local rosterName = MachineConfig.GetMachineDisplayName(fig.PoolId, fig.SubRosterId)
 			local msg = if chuteBounceWin
 				then ("Lucky bounce! %s %s Box added to hotbar!"):format(rarity.DisplayName, rosterName)
-				else ("%s %s Box added to hotbar! Place it on a display slot."):format(rarity.DisplayName, rosterName)
+				else ("%s %s Box added to hotbar! Place it on a display slot."):format(
+					rarity.DisplayName,
+					rosterName
+				)
 			if OnToast then
 				OnToast(msg, rarity.Color)
 			end

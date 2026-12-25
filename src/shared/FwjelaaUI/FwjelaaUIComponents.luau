@@ -254,7 +254,7 @@ local function makeText(style: TextStyleName, text: string, props: TextProps?): 
 	elseif p.autoY then
 		label.TextWrapped = true
 		label.AutomaticSize = Enum.AutomaticSize.Y
-		label.Size = p.size or UDim2.new(1, 0, 0, 0)
+		label.Size = p.size or UDim2.fromScale(1, 0)
 	else
 		label.TextWrapped = p.wrap == true
 		label.TextTruncate = Enum.TextTruncate.AtEnd
@@ -300,17 +300,16 @@ function Components.Pill(text: string, props: PillProps?): Frame
 	local pill = blank("Pill", UDim2.fromOffset(0, 28))
 	pill.AutomaticSize = Enum.AutomaticSize.X
 	pill.BackgroundTransparency = 0
-	pill.BackgroundColor3 = Color3.new(1, 1, 1)
+	pill.BackgroundColor3 = P.dusk
 	pill.Position = p.position or UDim2.new()
 	pill.AnchorPoint = p.anchor or Vector2.zero
 	pill.Rotation = p.rotation or 0
 	pill.LayoutOrder = p.layoutOrder or 0
 	pill.ZIndex = p.zIndex or 1
 	corner(pill, Theme.Radius.pill)
-	outline(pill, 2.5)
-	faceGradient(pill, swatch)
+	outline(pill, 2.5, swatch.top)
 	pad(pill, 0, 12, 0, 12)
-	local label = makeText("small", text, { size = UDim2.fromScale(0, 1), color = swatch.text })
+	local label = makeText("small", text, { size = UDim2.fromScale(0, 1), color = P.white })
 	label.AutomaticSize = Enum.AutomaticSize.X
 	label.TextTruncate = Enum.TextTruncate.None
 	label.Parent = pill
@@ -420,7 +419,7 @@ local function addGlisten(parent: GuiObject, radius: UDim, zIndex: number?): () 
 	corner(clip, radius)
 	clip.Parent = parent
 
-	local sheen = blank("Sheen", UDim2.new(0.42, 0, 2.2, 0))
+	local sheen = blank("Sheen", UDim2.fromScale(0.42, 2.2))
 	sheen.AnchorPoint = Vector2.new(0.5, 0.5)
 	sheen.Position = UDim2.fromScale(-0.6, 0.5)
 	sheen.Rotation = 24
@@ -794,7 +793,7 @@ function Components.Button(props: ButtonProps): Button
 			label.TextScaled = false
 			label.TextSize = math.clamp(math.floor((height - depth) * 0.42), 16, 28)
 			label.AutomaticSize = Enum.AutomaticSize.X
-			label.Size = UDim2.new(0, 0, 1, 0)
+			label.Size = UDim2.fromScale(0, 1)
 			label.TextXAlignment = Enum.TextXAlignment.Left
 			labelConstraint.MaxSize = Vector2.new(math.max(24, width - iconPx - sidePad * 2 - SP.sm), height)
 		else
@@ -1210,7 +1209,13 @@ function Components.CloseButton(onActivated: (() -> ())?): Button
 		end
 	end)
 	hit.InputBegan:Connect(function(input: InputObject)
-		if enabled and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		if
+			enabled
+			and (
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
 			pressed = true
 			settle("press")
 		end
@@ -1354,7 +1359,7 @@ function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickne
 	glowRing.Parent = button.face
 
 	-- Randomized halftone dot pattern inside the button
-	local _, halftoneImg = Components.addHalftone(button.face, accent, radius, 0.62, 1)
+	local _, halftoneImg = Components.addHalftone(button.face, accent, radius, 0.74, 1)
 
 	-- Quick diagonal glisten sweep on hover or press
 	local playGlisten = addGlisten(button.face, radius, 7)
@@ -1395,7 +1400,7 @@ function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickne
 		if halftoneImg then
 			tween(halftoneImg, dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, {
 				ImageColor3 = if active then lightAccent else accent,
-				ImageTransparency = if active then 0.42 else 0.62,
+				ImageTransparency = if active then 0.62 else 0.74,
 			})
 		end
 		if faceGrad then
@@ -1545,13 +1550,7 @@ export type WindowProps = {
 function Components.Window(props: WindowProps): Window
 	local themeName: ThemeName = props.theme or "neutral"
 	local design = props.size or S.window
-	local bannerBlue = Color3.fromHex("#73C2FB")
-	local bannerBlueMid = Color3.fromHex("#4F9EE8")
-	local bannerBlueBot = Color3.fromHex("#2F79C6")
 	local frameBorder = Color3.fromHex("#5CA9E6")
-	local navyTop = Color3.fromHex("#09111F")
-	local navyMid = Color3.fromHex("#0F1D33")
-	local navyBot = Color3.fromHex("#080E1A")
 
 	local root = blank(props.name, UDim2.fromOffset(design.X, design.Y))
 	root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1561,103 +1560,35 @@ function Components.Window(props: WindowProps): Window
 	fitScale.Name = "Fit"
 	fitScale.Parent = root
 
-	-- Outer dark navy panel with bold black border + thin inner cyan/blue rim (Reference Image 11)
+	-- The supplied artwork includes the frame, banner, and decoration.
 	local panel = blank("Panel")
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.BackgroundTransparency = 0
-	panel.BackgroundColor3 = Color3.new(1, 1, 1)
 	panel.Active = true -- sinks taps so they never reach the backdrop (which closes the menu)
-	corner(panel, px(20))
-	outline(panel, 4.5, P.ink)
-	local panelGrad = Instance.new("UIGradient")
-	panelGrad.Rotation = 90
-	panelGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, navyTop),
-		ColorSequenceKeypoint.new(0.5, navyMid),
-		ColorSequenceKeypoint.new(1, navyBot),
-	})
-	panelGrad.Parent = panel
 	panel.Parent = root
 
 	local motionScale = Instance.new("UIScale")
 	motionScale.Name = "Motion"
 	motionScale.Parent = panel
 
-	-- Inner thin cyan/blue frame border
-	local innerFrame = blank("InnerBorder", UDim2.new(1, -6, 1, -6))
-	innerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	innerFrame.Position = UDim2.fromScale(0.5, 0.5)
-	innerFrame.ZIndex = 1
-	corner(innerFrame, px(17))
-	outline(innerFrame, 2.2, frameBorder)
-	innerFrame.Parent = panel
+	local background = Instance.new("ImageLabel")
+	background.Name = "BackgroundArt"
+	background.BackgroundTransparency = 1
+	background.Size = UDim2.fromScale(1, 1)
+	background.Image = Icons.get("menu_background") or ""
+	background.ZIndex = 1
+	background.Parent = panel
 
-	-- Subtle vignette halftone dots along top & bottom edges of the panel
-	Components.addHalftone(panel, Color3.fromHex("#3A7EC2"), px(20), 0.72, 1, Icons.get("halftone_d"))
-
-	-- Top dark header strip matching Reference Image 11
-	local headerStrip = blank("HeaderStrip", UDim2.new(1, -10, 0, 44))
-	headerStrip.Position = UDim2.fromOffset(5, 5)
-	headerStrip.BackgroundTransparency = 0.35
-	headerStrip.BackgroundColor3 = Color3.fromHex("#162B4D")
-	headerStrip.ZIndex = 2
-	corner(headerStrip, px(14))
-	headerStrip.Parent = panel
-
-	-- Centered solid light-blue beveled header banner overlapping the top edge!
-	local header = blank("Header", UDim2.fromOffset(math.clamp(math.floor(design.X * 0.44), 260, 380), 56))
-	header.AnchorPoint = Vector2.new(0.5, 0)
-	header.Position = UDim2.new(0.5, 0, 0, -14)
+	-- Place the title over the banner built into the image.
+	local header = blank("Header", UDim2.fromScale(0.40, 0.12))
+	header.AnchorPoint = Vector2.new(0.5, 0.5)
+	header.Position = UDim2.fromScale(0.5, 0.12)
 	header.ZIndex = 12
 	header.Parent = panel
 
 	local headerBase = blank("Banner")
-	headerBase.BackgroundTransparency = 0
-	headerBase.BackgroundColor3 = Color3.new(1, 1, 1)
 	headerBase.ZIndex = 12
-	corner(headerBase, px(14))
-	outline(headerBase, 3.5, P.ink)
-	local bannerGrad = Instance.new("UIGradient")
-	bannerGrad.Rotation = 90
-	bannerGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, bannerBlue),
-		ColorSequenceKeypoint.new(0.48, bannerBlueMid),
-		ColorSequenceKeypoint.new(1, bannerBlueBot),
-	})
-	bannerGrad.Parent = headerBase
 	headerBase.Parent = header
-
-	-- Crisp inner white highlight rim on top banner
-	local bannerRim = blank("InnerRim", UDim2.new(1, -6, 1, -6))
-	bannerRim.AnchorPoint = Vector2.new(0.5, 0.5)
-	bannerRim.Position = UDim2.fromScale(0.5, 0.5)
-	bannerRim.ZIndex = 13
-	corner(bannerRim, px(11))
-	local bannerRimStroke = outline(bannerRim, 1.5, P.white)
-	bannerRimStroke.Transparency = 0.45
-	bannerRim.Parent = headerBase
-
-	-- Subtle diagonal gloss stripe across the blue header banner
-	local glossClip = blank("GlossClip", UDim2.fromScale(1, 1))
-	glossClip.ClipsDescendants = true
-	glossClip.ZIndex = 13
-	corner(glossClip, px(14))
-	glossClip.Parent = headerBase
-	local glossStripe = blank("Gloss", UDim2.new(0.18, 0, 2, 0))
-	glossStripe.AnchorPoint = Vector2.new(0.5, 0.5)
-	glossStripe.Position = UDim2.fromScale(0.32, 0.5)
-	glossStripe.Rotation = 26
-	glossStripe.BackgroundTransparency = 0.72
-	glossStripe.BackgroundColor3 = P.white
-	glossStripe.Parent = glossClip
-	local glossStripe2 = blank("Gloss2", UDim2.new(0.06, 0, 2, 0))
-	glossStripe2.AnchorPoint = Vector2.new(0.5, 0.5)
-	glossStripe2.Position = UDim2.fromScale(0.46, 0.5)
-	glossStripe2.Rotation = 26
-	glossStripe2.BackgroundTransparency = 0.78
-	glossStripe2.BackgroundColor3 = P.white
-	glossStripe2.Parent = glossClip
 
 	-- Menu title centered directly inside the solid blue top banner!
 	local title = makeText("display", props.title, {
@@ -1678,14 +1609,13 @@ function Components.Window(props: WindowProps): Window
 	if actionProps then
 		local action = Components.HeaderAction(actionProps)
 		action.root.AnchorPoint = Vector2.new(0, 0.5)
-		action.root.Position = UDim2.fromOffset(14, 24)
+		action.root.Position = UDim2.fromScale(0.1, 0.12)
 		action.root.ZIndex = 14
 		action.root.Parent = panel
 		actionButton = action
 	end
 
 	-- Body
-	local top = 56
 	local body: GuiObject
 	if props.scroll ~= false then
 		local scroll = Instance.new("ScrollingFrame")
@@ -1702,8 +1632,8 @@ function Components.Window(props: WindowProps): Window
 	else
 		body = blank("Body")
 	end
-	body.Position = UDim2.fromOffset(SP.lg, top)
-	body.Size = UDim2.new(1, -SP.lg * 2, 1, -(top + SP.lg))
+	body.Position = UDim2.fromScale(0.09, 0.21)
+	body.Size = UDim2.fromScale(0.82, 0.69)
 	body.ZIndex = 4
 	pad(body, SP.sm)
 	if (props.bodyLayout or "list") == "list" then
@@ -1725,7 +1655,7 @@ function Components.Window(props: WindowProps): Window
 		window.requestClose()
 	end)
 	close.root.AnchorPoint = Vector2.new(0.5, 0.5)
-	close.root.Position = UDim2.new(1, -10, 0, 10)
+	close.root.Position = UDim2.fromScale(0.91, 0.1)
 	close.root.ZIndex = 30
 	close.root.Parent = panel
 

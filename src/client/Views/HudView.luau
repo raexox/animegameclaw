@@ -52,9 +52,39 @@ local HudView = {}
 
 local TweenService = game:GetService("TweenService")
 
-local GAP = 16 -- even breathing room so the 5 left buttons never touch
+local GAP = 18.4 -- 15% more space between the five left menu buttons
 local SQUARE = Theme.Size.hudButton + 28 -- 102 px (~10% larger)
 local SHOP_H = 84 -- ~10% larger than 76
+
+local function tiltIconOnHover(button: C.Button, iconName: string)
+	local icon = button.face:FindFirstChild("Icon_" .. iconName, true)
+	if not icon or not icon:IsA("GuiObject") then
+		return
+	end
+	local activeTween: Tween? = nil
+	local function setTilt(active: boolean)
+		if activeTween then
+			activeTween:Cancel()
+		end
+		local rotation = if active and button.isEnabled() and not Theme.isReducedMotion() then 8 else 0
+		activeTween = TweenService:Create(icon, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Rotation = rotation,
+		})
+		activeTween:Play()
+	end
+	button.hit.MouseEnter:Connect(function()
+		setTilt(true)
+	end)
+	button.hit.MouseLeave:Connect(function()
+		setTilt(false)
+	end)
+	button.hit.SelectionGained:Connect(function()
+		setTilt(true)
+	end)
+	button.hit.SelectionLost:Connect(function()
+		setTilt(false)
+	end)
+end
 
 local function cluster(gui: ScreenGui, name: string, anchor: Vector2, position: UDim2, size: UDim2): Frame
 	local frame = Instance.new("Frame")
@@ -259,8 +289,14 @@ function HudView.build(): Refs
 		size = UDim2.fromOffset(gridW, SHOP_H),
 		parent = left,
 	}, Theme.Menus.shop.top, 3)
+	tiltIconOnHover(shop, "shop")
 	local function square(label: string, icon: string, theme: Theme.ThemeName, row: number, col: number): C.HudButton
 		local b = C.HudButton({ label = label, icon = icon, theme = theme, parent = left })
+		local iconObject = b.button.face:FindFirstChild("Icon_" .. icon)
+		if iconObject and iconObject:IsA("GuiObject") then
+			iconObject.Position = if icon == "index" then UDim2.new(0.5, 5, 0.39, 0) else UDim2.new(0.5, 0, 0.39, 2)
+		end
+		tiltIconOnHover(b.button, icon)
 		b.root.Position = UDim2.fromOffset((col - 1) * (SQUARE + GAP), SHOP_H + GAP + (row - 1) * (SQUARE + GAP))
 		return b
 	end
@@ -394,8 +430,11 @@ function HudView.build(): Refs
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
 	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 104) -- below the Sell / Home / Plaza row
-	toast.Size = UDim2.fromOffset(420, 58)
+	toast.Position = UDim2.new(0.5, 0, 0, 170) -- below the claw-mode counts and tutorial badge
+	toast.Size = UDim2.new(1, -32, 0, 58)
+	local toastSize = Instance.new("UISizeConstraint")
+	toastSize.MaxSize = Vector2.new(420, 58)
+	toastSize.Parent = toast
 	toast.BackgroundColor3 = P.dusk:Lerp(Color3.fromHex("#1F2A56"), 0.35)
 	toast.Visible = false
 	toast.Parent = toastLayer
@@ -416,8 +455,7 @@ function HudView.build(): Refs
 	bar.Parent = toast
 	C.corner(bar, UDim.new(1, 0))
 
-	-- One scale for every cluster from the safe area: height sets it, width caps it so the top row
-	-- (Sell / Home / Plaza between the corners) never collides
+	-- Grow the HUD together, capped by the space between the top row and wallet.
 	local clusters: { GuiObject } = { left, bottomLeft, top, topRight }
 	local scales: { UIScale } = {}
 	for _, frame in clusters do
@@ -430,12 +468,24 @@ function HudView.build(): Refs
 		if size.Y <= 0 then
 			return
 		end
-		local s = math.clamp(math.min(size.Y / 1000, size.X / 1250), 0.5, 1.15)
+		local base = math.clamp(math.min(size.Y / 1000, size.X / 1250), 0.5, 1.15)
+		local walletHeight = 56 + 74 + 20 + 8 + (if eventSlot.Visible then 50 else 0)
+		local leftHeight = SHOP_H + SQUARE * 2 + GAP * 2
+		local widthFit = (size.X - 48) / (720 + 2 * 190)
+		local heightFit = (size.Y - 44) / (88 + leftHeight + walletHeight)
+		local s = math.max(0.01, math.min(base * 1.15, widthFit, heightFit))
 		for _, scale in scales do
 			scale.Scale = s
 		end
+		local topEdge = 6 + 88 * s + 10
+		local bottomEdge = size.Y - 14 - walletHeight * s - 10
+		local halfLeftHeight = leftHeight * s / 2
+		local center = math.clamp(size.Y / 2, topEdge + halfLeftHeight, bottomEdge - halfLeftHeight)
+		left.Position = UDim2.fromOffset(18, center)
+		toast.Position = UDim2.new(0.5, 0, 0, math.max(170, topEdge + 6))
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
+	eventSlot:GetPropertyChangedSignal("Visible"):Connect(rescale)
 
 	local refs: Refs = {
 		Gui = gui,

@@ -226,7 +226,12 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 
 	local wanted: { [string]: boolean } = {}
 	for instId, item in data.Inventory do
-		if type(item) == "table" and item.Unopened == true and not isPlaced(data, instId) and not PendingToolIds[instId] then
+		if
+			type(item) == "table"
+			and item.Unopened == true
+			and not isPlaced(data, instId)
+			and not PendingToolIds[instId]
+		then
 			local fig = FigureConfig.GetById(item.FigureId)
 			if fig then
 				wanted[instId] = true

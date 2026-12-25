@@ -484,8 +484,8 @@ local function buildCase(
 	local rarity = FigureConfig.Rarities[figure.Rarity]
 	local rate = math.floor(
 		figure.BaseIncomePerSec
-			* MachineConfig.GetTierIncomeMultiplier(tierId)
-			* GameConfig.GetCaseLevelIncomeMultiplier(level)
+				* MachineConfig.GetTierIncomeMultiplier(tierId)
+				* GameConfig.GetCaseLevelIncomeMultiplier(level)
 			+ 0.5
 	)
 	local titleLine = if tierId ~= "Normal"
@@ -1139,7 +1139,7 @@ local function adoptPlot(model: Model): PlotRecord?
 		return label, screen
 	end
 
-	-- Street side: owner's name on top_screen; avatar + enlarged $/s & floor count on ownerdisplay_screen
+	-- Street side: owner's name, avatar, income per second, and floor count.
 	local ownerLabel = screenText("top_screen", outward, { PixelsPerStud = 30, StrokeThickness = 5 })
 	ownerLabel.RichText = false -- holds a player's display name
 	local ownerNamePadding = ownerLabel:FindFirstChildOfClass("UIPadding")
@@ -1153,7 +1153,8 @@ local function adoptPlot(model: Model): PlotRecord?
 	local ownerStatsLabel = screenText("ownerdisplay_screen", outward, { PixelsPerStud = 30, StrokeThickness = 6 })
 	ownerStatsLabel.AnchorPoint = Vector2.new(1, 0.5)
 	ownerStatsLabel.Position = UDim2.fromScale(0.98, 0.5)
-	ownerStatsLabel.Size = UDim2.fromScale(0.56, 0.88)
+	-- Reserve a gap after the avatar and reduce the scaled text by about 16–18%.
+	ownerStatsLabel.Size = UDim2.fromScale(0.47, 0.72)
 	local statsPadding = ownerStatsLabel:FindFirstChildOfClass("UIPadding")
 	if statsPadding then
 		statsPadding.PaddingLeft = UDim.new(0.02, 0)

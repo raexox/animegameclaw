@@ -251,7 +251,8 @@ local function animate(entry: Entry, wantOpen: boolean)
 		local remaining = remainingFraction(motion.Scale, M.openFrom, 1)
 		local dur = math.max(M.openTime * math.max(remaining, 0.35), 0.12)
 		local t = TweenService:Create(motion, TweenInfo.new(dur, M.openStyle, M.openDirection), { Scale = 1 })
-		TweenService:Create(window.root, TweenInfo.new(dur, M.openStyle, M.openDirection), { Position = openPos }):Play()
+		TweenService:Create(window.root, TweenInfo.new(dur, M.openStyle, M.openDirection), { Position = openPos })
+			:Play()
 		entry.tween = t
 		t:Play()
 	else

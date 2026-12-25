@@ -182,11 +182,7 @@ local function playRevealSequence(payload: { [string]: any })
 			local spinAngle = a * jumpCfg.Spins * math.pi * 2
 			local pop = if a > 0.72 then 1 + ((a - 0.72) / 0.28) * (jumpCfg.OpenSpinBurstScale - 1) else 1
 			boxModel:ScaleTo(baseScale * pop)
-			boxModel:PivotTo(
-				basePivot
-					* CFrame.new(0, arcY, 0)
-					* CFrame.Angles(flipAngle, spinAngle, 0)
-			)
+			boxModel:PivotTo(basePivot * CFrame.new(0, arcY, 0) * CFrame.Angles(flipAngle, spinAngle, 0))
 			RunService.RenderStepped:Wait()
 		end
 

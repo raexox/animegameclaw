@@ -571,11 +571,12 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 				local cdz = lz - CHUTE_LOCAL_Z
 				local depositHalf = ClawCfg.ChuteDepositHalfSize or 1.55
 				-- Guaranteed deposit if the slipped box/crate collides with the deposit point
-				if math.abs(cdx) <= depositHalf and math.abs(cdz) <= depositHalf then
-					chuteBounceWin = true
-				elseif
-					math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius
-					and rng:NextNumber(0, 1) < ClawCfg.ChuteBounceChance
+				if
+					(math.abs(cdx) <= depositHalf and math.abs(cdz) <= depositHalf)
+					or (
+						math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius
+						and rng:NextNumber(0, 1) < ClawCfg.ChuteBounceChance
+					)
 				then
 					chuteBounceWin = true
 				else
