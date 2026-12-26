@@ -966,6 +966,7 @@ end
 export type FallOpts = {
 	FallTime: number,
 	Bounce: number?, -- hop height after landing (0 = none)
+	SpinRate: number?,
 	ArcTo: Vector3?, -- after landing, hop along an arc to this cabinet-local point (lucky bounce)
 	OnLand: (() -> ())?,
 }
@@ -977,7 +978,7 @@ local function animateBoxFall(part: BasePart, baseCF: CFrame, fromCF: CFrame, la
 		local rot = fromCF.Rotation
 		local axis = Vector3.new(math.random() - 0.5, 0.2, math.random() - 0.5)
 		axis = if axis.Magnitude > 0.01 then axis.Unit else Vector3.xAxis
-		local spinRate = 7 + math.random() * 5
+		local spinRate = opts.SpinRate or (7 + math.random() * 5)
 		local function pose(local3: Vector3, spinT: number)
 			local world = (baseCF * CFrame.new(local3)).Position
 			moveBoxPivot(part, CFrame.new(world) * CFrame.fromAxisAngle(axis, spinRate * spinT) * rot)
@@ -1216,8 +1217,11 @@ local function animateClawDrop(
 
 			local telling = (slippedEarly or chuteBounceWin) and not released and a >= (slipFrac - tellLeadFrac)
 			if telling then
-				ProngJitter = math.sin(elapsed * 55) * 0.09
-				swX += if reduced then 0 else math.sin(elapsed * 42) * 0.06
+				-- A failed grip loosens smoothly instead of shaking the prize.
+				if chuteBounceWin then
+					ProngJitter = math.sin(elapsed * 55) * 0.09
+					swX += if reduced then 0 else math.sin(elapsed * 42) * 0.06
+				end
 				setClawLightColor(COLOR_SLIP)
 				if os.clock() - LastSlipSparkAt > 0.06 then
 					LastSlipSparkAt = os.clock()
@@ -1233,7 +1237,17 @@ local function animateClawDrop(
 			if released or not grabbedPart.Parent or not headCF then
 				return
 			end
-			local holdCF = headCF * CFrame.new(0, -PRIZE_HANG, 0) * capsuleWobble(elapsed, 0.04)
+			local progress = if slippedEarly
+				then smoothstep(math.clamp((a - (slipFrac - tellLeadFrac)) / tellLeadFrac, 0, 1))
+				else 0
+			local holdCF = headCF * CFrame.new(0, -PRIZE_HANG, 0) * capsuleWobble(elapsed, 0.04 * (1 - progress))
+			if slippedEarly then
+				holdCF *= CFrame.new(0, -0.32 * progress, 0) * CFrame.Angles(
+					if reduced then 0 else 0.08 * progress,
+					0,
+					0
+				)
+			end
 			if (slippedEarly or chuteBounceWin) and a >= slipFrac then
 				released = true
 				ProngJitter = 0
@@ -1273,7 +1287,8 @@ local function animateClawDrop(
 					local lz = landLocalZ or hz
 					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, restY, lz), {
 						FallTime = 0.22,
-						Bounce = 0.32,
+						Bounce = 0.12,
+						SpinRate = 2,
 						OnLand = function()
 							local landPos = (baseCF * CFrame.new(lx, CABINET_FLOOR_Y - 0.1, lz)).Position
 							SoundJuiceController.SpawnRing(landPos, COLOR_SLIP, 0.7, 2.8, 0.36)

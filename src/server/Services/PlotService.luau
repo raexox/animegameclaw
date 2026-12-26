@@ -300,7 +300,8 @@ local function buildFigurePreview(
 	slotCF: CFrame,
 	fig: FigureConfig.FigureDefinition,
 	level: number,
-	tierId: MachineConfig.TierId
+	tierId: MachineConfig.TierId,
+	hasBuiltInStand: boolean
 )
 	local rarity = FigureConfig.Rarities[fig.Rarity]
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
@@ -327,17 +328,21 @@ local function buildFigurePreview(
 		return
 	end
 
-	-- Glowing rarity base ring
-	makePart({
-		Name = "BaseRing",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.25, 3.2, 3.2),
-		CFrame = slotCF * CFrame.new(0, 3.55, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = rarity.Color,
-		Material = Enum.Material.Neon,
-		CanCollide = false,
-		Parent = figModel,
-	})
+	if hasBuiltInStand then
+		-- Place the placeholder torso's lower face on the painted platform.
+		slotCF *= CFrame.new(0, CASE_FIGURE_Y - (4.9 - 1.8 / 2), 0)
+	else
+		makePart({
+			Name = "BaseRing",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.25, 3.2, 3.2),
+			CFrame = slotCF * CFrame.new(0, 3.55, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = rarity.Color,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = figModel,
+		})
+	end
 
 	-- Stylized anime figurine body (placeholder until custom Blender/UGC rigs are dropped in)
 	local torso = makePart({
@@ -437,11 +442,12 @@ local function buildCase(
 	-- A figure whose anime has its own art gets that anime's case; metal bits match the figure's tier
 	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
 	local figureCF = slotCF
-	if art and ArtKit.Place(art.Case, model, slotCF) then
+	local caseBody = art and ArtKit.Place(art.Case, model, slotCF)
+	if art and caseBody then
 		local ironColor = if tierId ~= "Normal"
 			then tier.PrimaryColor
 			elseif level >= 2 then getCaseTrimColor(level)
-			else art.IronColor
+			else art.CaseIronColor or art.IronColor
 		local iron = ArtKit.Place(art.CaseIron, model, slotCF, {
 			Color = ironColor,
 			Material = if tierId ~= "Normal" then Enum.Material.Metal else nil,
@@ -449,7 +455,24 @@ local function buildCase(
 		if iron and tierId ~= "Normal" then
 			iron.Reflectance = 0.25
 		end
-		ArtKit.Place(art.CaseGlass, model, slotCF, { Transparency = 0.85, Shadow = false })
+		ArtKit.Place(art.CaseGlass, model, slotCF, { Transparency = 0.84, Shadow = false })
+		if art.CaseLamp then
+			local lamp = ArtKit.Place(art.CaseLamp, model, slotCF, {
+				Material = Enum.Material.Neon,
+				Color = Color3.fromRGB(255, 230, 176),
+				Shadow = false,
+			})
+			if lamp then
+				local light = Instance.new("SpotLight")
+				light.Face = Enum.NormalId.Bottom
+				light.Color = lamp.Color
+				light.Angle = 86
+				light.Range = 8
+				light.Brightness = 1.1
+				light.Shadows = false
+				light.Parent = lamp
+			end
+		end
 		figureCF = slotCF * CFrame.new(0, art.CaseFigureY - CASE_FIGURE_Y, 0)
 	else
 		ArtKit.Place("Case_Base", model, slotCF)
@@ -480,7 +503,7 @@ local function buildCase(
 		CanCollide = false,
 		Parent = model,
 	})
-	buildFigurePreview(model, figureCF, figure, level, tierId)
+	buildFigurePreview(model, figureCF, figure, level, tierId, caseBody ~= nil)
 	model.WorldPivot = slotCF
 	model:ScaleTo(CASE_SCALE)
 
@@ -497,7 +520,9 @@ local function buildCase(
 	billboard(
 		collider,
 		("%s\nLv.%d • %s"):format(titleLine, level, Format.CashPerSec(rate)),
-		CASE_SCALE * 4.8 + 1.6,
+		if caseBody
+			then caseBody.Position.Y + caseBody.Size.Y / 2 - collider.Position.Y + 2.9
+			else CASE_SCALE * 4.8 + 1.6,
 		if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
 	)
 	return model

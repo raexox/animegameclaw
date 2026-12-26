@@ -73,12 +73,13 @@ ArtConfig.Assets = {
 		},
 	},
 	{
-		Name = "CA_OnePieceCase",
-		AssetId = 105441108909661,
+		Name = "CA_PirateDisplay",
+		AssetId = 98991359564897,
 		Centres = {
-			Op_CaseBody = { 0.0, 0.0, 5.4 },
-			Op_CaseIron = { 0.0, -0.0175, 5.25 },
-			Op_CaseGlass = { 0.0, -0.14, 5.5 },
+			PirateDisplayBody = { 0.0, 0.0, 5.26875 },
+			PirateDisplayTrim = { 0.0, 0.0, 5.25 },
+			PirateDisplayGlass = { 0.0, -0.087, 4.76 },
+			PirateDisplayLamp = { 0.0, 0.0, 8.735 },
 		},
 	},
 	{
@@ -143,8 +144,10 @@ export type RosterArt = {
 	CrateHeight: number, -- studs
 	CrateRestY: number, -- crate pivot (claw hang point) above its base
 	Case: string, -- showroom display case once one of this roster's figures is placed in it
-	CaseIron: string, -- light-grey mesh: IronColor at level 1, then the case level's colour
+	CaseIron: string, -- only the metal trim receives level and tier colours
+	CaseIronColor: Color3?,
 	CaseGlass: string,
+	CaseLamp: string?,
 	CaseFigureY: number, -- top of the case's pedestal, where the figure stands
 	ExtraHeight: number?, -- extra vertical window/beam height above standard cabinet
 	Joystick: string?, -- separate mesh pivoted at its socket base
@@ -164,10 +167,12 @@ ArtConfig.Rosters = {
 		Crate = "Op_Crate",
 		CrateHeight = 1.25,
 		CrateRestY = 0.7,
-		Case = "Op_CaseBody",
-		CaseIron = "Op_CaseIron",
-		CaseGlass = "Op_CaseGlass",
-		CaseFigureY = 2.68,
+		Case = "PirateDisplayBody",
+		CaseIron = "PirateDisplayTrim",
+		CaseIronColor = Color3.fromRGB(75, 94, 116),
+		CaseGlass = "PirateDisplayGlass",
+		CaseLamp = "PirateDisplayLamp",
+		CaseFigureY = 1.94,
 		ExtraHeight = 1.49, -- +20% taller window opening
 		Joystick = "Op_Joystick",
 		JoystickLocalPos = Vector3.new(3.3, 4.05, -5.25),

@@ -114,6 +114,18 @@ function ArtKit.Load()
 			end
 		end
 	end
+	-- Pirate tiers use the same packed UV layout, with tier-specific baked colors.
+	for name, texture in {
+		Op_Crate = "rbxassetid://94847131987472",
+		Op_Crate_Gold = "rbxassetid://129352995202252",
+		Op_Crate_Diamond = "rbxassetid://80072573098927",
+		Op_Crate_Cosmic = "rbxassetid://128044589026608",
+	} do
+		local crate = Templates[name]
+		if crate then
+			crate.TextureID = texture
+		end
+	end
 	folder.Parent = ReplicatedStorage
 end
 
