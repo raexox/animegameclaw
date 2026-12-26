@@ -22,10 +22,12 @@ local BoxToolService = require(Services:WaitForChild("BoxToolService"))
 local World = Services.Parent:WaitForChild("World")
 local ArtKit = require(World:WaitForChild("ArtKit"))
 local BuildKit = require(World:WaitForChild("BuildKit"))
+local PrizeFall = require(World:WaitForChild("PrizeFall"))
 
 type SpawnedBox = {
 	Id: string,
 	LocalX: number,
+	LocalY: number,
 	LocalZ: number,
 	Part: BasePart,
 }
@@ -98,31 +100,25 @@ local function getClearance(x: number, z: number, list: { SpawnedBox }, skip: Sp
 	return nearest
 end
 
--- Where a slipped prize comes to rest: the closest clear spot to where it fell (or the roomiest one found)
-local function settleSpot(
-	x: number,
-	z: number,
-	list: { SpawnedBox },
-	skip: SpawnedBox,
-	isCrate: boolean
-): (number, number)
-	local bestX, bestZ = x, z
-	local roomiest = getClearance(x, z, list, skip, isCrate)
-	for ring = 1, 16 do
-		for k = 0, 15 do
-			if roomiest >= PRIZE_SPACING then
-				return bestX, bestZ
-			end
-			local a = k * math.pi / 8
-			local cx = math.clamp(x + math.cos(a) * ring * 0.25, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
-			local cz = math.clamp(z + math.sin(a) * ring * 0.25, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
-			local clearance = getClearance(cx, cz, list, skip, isCrate)
-			if clearance > roomiest then
-				roomiest, bestX, bestZ = clearance, cx, cz
+local function updateStackAccess(boxes: { SpawnedBox }, width: number, bed: number)
+	local highest = bed
+	for _, box in boxes do
+		highest = math.max(highest, box.LocalY)
+		local covered = false
+		for _, other in boxes do
+			if other.LocalY > box.LocalY + 0.01
+				and math.abs(box.LocalX - other.LocalX) < width
+				and math.abs(box.LocalZ - other.LocalZ) < width then
+				covered = true
+				break
 			end
 		end
+		box.Part:SetAttribute("Covered", covered)
 	end
-	return bestX, bestZ
+	local folder = boxes[1] and boxes[1].Part.Parent
+	if folder then
+		folder:SetAttribute("StackHeight", highest - bed)
+	end
 end
 
 -- Prize from the Blender kit. The BoxId part is the crate, or the white capsule bottom with the tinted top
@@ -389,6 +385,7 @@ function ClawService.RespawnBoxes(player: Player)
 		table.insert(list, {
 			Id = boxId,
 			LocalX = localX,
+			LocalY = BED_Y + (if art then art.CrateRestY else CAPSULE_REST_Y),
 			LocalZ = localZ,
 			Part = part,
 		})
@@ -520,6 +517,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	local closestIdx: number? = nil
 	local closestDistSq = math.huge
 	for i, box in boxes do
+		if box.Part:GetAttribute("Covered") then
+			continue
+		end
 		local dx = targetX - box.LocalX
 		local dz = targetZ - box.LocalZ
 		local dSq = (dx * dx) + (dz * dz)
@@ -566,6 +566,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	local slipFraction: number? = nil
 	local landLocalX: number? = nil
 	local landLocalZ: number? = nil
+	local fallPath: PrizeFall.Path? = nil
 
 	-- Guaranteed holds bypass both the slip roll and the chute bounce.
 	if hit and not wasTutorial and grabQuality ~= "Perfect" then
@@ -581,9 +582,11 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			-- If the random release time is after deposit, forget the drop attempt
 			if dropAtTime <= returnDuration then
 				local frac = math.clamp(dropAtTime / returnDuration, 0.08, 0.96)
-				local lx = math.clamp(targetX + dxChute * frac, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
-				local lz = math.clamp(targetZ + dzChute * frac, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
-				slipFraction = frac
+				-- Keep the rolled distance and chute odds. Invert the carriage's
+				-- smoothstep so the prongs actually reach this point at release.
+				local lx = targetX + dxChute * frac
+				local lz = targetZ + dzChute * frac
+				slipFraction = 0.5 - math.sin(math.asin(1 - 2 * frac) / 3)
 				landLocalX = lx
 				landLocalZ = lz
 
@@ -614,16 +617,35 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	if hit and grabbedBox and closestIdx then
 		grabbedBoxId = grabbedBox.Id
 		local boxPart = grabbedBox.Part
+		local art = getCrateArt(machine.SubRosterId)
+		local bed = BED_Y + (if art then art.CrateRestY else CAPSULE_REST_Y)
+		local height = if art then art.CrateHeight else CAPSULE_HEIGHT
+		local width = if art then math.max(boxPart.Size.X, boxPart.Size.Z) else BOX_SIZE.X
 
-		if slippedEarly and landLocalX and landLocalZ then
-			-- Dropped mid-return: keep box in machine at its exact landing position
+		if slippedEarly and landLocalX and landLocalZ and slipFraction then
 			MissStreak[player] = (MissStreak[player] or 0) + 1
-			local art = getCrateArt(machine.SubRosterId)
-			landLocalX, landLocalZ = settleSpot(landLocalX, landLocalZ, boxes, grabbedBox, art ~= nil)
-			grabbedBox.LocalX = landLocalX
-			grabbedBox.LocalZ = landLocalZ
-			local settleDelay = 1.43 + (returnDuration * (slipFraction or 0.5)) + 0.35
-			local targetCF = getRestCF(baseCF, landLocalX, landLocalZ, art)
+			local others = {}
+			local highest = bed
+			for _, other in boxes do
+				if other ~= grabbedBox then
+					table.insert(others, Vector3.new(other.LocalX, other.LocalY, other.LocalZ))
+					highest = math.max(highest, other.LocalY)
+				end
+			end
+			local releaseY = math.max(highest + height + 0.55, grabbedBox.LocalY + 0.55)
+			local speed = 6 * slipFraction * (1 - slipFraction) / returnDuration
+			local drift = Vector3.new(dxChute, 0, dzChute) * math.min(speed * 0.3, 3.6 / math.max(distToChute, 0.01))
+			local path = PrizeFall.simulate(
+				Vector3.new(landLocalX, releaseY, landLocalZ), drift - Vector3.yAxis * 2,
+				bed, height, width, others, BOX_AREA_HALF_X, BOX_AREA_HALF_Z,
+				ClawCfg.ChuteDepositHalfSize * ClawCfg.PrizeZoneScale
+			)
+			fallPath = path
+			local landed = path.Points[#path.Points]
+			grabbedBox.LocalX, grabbedBox.LocalY, grabbedBox.LocalZ = landed.X, landed.Y, landed.Z
+			local settleDelay = 1.45 + returnDuration * slipFraction + (#path.Points - 1) * path.Step
+			BusyPlayers[player] = math.max(now + animCooldown, now + settleDelay)
+			local targetCF = baseCF * CFrame.new(landed)
 			task.delay(settleDelay, function()
 				if ActiveDropToken[player] ~= dropToken then
 					return
@@ -635,6 +657,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 							child:PivotTo(targetCF)
 						end
 					end
+					updateStackAccess(boxes, width, bed)
 				end
 			end)
 		else
@@ -645,6 +668,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			end
 			machine.BoxesRemaining = math.max(0, machine.BoxesRemaining - 1)
 			table.remove(boxes, closestIdx)
+			updateStackAccess(boxes, width, bed)
 			local destroyDelay = 1.43 + returnDuration + 0.45
 			depositRevealDelay = 1.43 + returnDuration + (if chuteBounceWin then 0.46 else 0.28)
 			task.delay(destroyDelay, function()
@@ -686,6 +710,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		GrabbedBoxId = grabbedBoxId,
 		ReturnDuration = returnDuration,
 		SlipFraction = slipFraction,
+		FallPath = fallPath,
 		LandLocalX = landLocalX,
 		LandLocalZ = landLocalZ,
 		PoolId = machine.PoolId,

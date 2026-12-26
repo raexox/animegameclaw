@@ -1,11 +1,5 @@
 --!strict
--- Client-side VFX & Audio API playback for the display-slot unboxing sequence:
---   1. Wait OpenDelaySeconds
---   2. Shake violently (as if something is trying to climb out)
---   3. Jump into the air, flip & spin open with a sparkly reveal + ring burst
---   4. Newly spawned display case scales from tiny -> full size with a spinning ease-in
--- All timings, curves, VFX sizes, colors, and sound IDs come from ReplicatedStorage.Shared.Modules.BoxRevealConfig.
-
+-- Rock on the pad, launch the chest, then hand off to the case reveal.
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +12,8 @@ local FigureConfig = Shared.FigureConfig
 local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 
+local CrateOpening = require(script.Parent:WaitForChild("CrateOpening"))
+local Theme = require(ReplicatedStorage.Shared.FwjelaaUI.FwjelaaUITheme)
 local SoundJuiceController = require(script.Parent:WaitForChild("SoundJuiceController"))
 
 local BoxRevealController = {}
@@ -117,112 +113,51 @@ local function playRevealSequence(payload: { [string]: any })
 	end
 
 	local basePivot = (boxModel:GetAttribute("SlotCF") :: CFrame?) or boxModel:GetPivot()
-	local baseScale = math.clamp(tonumber(boxModel:GetAttribute("FullScale")) or boxModel:GetScale(), 0.2, 2.5)
-	local boxCenterPos = basePivot.Position + Vector3.new(0, 1.8, 0)
-
-	-- Never allow unboxing animations to physically push or crush players
-	for _, d in boxModel:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.CanCollide = false
-		end
-	end
-
-	-- 1. Idle wait before shaking begins
-	local waitEnd = os.clock() + openDelay
-	while os.clock() < waitEnd do
-		if not boxModel.Parent then
-			break
-		end
+	local boxCenterPos = boxModel:GetBoundingBox().Position
+	local reduced = Theme.isReducedMotion()
+	local start = os.clock()
+	while boxModel.Parent and os.clock() - start < openDelay do
 		RunService.RenderStepped:Wait()
 	end
 
-	-- 2. Shake phase (as if something is trying to climb out)
-	if boxModel.Parent and shakeDur > 0 then
-		local shakeCfg = BoxRevealConfig.Shake
-		local lastDust = 0
-		playSoundAt(boxCenterPos, BoxRevealConfig.Sounds.Shake)
-		local t0 = os.clock()
-		while true do
-			local elapsed = os.clock() - t0
-			if elapsed >= shakeDur or not boxModel.Parent then
-				break
-			end
-			local a = math.clamp(elapsed / shakeDur, 0, 1)
-			local ramp = 0.45 + 0.55 * a -- grows more frantic near the jump!
-			local posInt = shakeCfg.PositionIntensity * ramp
-			local rotInt = math.rad(shakeCfg.RotationIntensityDeg * ramp)
-			local wave = math.sin(elapsed * shakeCfg.Frequency * math.pi * 2)
-			local wave2 = math.cos(elapsed * shakeCfg.Frequency * 1.37 * math.pi * 2)
-			local offset = Vector3.new(wave * posInt, math.abs(wave2) * posInt * 0.45, wave2 * posInt * 0.7)
-			local rot = CFrame.Angles(wave2 * rotInt, wave * rotInt * 0.5, wave * rotInt)
-			boxModel:PivotTo(basePivot * CFrame.new(offset) * rot)
-
-			if elapsed - lastDust >= shakeCfg.DustInterval then
-				lastDust = elapsed
-				SoundJuiceController.SpawnBurst(boxCenterPos, rarityColor, shakeCfg.DustCount, 1.6, 0.2, 0.35, 1.2)
-			end
-			RunService.RenderStepped:Wait()
-		end
-	end
-
-	-- 3. Jump into the air, flip, and spin open with a cool sparkly reveal
-	if boxModel.Parent and jumpDur > 0 then
+	if boxModel.Parent then
+		local rock, jump = CrateOpening.bind(boxModel, basePivot, rarityColor, reduced)
+		local shake = BoxRevealConfig.Shake
 		local jumpCfg = BoxRevealConfig.Jump
-		playSoundAt(boxCenterPos, BoxRevealConfig.Sounds.Jump)
-		local t0 = os.clock()
-		local burstPos = basePivot.Position + Vector3.new(0, jumpCfg.Height + 1.4, 0)
-		while true do
-			local elapsed = os.clock() - t0
-			if elapsed >= jumpDur or not boxModel.Parent then
-				break
-			end
-			local a = math.clamp(elapsed / jumpDur, 0, 1)
-			local arcY = 4 * jumpCfg.Height * a * (1 - a)
-			local flipAngle = a * jumpCfg.Flips * math.pi * 2
-			local spinAngle = a * jumpCfg.Spins * math.pi * 2
-			local pop = if a > 0.72 then 1 + ((a - 0.72) / 0.28) * (jumpCfg.OpenSpinBurstScale - 1) else 1
-			boxModel:ScaleTo(baseScale * pop)
-			boxModel:PivotTo(basePivot * CFrame.new(0, arcY, 0) * CFrame.Angles(flipAngle, spinAngle, 0))
+		local vfx = BoxRevealConfig.Vfx
+		local shakeStart = start + openDelay
+		local jumpStart = shakeStart + shakeDur
+		playSoundAt(boxCenterPos, BoxRevealConfig.Sounds.Shake)
+		while boxModel.Parent and os.clock() < jumpStart do
+			rock(math.clamp((os.clock() - shakeStart) / shakeDur, 0, 1), shake.Cycles, shake.RotationIntensityDeg)
 			RunService.RenderStepped:Wait()
 		end
-
 		if boxModel.Parent then
-			burstPos = boxModel:GetPivot().Position + Vector3.new(0, 1.2, 0)
-			-- Hide the box locally right as it pops open
-			for _, d in boxModel:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.LocalTransparencyModifier = 1
-				end
-			end
+			playSoundAt(boxCenterPos, BoxRevealConfig.Sounds.Jump)
 		end
-
-		local vfx = BoxRevealConfig.Vfx
-		playSoundAt(burstPos, BoxRevealConfig.Sounds.OpenSparkle)
-		SoundJuiceController.SpawnBurst(
-			burstPos,
-			rarityColor,
-			vfx.SparkleCount,
-			vfx.SparkleSpread,
-			vfx.SparkleSize,
-			vfx.SparkleDuration,
-			2.0
-		)
-		SoundJuiceController.SpawnBurst(
-			burstPos,
-			vfx.SecondaryBurstColor,
-			vfx.SecondaryBurstCount,
-			vfx.SparkleSpread * 0.75,
-			vfx.SparkleSize * 0.7,
-			vfx.SparkleDuration * 0.85,
-			2.2
-		)
-		SoundJuiceController.SpawnRing(
-			basePivot.Position + Vector3.new(0, 0.25, 0),
-			rarityColor,
-			vfx.RingStartDiameter,
-			vfx.RingEndDiameter,
-			vfx.RingDuration
-		)
+		local released, landed = false, false
+		local pad = basePivot.Position + Vector3.yAxis * 0.16
+		while boxModel.Parent and jumpDur > 0 do
+			local a = math.clamp((os.clock() - jumpStart) / jumpDur, 0, 1)
+			local tip = jump(a, jumpCfg)
+			if not released and a >= jumpCfg.Release then
+				released = true
+				playSoundAt(tip, BoxRevealConfig.Sounds.OpenSparkle)
+				SoundJuiceController.SpawnBurst(tip, vfx.SecondaryBurstColor, vfx.SecondaryBurstCount,
+					vfx.SparkleSpread * 0.5, vfx.SparkleSize * 0.55, 0.34, 0.5)
+			end
+			if not landed and a >= jumpCfg.Impact then
+				landed = true
+				SoundJuiceController.SpawnBurst(pad, rarityColor, vfx.SparkleCount,
+					vfx.SparkleSpread, vfx.SparkleSize, vfx.SparkleDuration, 2)
+				SoundJuiceController.SpawnRing(pad, rarityColor, vfx.RingStartDiameter,
+					vfx.RingEndDiameter, vfx.RingDuration)
+			end
+			if a >= 1 then
+				break
+			end
+			RunService.RenderStepped:Wait()
+		end
 	end
 
 	-- 4. Wait for the server's newly revealed Display Case & spin-scale it from tiny -> full size

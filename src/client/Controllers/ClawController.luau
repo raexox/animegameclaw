@@ -186,7 +186,7 @@ end
 local function getIdleHeadY(): number
 	local baseIdle = BED_Y + getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) + 2.05 + getHeightOffset() * 0.72
 	local ropeLen = math.max(0.25, getTopY() - (baseIdle + 0.45))
-	return baseIdle + ropeLen * 0.10
+	return math.min(getTopY() - 0.7, baseIdle + ropeLen * 0.10 + getPrizeAttr("StackHeight", 0))
 end
 
 -- Carrying: the held prize's base clears the tops of the others
@@ -471,7 +471,7 @@ local function getAimTarget(plot: Model, baseCF: CFrame, headX: number, headZ: n
 	local radiusSq = ClawCfg.GrabRadius * ClawCfg.GrabRadius
 	local nearest: BasePart? = nil
 	for _, child in boxesFolder:GetChildren() do
-		if child:IsA("BasePart") then
+		if child:IsA("BasePart") and not child:GetAttribute("Covered") then
 			local localPos = baseCF:PointToObjectSpace(child:GetPivot().Position)
 			local dx, dz = targetX - localPos.X, targetZ - localPos.Z
 			local distanceSq = dx * dx + dz * dz
@@ -965,8 +965,6 @@ end
 
 export type FallOpts = {
 	FallTime: number,
-	Bounce: number?, -- hop height after landing (0 = none)
-	SpinRate: number?,
 	ArcTo: Vector3?, -- after landing, hop along an arc to this cabinet-local point (lucky bounce)
 	OnLand: (() -> ())?,
 }
@@ -978,7 +976,7 @@ local function animateBoxFall(part: BasePart, baseCF: CFrame, fromCF: CFrame, la
 		local rot = fromCF.Rotation
 		local axis = Vector3.new(math.random() - 0.5, 0.2, math.random() - 0.5)
 		axis = if axis.Magnitude > 0.01 then axis.Unit else Vector3.xAxis
-		local spinRate = opts.SpinRate or (7 + math.random() * 5)
+		local spinRate = 7 + math.random() * 5
 		local function pose(local3: Vector3, spinT: number)
 			local world = (baseCF * CFrame.new(local3)).Position
 			moveBoxPivot(part, CFrame.new(world) * CFrame.fromAxisAngle(axis, spinRate * spinT) * rot)
@@ -1023,29 +1021,43 @@ local function animateBoxFall(part: BasePart, baseCF: CFrame, fromCF: CFrame, la
 			if part.Parent then
 				pose(arcTo, spinEnd + hopT * 1.6)
 			end
-			return
-		end
-
-		local bounce = opts.Bounce or 0
-		if bounce > 0 then
-			-- One small hop that settles the capsule upright on the bed
-			local hopT = 0.1
-			local fromRot = part:GetPivot().Rotation
-			t0 = os.clock()
-			while os.clock() - t0 < hopT do
-				if not part.Parent then
-					return
-				end
-				local a = (os.clock() - t0) / hopT
-				local world = (baseCF * CFrame.new(land.X, land.Y + 4 * bounce * a * (1 - a), land.Z)).Position
-				moveBoxPivot(part, CFrame.new(world) * fromRot:Lerp(baseCF.Rotation, easeOutCubic(a)))
-				RunService.RenderStepped:Wait()
-			end
-			if part.Parent then
-				moveBoxPivot(part, baseCF * CFrame.new(land))
-			end
 		end
 	end)
+end
+
+type FallPath = { Points: { Vector3 }, Step: number, Impact: number }
+
+local function playSlip(part: BasePart, baseCF: CFrame, path: FallPath, startTime: number, reduced: boolean)
+	local points = path.Points
+	local impacted = false
+	while part.Parent do
+		local sample = math.min(1 + (os.clock() - startTime) / path.Step, #points)
+		local i = math.floor(sample)
+		local pos = points[i]:Lerp(points[math.min(i + 1, #points)], sample - i)
+		local tilt = CFrame.identity
+		if not reduced then
+			local lean = 0.08 * (1 - smoothstep((sample - 1) / math.max(1, path.Impact - 1)))
+			-- Tip over a lid edge in the direction of travel, then settle flat.
+			local before = points[math.max(1, i - 3)]
+			local after = points[math.min(#points, i + 3)]
+			local roll = smoothstep((sample - path.Impact) / 4) * smoothstep((#points - sample) / 6)
+			tilt = CFrame.Angles(lean + (after.Z - before.Z) * roll * 0.5, 0, (before.X - after.X) * roll * 0.5)
+		end
+		moveBoxPivot(part, baseCF * CFrame.new(pos) * tilt)
+		if not impacted and sample >= path.Impact then
+			impacted = true
+			local impact = baseCF:PointToWorldSpace(points[path.Impact])
+			SoundJuiceController.SpawnRing(impact, COLOR_SLIP, 0.7, 2.8, 0.36)
+			SoundJuiceController.SpawnBurst(impact, COLOR_SLIP, 8, 1.5, 0.2, 0.36, 1.1)
+			if BaseCameraCF then
+				SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.14, 0.2)
+			end
+		end
+		if sample >= #points then
+			break
+		end
+		RunService.RenderStepped:Wait()
+	end
 end
 
 -- Wobble of a carried capsule (it hangs loosely in the prongs)
@@ -1063,7 +1075,8 @@ local function animateClawDrop(
 	chuteBounceWin: boolean,
 	slipFraction: number?,
 	landLocalX: number?,
-	landLocalZ: number?
+	landLocalZ: number?,
+	fallPath: FallPath?
 )
 	local plot = getPlotModel()
 	local baseCF = if plot then getCabinetBaseCF(plot) else nil
@@ -1082,9 +1095,13 @@ local function animateClawDrop(
 
 	local restY = BED_Y + getPrizeAttr("PrizeRestY", CAPSULE_REST_Y) -- pivot height of a prize on the bed
 	-- Reaches for a tall prize's top, or all the way down when there is nothing to grab
-	local dropY = (if grabbedPart then restY else CABINET_FLOOR_Y) + PRIZE_HANG
+	local pickupY = if grabbedPart and baseCF
+		then baseCF:PointToObjectSpace(grabbedPart:GetPivot().Position).Y
+		else CABINET_FLOOR_Y
+	local dropY = pickupY + PRIZE_HANG
 	local idleY = getIdleHeadY()
-	local carryY = if grabbedPart then math.max(idleY, getCarryHeadY()) else idleY
+	local carryY = if fallPath then fallPath.Points[1].Y + PRIZE_HANG + 0.32
+		elseif grabbedPart then math.max(idleY, getCarryHeadY(), dropY + 0.45) else idleY
 
 	local startHeadY = HeadY
 	local startCarriageX = AimX * BOX_AREA_HALF_X
@@ -1092,7 +1109,7 @@ local function animateClawDrop(
 	local dropAngX = SwayAngleX
 	local dropAngZ = SwayAngleZ
 
-	-- Timeline (matches the server's 1.43 s before the carry): glide 0.25, drop 0.5, grip 0.2, lift 0.5
+	-- Timeline before the carry: glide 0.25, drop 0.5, grip 0.2, lift 0.5
 
 	-- 1. Glide: ease onto the exact drop spot while the sway bleeds off and the claw opens wide
 	ProngTarget = SPREAD_OPEN
@@ -1134,7 +1151,7 @@ local function animateClawDrop(
 	end
 	local carryCF: CFrame? = nil
 	if baseCF then
-		local grabWorldPos = (baseCF * CFrame.new(targetX, CABINET_FLOOR_Y - 0.1, targetZ)).Position
+		local grabWorldPos = (baseCF * CFrame.new(targetX, pickupY - 0.1, targetZ)).Position
 		if grabbedPart then
 			ProngTarget = SPREAD_GRIP
 			setClawLightColor(COLOR_LOCK)
@@ -1189,6 +1206,7 @@ local function animateClawDrop(
 	--    like a pendulum from that real acceleration. Release timing stays linear in time (server timeline).
 	if grabbedPart and baseCF then
 		local released = false
+		local fallEnds = 0
 		local slipFrac = slipFraction or 1.0
 		local tellLeadFrac = if returnDuration > 0
 			then math.clamp(ClawCfg.SlipTellLeadSeconds / returnDuration, 0.05, 0.25)
@@ -1213,6 +1231,10 @@ local function animateClawDrop(
 			end
 			-- Sway fades to zero at the chute so the next aim starts dead-still (same as before)
 			local fade = 1 - smoothstep((a - 0.8) / 0.2)
+			-- At release the hub and prize must meet the simulated path.
+			if fallPath then
+				fade *= smoothstep(math.abs(a - slipFrac) / tellLeadFrac) * (if a < slipFrac then 0.25 else 1)
+			end
 			local swX, swZ = SwayAngleX * fade, SwayAngleZ * fade
 
 			local telling = (slippedEarly or chuteBounceWin) and not released and a >= (slipFrac - tellLeadFrac)
@@ -1242,6 +1264,7 @@ local function animateClawDrop(
 				else 0
 			local holdCF = headCF * CFrame.new(0, -PRIZE_HANG, 0) * capsuleWobble(elapsed, 0.04 * (1 - progress))
 			if slippedEarly then
+				ProngTarget = lerp(SPREAD_GRIP, SPREAD_OPEN, progress * 0.78)
 				holdCF *= CFrame.new(0, -0.32 * progress, 0) * CFrame.Angles(
 					if reduced then 0 else 0.08 * progress,
 					0,
@@ -1281,23 +1304,10 @@ local function animateClawDrop(
 							end)
 						end,
 					})
-				else
-					-- Slipped: drops onto the bed where the server says it rests
-					local lx = landLocalX or hx
-					local lz = landLocalZ or hz
-					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, restY, lz), {
-						FallTime = 0.22,
-						Bounce = 0.12,
-						SpinRate = 2,
-						OnLand = function()
-							local landPos = (baseCF * CFrame.new(lx, CABINET_FLOOR_Y - 0.1, lz)).Position
-							SoundJuiceController.SpawnRing(landPos, COLOR_SLIP, 0.7, 2.8, 0.36)
-							SoundJuiceController.SpawnBurst(landPos, COLOR_SLIP, 8, 1.5, 0.2, 0.36, 1.1)
-							if BaseCameraCF then
-								SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.14, 0.2)
-							end
-						end,
-					})
+				elseif fallPath then
+					local startTime = os.clock() - math.max(0, elapsed - slipFrac * returnDuration)
+					fallEnds = startTime + (#fallPath.Points - 1) * fallPath.Step
+					task.spawn(playSlip, grabbedPart, baseCF, fallPath, startTime, reduced)
 				end
 			else
 				carryCF = holdCF
@@ -1331,6 +1341,9 @@ local function animateClawDrop(
 		SwayAngleX, SwayAngleZ, SwayVelX, SwayVelZ = 0, 0, 0, 0
 		AimX = math.clamp(lastX / BOX_AREA_HALF_X, -1, 1)
 		AimZ = math.clamp(lastZ / BOX_AREA_HALF_Z, -1, 1)
+		while os.clock() < fallEnds and grabbedPart.Parent do
+			RunService.RenderStepped:Wait()
+		end
 		task.delay(0.35, function()
 			if not IsDropping then
 				ProngTarget = SPREAD_IDLE
@@ -1392,7 +1405,8 @@ local function triggerDrop()
 		chuteBounceWin,
 		tonumber(res.SlipFraction),
 		tonumber(res.LandLocalX),
-		tonumber(res.LandLocalZ)
+		tonumber(res.LandLocalZ),
+		res.FallPath
 	)
 
 	if res.Hit and not slippedEarly and res.InstanceId then

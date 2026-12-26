@@ -3,12 +3,10 @@
 One stud per unit. The bottom centre is the slot pivot, with the front at -Y.
 """
 from pathlib import Path
-import math
 import sys
 
 import bpy
 import bmesh
-from mathutils import Vector
 
 ART = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ART / "blender"))
@@ -17,12 +15,15 @@ import kit
 
 # Inset atlas regions in design coordinates, measured from the top left.
 RECT = {
-    "mural": (6, 6, 621, 1248),
-    "waves": (636, 320, 1246, 621),
-    "planks": (637, 636, 1246, 933),
-    "grain": (637, 738, 1246, 835),
-    "gold": (642, 955, 1243, 1072),
-    "steel": (642, 1099, 1243, 1235),
+    "mural": (4, 4, 508, 1020),
+    "exterior": (518, 7, 1018, 1017),
+    "waves": (1032, 259, 1528, 491),
+    "planks": (1032, 506, 1528, 739),
+    "grain": (1032, 589, 1528, 655),
+    "gold": (1032, 754, 1528, 854),
+    "steel": (1032, 877, 1528, 1013),
+    "roof": (1542, 6, 2042, 506),
+    "ceiling": (1542, 518, 2042, 1018),
 }
 
 
@@ -37,6 +38,13 @@ def paint(obj, pattern, upright=False):
         axis = max(range(3), key=lambda i: abs(normal[i]))
         horizontal, vertical = [(1, 2), (0, 2), (0, 1)][axis]
         region = pattern
+        # Leave the fascia and bevels on the narrow horizontal grain strip.
+        if pattern in ("roof", "ceiling"):
+            outward = 1 if pattern == "roof" else -1
+            if normal.z * outward < .99:
+                region = "grain"
+        if pattern == "mural" and axis == 1 and normal.y > 0:
+            region = "exterior"
         if (pattern == "mural" or pattern.startswith("crest")) and axis != 1:
             region = "grain"
         if pattern == "waves" and axis == 2:
@@ -47,7 +55,7 @@ def paint(obj, pattern, upright=False):
             xs = [mesh.vertices[i].co[horizontal] for i in face.vertices]
             x0, x1 = min(xs), max(xs)
             if x1 - x0 < 1:
-                left, right = 937, 1112
+                left, right = 1220, 1355
         for loop in face.loop_indices:
             p = mesh.vertices[mesh.loops[loop].vertex_index].co
             u = (p[horizontal] - x0) / max(0.00001, x1 - x0)
@@ -56,8 +64,8 @@ def paint(obj, pattern, upright=False):
                 u = 1 - u
             if upright:
                 u, v = v, u
-            uv.data[loop].uv = ((left + u * (right-left)) / 1254,
-                                1 - (bottom + v * (top-bottom)) / 1254)
+            uv.data[loop].uv = ((left + u * (right-left)) / 2048,
+                                1 - (bottom + v * (top-bottom)) / 1024)
     mesh.color_attributes.remove(mesh.color_attributes["Col"])
     return obj
 
@@ -77,19 +85,39 @@ def build():
     # Separate rails frame the inset wooden fascia and the glass edge.
     wood((5.44, 4.94, .49), (0, 0, .355), "planks", .055)
     wood((5.34, 4.84, .075), (0, 0, .625), "planks", .018)
-    for z in (9.02, 10.28):
-        wood((5.47, 4.97, .295), (0, 0, z), bevel=.045)
+    for z, pattern in ((9.02, "ceiling"), (10.28, "roof")):
+        wood((5.47, 4.97, .295), (0, 0, z), pattern, bevel=.045)
     wood((5.31, 4.78, 1.02), (0, 0, 9.65), "planks")
     # Expand only the wood flanking the gold emblem, keeping the skull round.
-    for a, b, start, end in [(-2.41, -.57, 638, 770), (-.57, .57, 770, 1108),
-                             (.57, 2.41, 1108, 1244)]:
+    for a, b, start, end in [(-2.41, -.57, 1032, 1141), (-.57, .57, 1141, 1419),
+                             (.57, 2.41, 1419, 1528)]:
         key = f"crest{start}"
-        RECT[key] = (start, 9, end, 302)
+        RECT[key] = (start, 7, end, 243)
         wood((b-a, .08, .99), ((a+b)/2, -2.407, 9.65), key, 0)
 
     # Painted inside and outside back, with full-height posts only at the rear.
     wood((4.63, .21, 8.24), (0, 2.246, 4.76), "mural", .012)
+    # The rail sits proud of the rear planks. Only the T plates take the tier tint.
+    rail_z = 4.81
+    wood((4.82, .166, .465), (0, 2.407, rail_z), bevel=.032)
+    bracket = [(0, -.60), (.34, -.60), (.34, -.21), (.78, -.21),
+               (.78, .21), (.34, .21), (.34, .60), (0, .60)]
     for sx in (-1, 1):
+        iron.append(kit.prism([(-sx*x, z) for x, z in bracket], .103,
+                              (sx*2.674, 2.522, rail_z), "tint", .025, (90, 0, 0)))
+        for dz in (-.403, 0, .403):
+            stud((sx*2.507, 2.576, rail_z+dz), (90, 0, 0))
+        stud((sx*2.096, 2.576, rail_z), (90, 0, 0))
+        for direction in (-1, 1):
+            ear = [(-sx*a, direction*b) for a, b in
+                   [(0, 0), (.38, 0), (.38, .12), (.23, .24), (.12, .34), (0, .34)]]
+            body.append(paint(kit.prism(ear, .084, (sx*2.37, 2.48, rail_z+.17*direction),
+                                        bevel=.012, rot=(90, 0, 0)), "gold"))
+            stud((sx*2.20, 2.524, rail_z+.345*direction), (90, 0, 0), .043)
+        # The taller top and bottom straps wrap around the rear posts.
+        for z in (1.055, 8.515):
+            steel((.13, .55, .74), (sx*2.71, 2.235, z))
+            stud((sx*2.778, 2.195, z), (0, 90, 0))
         wood((.435, .415, 8.35), (sx*2.49, 2.235, 4.77), upright=True)
         wood((.071, .071, 8.3), (sx*2.498, -2.255, 4.76), "steel", .012, True)
         glass.append(kit.box((.033, 4.345, 8.28), (sx*2.5, -.075, 4.76), "#B9EBFA", 0))
@@ -151,7 +179,7 @@ def build():
     for radius, depth, z, material in ((.79, .088, 8.843, "steel"), (.714, .113, 8.796, "gold")):
         body.append(paint(kit.cyl(radius, depth, (0, 0, z), segs=32, bevel=.03), material))
     light.append(kit.cyl(.578, .066, (0, 0, 8.735), "tint", segs=32, bevel=.025))
-    parts = [kit.join("PirateDisplay"+name, items) for name, items in
+    parts = [kit.join("PirateShowcase"+name, items) for name, items in
              (("Body", body), ("Trim", iron), ("Glass", glass), ("Lamp", light))]
     for ob in parts:
         ob.modifiers.clear()

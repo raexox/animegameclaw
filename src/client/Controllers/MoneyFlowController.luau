@@ -129,6 +129,14 @@ local function buildRoutes(plot: Model, now: number): { FloorRoute }
 				end
 			end
 		end
+		-- A single unlocked row feeds straight into the riser without a center strip.
+		if not main and pipe and #branches == 1 then
+			local branch = branches[1]
+			main = {
+				center = Vector3.new(pipe.center.X, branch.center.Y, branch.center.Z),
+				size = Vector3.new(branch.size.Z, branch.size.Y, branch.size.Z),
+			}
+		end
 		if not main or #branches == 0 then
 			break
 		end

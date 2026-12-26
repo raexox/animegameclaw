@@ -1,0 +1,22 @@
+{
+ "PirateChestBaseBody": [
+  0.0,
+  0.0,
+  -0.265
+ ],
+ "PirateChestLidBody": [
+  0.0,
+  -0.0204,
+  0.2803
+ ],
+ "PirateChestBaseTrim": [
+  -0.0,
+  0.0,
+  -0.266
+ ],
+ "PirateChestLidTrim": [
+  -0.0,
+  0.0,
+  0.398
+ ]
+}

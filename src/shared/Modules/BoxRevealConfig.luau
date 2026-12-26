@@ -24,26 +24,24 @@ local BoxRevealConfig = {
 	-- Timing (seconds) for the display-slot unboxing sequence
 	Timing = {
 		OpenDelaySeconds = 2.5, -- wait time after placing the box before it starts shaking
-		ShakeDuration = 1.5, -- shakey "trying to climb out" phase
-		JumpDuration = 0.85, -- jump up, flip, spin open
+		ShakeDuration = 1.15,
+		JumpDuration = 1.2, -- share the original opening time between the rock and jump
 		CaseRevealDuration = 0.9, -- tiny-to-full-size spinning ease-in of the display case
 	},
 
-	-- Shake motion (as if something is trying to climb out)
+	-- Gentle side-to-side rocking, measured in complete cycles per reveal.
 	Shake = {
-		PositionIntensity = 0.22, -- studs jitter
-		RotationIntensityDeg = 14, -- degrees wobble
-		Frequency = 28, -- oscillations per second
-		DustInterval = 0.16, -- seconds between small shake spark/dust puffs
-		DustCount = 4,
+		RotationIntensityDeg = 5.5,
+		Cycles = 3,
 	},
 
-	-- Jump / flip / spin-open motion
+	-- The opening faces the pad at the apex.
 	Jump = {
-		Height = 4.2, -- apex height in studs above the display slot
-		Flips = 2, -- full X-axis flips in the air
-		Spins = 3, -- full Y-axis spins in the air
-		OpenSpinBurstScale = 1.35, -- momentary scale pop right as the box bursts open
+		Height = 7.8,
+		Setback = 3.2,
+		LidAngleDeg = 112,
+		Release = 0.54,
+		Impact = 0.92,
 	},
 
 	-- Display case spawn-in animation (tiny -> full size with spin ease-in)

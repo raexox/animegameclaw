@@ -43,43 +43,37 @@ ArtConfig.Assets = {
 		},
 	},
 	{
-		Name = "CA_OnePieceCrate",
-		AssetId = 75067281140644,
+		Name = "CA_PirateCrateBody",
+		AssetId = 84761928848268,
 		Centres = {
-			Op_Crate = { 0.0, -0.0249, -0.0724 },
-		},
-	},
-	-- Dedicated Blender tier crates (art/blender/tier_crates.py -> art/export/CA_OnePieceCrate_<Tier>.glb).
-	-- Paste the uploaded AssetId here after importing; until then ArtKit falls back to runtime tinting Op_Crate.
-	{
-		Name = "CA_OnePieceCrate_Gold",
-		AssetId = 73552521543715,
-		Centres = {
-			Op_Crate_Gold = { 0.0, -0.0249, -0.0724 },
+			PirateCrateBody = { 0.0, -0.0204, -0.0724 },
 		},
 	},
 	{
-		Name = "CA_OnePieceCrate_Diamond",
-		AssetId = 80926246467074,
+		Name = "CA_PirateChestReveal",
+		AssetId = 72767324560617,
 		Centres = {
-			Op_Crate_Diamond = { 0.0, -0.0249, -0.0724 },
+			PirateChestBaseBody = { 0, 0, -0.265 },
+			PirateChestBaseTrim = { 0, 0, -0.266 },
+			PirateChestLidBody = { 0, -0.0204, 0.2803 },
+			PirateChestLidTrim = { 0, 0, 0.398 },
 		},
 	},
 	{
-		Name = "CA_OnePieceCrate_Cosmic",
-		AssetId = 111809820825826,
+		Name = "CA_PirateCrateTrim",
+		AssetId = 111330096968095,
 		Centres = {
-			Op_Crate_Cosmic = { 0.0, -0.0249, -0.0724 },
+			PirateCrateTrim = { 0.0, 0.0, -0.077 },
 		},
 	},
 	{
 		Name = "CA_PirateDisplay",
-		AssetId = 98991359564897,
+		AssetId = 109300459980256,
 		Centres = {
-			PirateDisplayBody = { 0.0, 0.0, 5.26875 },
-			PirateDisplayTrim = { 0.0, 0.0, 5.25 },
-			PirateDisplayGlass = { 0.0, -0.087, 4.76 },
-			PirateDisplayLamp = { 0.0, 0.0, 8.735 },
+			PirateShowcaseBody = { 0.0, 0.0, 5.26875 },
+			PirateShowcaseTrim = { 0.0, 0.0, 5.25 },
+			PirateShowcaseGlass = { 0.0, -0.087, 4.76 },
+			PirateShowcaseLamp = { 0.0, 0.0, 8.735 },
 		},
 	},
 	{
@@ -164,14 +158,14 @@ ArtConfig.Rosters = {
 		Iron = "Op_CabIron",
 		IronColor = Color3.fromRGB(92, 130, 186),
 		ChuteBox = "Op_ChuteBox",
-		Crate = "Op_Crate",
+		Crate = "PirateCrateBody",
 		CrateHeight = 1.25,
 		CrateRestY = 0.7,
-		Case = "PirateDisplayBody",
-		CaseIron = "PirateDisplayTrim",
+		Case = "PirateShowcaseBody",
+		CaseIron = "PirateShowcaseTrim",
 		CaseIronColor = Color3.fromRGB(75, 94, 116),
-		CaseGlass = "PirateDisplayGlass",
-		CaseLamp = "PirateDisplayLamp",
+		CaseGlass = "PirateShowcaseGlass",
+		CaseLamp = "PirateShowcaseLamp",
 		CaseFigureY = 1.94,
 		ExtraHeight = 1.49, -- +20% taller window opening
 		Joystick = "Op_Joystick",
@@ -181,15 +175,13 @@ ArtConfig.Rosters = {
 	},
 } :: { [string]: RosterArt }
 
+-- Optional shared trim meshes use the crate's pivot and can be tinted for any tier.
+ArtConfig.CrateTrims = {
+	PirateCrateBody = { Mesh = "PirateCrateTrim", NormalColor = Color3.fromRGB(69, 98, 143) },
+} :: { [string]: { Mesh: string, NormalColor: Color3 } }
+
 function ArtConfig.GetRosterArt(subRosterId: string?): RosterArt?
 	return if subRosterId then ArtConfig.Rosters[subRosterId] else nil
-end
-
-function ArtConfig.GetTierCrateName(baseCrateName: string, tierId: string?): string
-	if tierId and tierId ~= "Normal" then
-		return baseCrateName .. "_" .. tierId
-	end
-	return baseCrateName
 end
 
 -- Figures with finished Blender art (CA_Figure chibi kit). Every other figure keeps the placeholder until

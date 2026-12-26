@@ -97,33 +97,17 @@ function ArtKit.Load()
 	if pirateBody then
 		pirateBody.TextureID = "rbxassetid://103628199965800"
 	end
-	-- The original tier uploads share the normal crate's UVs, but their mesh lacks the floor.
-	-- Reuse the closed geometry with each tier's own texture until those assets are re-exported.
-	local closedCrate = Templates.Op_Crate
-	if closedCrate then
-		for _, name in { "Op_Crate_Gold", "Op_Crate_Diamond", "Op_Crate_Cosmic" } do
-			local crate = Templates[name]
-			if crate and crate.MeshId == "rbxassetid://122546478498247" then
-				local texture = crate.TextureID
-				local size = crate.Size
-				local pivotOffset = crate.PivotOffset
-				crate:ApplyMesh(closedCrate)
-				crate.TextureID = texture
-				crate.Size = size
-				crate.PivotOffset = pivotOffset
-			end
+	-- Keep a single shared body and release obsolete tier-specific templates.
+	for _, name in { "Op_Crate", "Op_Crate_Gold", "Op_Crate_Diamond", "Op_Crate_Cosmic" } do
+		local old = Templates[name]
+		if old then
+			Templates[name] = nil
+			old:Destroy()
 		end
 	end
-	-- Pirate tiers use the same packed UV layout, with tier-specific baked colors.
-	for name, texture in {
-		Op_Crate = "rbxassetid://94847131987472",
-		Op_Crate_Gold = "rbxassetid://129352995202252",
-		Op_Crate_Diamond = "rbxassetid://80072573098927",
-		Op_Crate_Cosmic = "rbxassetid://128044589026608",
-	} do
-		local crate = Templates[name]
-		if crate then
-			crate.TextureID = texture
+	for _, name in { "PirateCrateBody", "PirateChestBaseBody", "PirateChestLidBody" } do
+		if Templates[name] then
+			Templates[name].TextureID = "rbxassetid://94847131987472"
 		end
 	end
 	folder.Parent = ReplicatedStorage
@@ -229,8 +213,7 @@ function ArtKit.ApplyTierAura(target: BasePart, tierId: string?, rate: number?):
 end
 
 -- Tints an untextured crate or capsule part to match its machine tier and attaches a placeholder tier aura.
--- Textured crates should use dedicated Blender tier meshes via ArtKit.PlaceCrate (never runtime SurfaceAppearance,
--- which triggers TexturePack upload rate limits in Studio).
+-- Textured crates keep their body colors and receive the aura independently.
 function ArtKit.ApplyCrateTier(part: BasePart, tierId: string?, rate: number?)
 	local normalized = MachineConfig.NormalizeTierId(tierId)
 	part:SetAttribute("TierId", normalized)
@@ -246,8 +229,7 @@ function ArtKit.ApplyCrateTier(part: BasePart, tierId: string?, rate: number?)
 	ArtKit.ApplyTierAura(part, normalized, rate or 8)
 end
 
--- Places a themed crate, preferring a dedicated Blender tier mesh (<base>_<Tier>) when present in ArtKit.
--- Always attaches the placeholder tier aura for non-Normal tiers.
+-- The textured body stays shared across tiers. A separately tinted trim uses the same pivot.
 function ArtKit.PlaceCrate(
 	baseCrateName: string,
 	tierId: string?,
@@ -257,20 +239,67 @@ function ArtKit.PlaceCrate(
 	auraRate: number?
 ): MeshPart?
 	local normalized = MachineConfig.NormalizeTierId(tierId)
-	local tieredName = ArtConfig.GetTierCrateName(baseCrateName, normalized)
-	if normalized ~= "Normal" and ArtKit.Has(tieredName) then
-		local part = ArtKit.Place(tieredName, parent, cf, opts)
-		if part then
-			part:SetAttribute("TierId", normalized)
-			ArtKit.ApplyTierAura(part, normalized, auraRate or 8)
-		end
-		return part
-	end
 	local part = ArtKit.Place(baseCrateName, parent, cf, opts)
 	if part then
 		ArtKit.ApplyCrateTier(part, normalized, auraRate or 8)
+		local config = ArtConfig.CrateTrims[baseCrateName]
+		if config then
+			local tier = MachineConfig.Tiers[normalized] or MachineConfig.Tiers.Normal
+			local color = if normalized == "Normal" then config.NormalColor else tier.PrimaryColor
+			local trim = ArtKit.Place(config.Mesh, part, cf, {
+				Name = "TierTrim",
+				Color = color,
+				Scale = if opts then opts.Scale else nil,
+				Material = Enum.Material.Metal,
+			})
+			if trim then
+				trim.Massless = true
+				trim.Reflectance = if normalized == "Normal" then 0 else 0.25
+				if parent:IsA("Tool") then
+					trim.Anchored = false
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = part
+					weld.Part1 = trim
+					weld.Parent = trim
+				end
+			end
+		end
 	end
 	return part
+end
+
+-- Only display pads need the hinged version. The claw and held item keep
+-- their two-piece mesh, and all three forms share the same texture.
+function ArtKit.PlaceDisplayCrate(name: string, tierId: MachineConfig.TierId, model: Model, cf: CFrame): MeshPart?
+	if name ~= "PirateCrateBody" or not (Templates.PirateChestBaseBody and Templates.PirateChestLidBody
+		and Templates.PirateChestBaseTrim and Templates.PirateChestLidTrim) then
+		return ArtKit.PlaceCrate(name, tierId, model, cf, { Name = "BoxBody" }, 10)
+	end
+	local body = ArtKit.Place("PirateChestBaseBody", model, cf, { Name = "BoxBody" })
+	if not body then
+		return nil
+	end
+	ArtKit.ApplyTierAura(body, tierId, 10)
+	local lid = Instance.new("Model")
+	lid.Name = "BoxLid"
+	ArtKit.Place("PirateChestLidBody", lid, cf)
+	local color = if tierId == "Normal" then ArtConfig.CrateTrims[name].NormalColor else MachineConfig.Tiers[tierId].PrimaryColor
+	for _, parent in { model, lid } do
+		local trim = ArtKit.Place(if parent == lid then "PirateChestLidTrim" else "PirateChestBaseTrim", parent, cf, {
+			Name = "TierTrim",
+			Color = color,
+			Material = Enum.Material.Metal,
+		})
+		if trim and tierId ~= "Normal" then
+			trim.Reflectance = 0.25
+		end
+	end
+	local hinge = Instance.new("Attachment")
+	hinge.Name = "LidHinge"
+	hinge.CFrame = body.PivotOffset * CFrame.new(0, 0.176, 0.61)
+	hinge.Parent = body
+	lid.Parent = model
+	return body
 end
 
 return ArtKit

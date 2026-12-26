@@ -541,7 +541,7 @@ local function buildClosedBoxOnPad(
 	local boxTop: BasePart? = nil
 	local usedTieredCrate = false
 	if art and ArtKit.Has(art.Crate) then
-		placed = ArtKit.PlaceCrate(art.Crate, tierId, model, boxCF, { Name = "BoxBody" }, 10)
+		placed = ArtKit.PlaceDisplayCrate(art.Crate, tierId, model, boxCF)
 		usedTieredCrate = placed ~= nil
 	end
 	if not placed then
@@ -579,7 +579,11 @@ local function buildClosedBoxOnPad(
 		end
 	end
 	model.WorldPivot = slotCF
-	model:ScaleTo(1.45)
+	model:ScaleTo(2.9)
+	local scaledCF, scaledSize = model:GetBoundingBox()
+	local scaledBottom = scaledCF.Position.Y - scaledSize.Y / 2
+	model:PivotTo(model:GetPivot() + Vector3.new(0, slotCF.Position.Y - scaledBottom, 0))
+	model.WorldPivot = slotCF
 	return model
 end
 
@@ -615,7 +619,7 @@ local function fillPad(
 		content:SetAttribute("IsUnopenedBox", unopened == true)
 		content:SetAttribute("TierId", tierId)
 		content:SetAttribute("SlotCF", contentCF)
-		content:SetAttribute("FullScale", if unopened then 1.45 else CASE_SCALE)
+		content:SetAttribute("FullScale", if unopened then 2.9 else CASE_SCALE)
 		content.Parent = plot.ShowroomFolder
 		pad.Content = content
 		if unopened then
@@ -739,6 +743,65 @@ local function buildFloorTemplate(): Model
 	return model
 end
 
+-- Work in testnewfloor's authored orientation before rotating the clone onto
+-- the plot. Rows advance along X and each crossbar spans both sides along Z.
+local function trimMoneyLights(model: Model, pads: { BasePart }, padCount: number)
+	if padCount == #pads then
+		return
+	end
+	local main: BasePart? = nil
+	local lastRow = -math.huge
+	for _, light in model:GetDescendants() do
+		if not light:IsA("BasePart") or light.Name ~= "pathlight_money" then
+			continue
+		end
+		if padCount == 0 then
+			light:Destroy()
+		elseif light.Size.X > 2 and light.Size.Z > 2 then
+			-- The neon border is a sibling of the pad, not its child.
+			for i = padCount + 1, #pads do
+				if (pads[i].Position - light.Position).Magnitude < 1 then
+					light:Destroy()
+					break
+				end
+			end
+		elseif light.Size.Z > 2 then
+			if math.abs(light.CFrame.ZVector.X) > 0.9 then
+				main = light
+				continue
+			end
+			local left, right = false, false
+			for i = 1, padCount do
+				local offset = pads[i].Position - light.Position
+				if math.abs(offset.X) < 1 then
+					left = left or offset.Z < 0
+					right = right or offset.Z > 0
+				end
+			end
+			if not left and not right then
+				light:Destroy()
+				continue
+			end
+			lastRow = math.max(lastRow, light.Position.X + light.Size.X / 2)
+			if left ~= right then
+				local half = light.Size.Z / 2
+				light.Size = Vector3.new(light.Size.X, light.Size.Y, half)
+				light.Position += Vector3.zAxis * (if left then -half / 2 else half / 2)
+			end
+		end
+	end
+	if main then
+		local start = main.Position.X - main.Size.Z / 2
+		if padCount <= 2 then
+			-- The first row connects directly to the vertical pipe.
+			main:Destroy()
+		else
+			main.Size = Vector3.new(main.Size.X, main.Size.Y, lastRow - start)
+			main.Position += Vector3.xAxis * ((start + lastRow) / 2 - main.Position.X)
+		end
+	end
+end
+
 local function buildFloor(plot: PlotRecord, floorNumber: number, padCount: number): Floor?
 	local template = FloorTemplate
 	if not template then
@@ -747,10 +810,12 @@ local function buildFloor(plot: PlotRecord, floorNumber: number, padCount: numbe
 	local model = template:Clone()
 	model.Name = "Floor_" .. floorNumber
 
+	local parts = getPadParts(model)
+	trimMoneyLights(model, parts, padCount)
 	model:PivotTo(plot.Origin * CFrame.new(0, (floorNumber - 1) * FloorHeight, 0))
 
 	local pads: { Pad } = {}
-	for caseIndex, part in getPadParts(model) do
+	for caseIndex, part in parts do
 		if caseIndex <= padCount then
 			pads[caseIndex] = setupPad(plot.Model, part, floorNumber, caseIndex)
 		else
