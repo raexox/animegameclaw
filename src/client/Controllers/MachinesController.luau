@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
@@ -24,10 +25,76 @@ local View: MachinesView.Refs? = nil
 
 -- Plot prompt name -> the server function it calls
 local PLOT_BUTTONS = {
+	SkipAllPrompt = Remotes.FunctionNames.SkipAll,
 	BuildPrompt = Remotes.FunctionNames.ConstructMachine,
 	RosterUpgradePrompt = Remotes.FunctionNames.UpgradeRoster,
 	RecoverPrompt = Remotes.FunctionNames.RecoverMachine,
 }
+
+type PressState = { Origin: CFrame, Generation: number, Tween: Tween? }
+local pressedParts: { [BasePart]: PressState } = setmetatable({}, { __mode = "k" }) :: any
+
+local function animatePurchaseButton(button: BasePart)
+	local offset = if button.Name == "rosterupgrade_button" or button.Name == "rosterrecover_button"
+		then Vector3.new(0, -0.3, 0)
+		else -button.CFrame.XVector * (if button.CFrame.XVector.Y >= 0 then 0.14 else -0.14)
+	if button.Name == "roll_button" then
+		offset *= 2
+	end
+	local parts = { button }
+	for _, child in button:GetChildren() do
+		if child:IsA("BasePart") and child.Name == "Screen" then
+			table.insert(parts, child)
+		end
+	end
+	for _, part in parts do
+		local state = pressedParts[part]
+		if not state then
+			state = { Origin = part.CFrame, Generation = 0, Tween = nil }
+			pressedParts[part] = state
+		end
+		state.Generation += 1
+		local generation = state.Generation
+		if state.Tween then
+			state.Tween:Cancel()
+		end
+		local down = TweenService:Create(part, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = state.Origin + offset,
+		})
+		state.Tween = down
+		down:Play()
+		task.delay(0.11, function()
+			if part.Parent and state.Generation == generation then
+				local up =
+					TweenService:Create(part, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+						CFrame = state.Origin,
+					})
+				state.Tween = up
+				up:Play()
+				up.Completed:Connect(function(playback)
+					if playback == Enum.PlaybackState.Completed and state.Generation == generation then
+						pressedParts[part] = nil
+					end
+				end)
+			end
+		end)
+	end
+end
+
+local function animatePromptButton(prompt: ProximityPrompt)
+	if prompt.Name == "RosterUpgradePrompt" or prompt.Name == "RecoverPrompt" then
+		local part = prompt.Parent
+		if part and part:IsA("BasePart") then
+			animatePurchaseButton(part)
+		end
+	elseif prompt.Name == "SkipAllPrompt" then
+		local screen = prompt.Parent
+		local button = screen and screen.Parent
+		if button and button:IsA("BasePart") and button.Name == "skipall_button" then
+			animatePurchaseButton(button)
+		end
+	end
+end
 
 local LatestData: { [string]: any }? = nil
 local OnToast: ((text: string, color: Color3?) -> ())? = nil
@@ -217,19 +284,31 @@ function MachinesController.Start()
 		if prompt.Name == "MachinePrompt" then
 			Controller.open(WINDOW)
 		elseif PLOT_BUTTONS[prompt.Name] then
+			animatePromptButton(prompt)
 			local ok, res = invoke(PLOT_BUTTONS[prompt.Name])
 			toast(if ok then res.Message else (res and res.Error or "That didn't work. Try again!"), ok)
 		end
 	end)
 
-	-- Roll button is clickable only (ClickDetector "RollClick", no E press)
-	local function hookRollClick(inst: Instance)
-		if inst:IsA("ClickDetector") and inst.Name == "RollClick" then
+	-- The physical buttons can also be clicked directly.
+	local function hookPlotClick(inst: Instance)
+		if inst:IsA("ClickDetector") and (inst.Name == "RollClick" or inst.Name == "SkipAllClick") then
 			inst.MouseClick:Connect(function(player)
 				if player ~= localPlayer or inst:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
 					return
 				end
-				local ok, res = invoke(Remotes.FunctionNames.RerollMachine)
+				local part = inst.Parent
+				if part and part:IsA("BasePart") then
+					local button = if part.Name == "Screen" then part.Parent else part
+					if button and button:IsA("BasePart") then
+						animatePurchaseButton(button)
+					end
+				end
+				local ok, res = invoke(
+					if inst.Name == "SkipAllClick"
+						then Remotes.FunctionNames.SkipAll
+						else Remotes.FunctionNames.RerollMachine
+				)
 				toast(if ok then res.Message else (res and res.Error or "That didn't work. Try again!"), ok)
 			end)
 		end
@@ -237,9 +316,9 @@ function MachinesController.Start()
 	local plots = game:GetService("Workspace"):FindFirstChild("Plots")
 	if plots then
 		for _, d in plots:GetDescendants() do
-			hookRollClick(d)
+			hookPlotClick(d)
 		end
-		plots.DescendantAdded:Connect(hookRollClick)
+		plots.DescendantAdded:Connect(hookPlotClick)
 	end
 end
 

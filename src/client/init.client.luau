@@ -3,6 +3,31 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local ContentProvider = game:GetService("ContentProvider")
+
+-- Start warming the small set of crate meshes and their textures as soon as
+-- they replicate. Keep this off the startup path so gameplay never waits.
+task.spawn(function()
+	local artKit = ReplicatedStorage:WaitForChild("ArtKit")
+	local function preloadCrate(instance: Instance)
+		if not instance:IsA("MeshPart") or not instance.Name:find("Crate", 1, true) then
+			return
+		end
+		task.spawn(function()
+			local ok, err = pcall(function()
+				ContentProvider:PreloadAsync({ instance })
+			end)
+			if not ok then
+				warn("[Crate preload] " .. tostring(err))
+			end
+		end)
+	end
+	artKit.ChildAdded:Connect(preloadCrate)
+	for _, instance in artKit:GetChildren() do
+		preloadCrate(instance)
+	end
+end)
+
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
 local UIController =
@@ -21,6 +46,7 @@ local ClawController = require(Controllers:WaitForChild("ClawController"))
 local ShowroomController = require(Controllers:WaitForChild("ShowroomController"))
 local ConstructionFxController = require(Controllers:WaitForChild("ConstructionFxController"))
 local HologramController = require(Controllers:WaitForChild("HologramController"))
+local MoneyFlowController = require(Controllers:WaitForChild("MoneyFlowController"))
 local IndexController = require(Controllers:WaitForChild("IndexController"))
 local SoundJuiceController = require(Controllers:WaitForChild("SoundJuiceController"))
 local BoxRevealController = require(Controllers:WaitForChild("BoxRevealController"))
@@ -51,6 +77,7 @@ local function bootstrap()
 	ShowroomController.Start()
 	ConstructionFxController.Start()
 	HologramController.Start()
+	task.spawn(MoneyFlowController.Start)
 	MachinesController.Start()
 	IndexController.Start()
 	InventoryController.Start()

@@ -43,9 +43,7 @@ export type Refs = {
 	Calendar: TextButton,
 	-- toast
 	Toast: Frame,
-	ToastScale: UIScale,
-	ToastLabel: TextLabel,
-	ToastBar: Frame,
+	ToastTemplate: TextLabel,
 }
 
 local HudView = {}
@@ -56,20 +54,27 @@ local GAP = 18.4 -- 15% more space between the five left menu buttons
 local SQUARE = Theme.Size.hudButton + 28 -- 102 px (~10% larger)
 local SHOP_H = 84 -- ~10% larger than 76
 
-local function tiltIconOnHover(button: C.Button, iconName: string)
+local function tiltIconOnHover(button: C.Button, iconName: string, rotateImage: boolean?)
 	local icon = button.face:FindFirstChild("Icon_" .. iconName, true)
 	if not icon or not icon:IsA("GuiObject") then
 		return
 	end
+	local image = if rotateImage then icon:FindFirstChild("Art") else nil
+	local target = if image and image:IsA("GuiObject") then image else icon
 	local activeTween: Tween? = nil
 	local function setTilt(active: boolean)
 		if activeTween then
 			activeTween:Cancel()
 		end
-		local rotation = if active and button.isEnabled() and not Theme.isReducedMotion() then 8 else 0
-		activeTween = TweenService:Create(icon, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Rotation = rotation,
-		})
+		local rotation = if active
+				and button.isEnabled()
+				and not Theme.isReducedMotion()
+			then (if rotateImage then 10 else 8)
+			else 0
+		activeTween =
+			TweenService:Create(target, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Rotation = rotation,
+			})
 		activeTween:Play()
 	end
 	button.hit.MouseEnter:Connect(function()
@@ -264,6 +269,7 @@ local function amountRow(parent: Instance, name: string, icon: string, iconPx: n
 end
 
 function HudView.build(): Refs
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ClawanimeHUD"
 	gui.DisplayOrder = 10
@@ -289,12 +295,12 @@ function HudView.build(): Refs
 		size = UDim2.fromOffset(gridW, SHOP_H),
 		parent = left,
 	}, Theme.Menus.shop.top, 3)
-	tiltIconOnHover(shop, "shop")
+	tiltIconOnHover(shop, "shop", true)
 	local function square(label: string, icon: string, theme: Theme.ThemeName, row: number, col: number): C.HudButton
 		local b = C.HudButton({ label = label, icon = icon, theme = theme, parent = left })
 		local iconObject = b.button.face:FindFirstChild("Icon_" .. icon)
 		if iconObject and iconObject:IsA("GuiObject") then
-			iconObject.Position = if icon == "index" then UDim2.new(0.5, 5, 0.39, 0) else UDim2.new(0.5, 0, 0.39, 2)
+			iconObject.Position = if icon == "index" then UDim2.new(0.5, 7, 0.39, 0) else UDim2.new(0.5, 0, 0.39, 2)
 		end
 		tiltIconOnHover(b.button, icon)
 		b.root.Position = UDim2.fromOffset((col - 1) * (SQUARE + GAP), SHOP_H + GAP + (row - 1) * (SQUARE + GAP))
@@ -365,11 +371,37 @@ function HudView.build(): Refs
 	moneyRow.Parent = bottomLeft
 	C.list(moneyRow, Enum.FillDirection.Horizontal, 14, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom)
 	local cashRow, cash = amountRow(moneyRow, "Cash", "cash", 74, "display", 1)
+	local cashIcon = cashRow:FindFirstChild("Icon_cash")
+	local cashArt = cashIcon and cashIcon:FindFirstChild("Art")
+	if cashArt and cashArt:IsA("ImageLabel") then
+		cashArt.ZIndex = 2
+		for _, offset in
+			{
+				Vector2.new(-2, 0),
+				Vector2.new(2, 0),
+				Vector2.new(0, -2),
+				Vector2.new(0, 2),
+				Vector2.new(-2, -2),
+				Vector2.new(2, -2),
+				Vector2.new(-2, 2),
+				Vector2.new(2, 2),
+			}
+		do
+			local border = cashArt:Clone()
+			border.Name = "CashOutline"
+			border.Position = UDim2.new(0.5, offset.X, 0.5, offset.Y)
+			border.ImageColor3 = P.ink
+			border.ZIndex = 1
+			border.Parent = cashIcon
+		end
+	end
 	cash.TextSize = 64
 	cash.TextColor3 = Color3.fromHex("#7CFFB2")
+	cash.TextTransparency = 0.15
 	local cashStroke = cash:FindFirstChildOfClass("UIStroke")
 	if cashStroke then
-		cashStroke.Transparency = 0.35 -- slightly transparent black border around cash amount
+		cashStroke.Thickness = 4.4
+		cashStroke.Transparency = 0.1
 	end
 	local cashPop = Instance.new("UIScale")
 	cashPop.Parent = cashRow
@@ -377,6 +409,7 @@ function HudView.build(): Refs
 	income.LayoutOrder = 4
 	income.AutomaticSize = Enum.AutomaticSize.X
 	income.Size = UDim2.fromOffset(0, 20)
+	income.Visible = false -- reserved for a future unlock
 	income.TextXAlignment = Enum.TextXAlignment.Left
 	income.TextColor3 = Color3.fromHex("#FFE27A")
 
@@ -426,34 +459,28 @@ function HudView.build(): Refs
 	toastLayer.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	toastLayer.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	toastLayer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	toastLayer.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	toastLayer.Parent = playerGui
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
 	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 170) -- below the claw-mode counts and tutorial badge
-	toast.Size = UDim2.new(1, -32, 0, 58)
+	toast.Position = UDim2.new(0.5, 0, 0, 138)
+	toast.Size = UDim2.new(1, -32, 0, 168)
 	local toastSize = Instance.new("UISizeConstraint")
-	toastSize.MaxSize = Vector2.new(420, 58)
+	toastSize.MaxSize = Vector2.new(420, 168)
 	toastSize.Parent = toast
-	toast.BackgroundColor3 = P.dusk:Lerp(Color3.fromHex("#1F2A56"), 0.35)
-	toast.Visible = false
+	toast.BackgroundTransparency = 1
+	toast.ClipsDescendants = false -- messages fade before reaching the edge of the virtual stack
 	toast.Parent = toastLayer
-	C.corner(toast, UDim.new(0, 18))
-	local toastStroke = Instance.new("UIStroke")
-	toastStroke.Color = Color3.fromHex("#4CE8FF")
-	toastStroke.Thickness = 3.5
-	toastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	toastStroke.Parent = toast
-	local toastScale = Instance.new("UIScale")
-	toastScale.Parent = toast
-	local bar = Instance.new("Frame")
-	bar.Name = "Status"
-	bar.Size = UDim2.new(0, 10, 1, -16)
-	bar.Position = UDim2.fromOffset(12, 8)
-	bar.ZIndex = 4
-	bar.BorderSizePixel = 0
-	bar.Parent = toast
-	C.corner(bar, UDim.new(1, 0))
+	local toastTemplate = C.Text("button", "", {
+		name = "ToastTemplate",
+		anchor = Vector2.new(0.5, 0),
+		size = UDim2.new(1, -12, 0, 52),
+		scaled = true,
+		zIndex = 4,
+		parent = toast,
+	})
+	toastTemplate.TextWrapped = true
+	toastTemplate.Visible = false
 
 	-- Grow the HUD together, capped by the space between the top row and wallet.
 	local clusters: { GuiObject } = { left, bottomLeft, top, topRight }
@@ -469,23 +496,47 @@ function HudView.build(): Refs
 			return
 		end
 		local base = math.clamp(math.min(size.Y / 1000, size.X / 1250), 0.5, 1.15)
-		local walletHeight = 56 + 74 + 20 + 8 + (if eventSlot.Visible then 50 else 0)
+		local walletHeight = (56 + 74 + 4 + (if income.Visible then 24 else 0) + (if eventSlot.Visible then 50 else 0))
+			* 1.15
 		local leftHeight = SHOP_H + SQUARE * 2 + GAP * 2
 		local widthFit = (size.X - 48) / (720 + 2 * 190)
 		local heightFit = (size.Y - 44) / (88 + leftHeight + walletHeight)
 		local s = math.max(0.01, math.min(base * 1.15, widthFit, heightFit))
 		for _, scale in scales do
-			scale.Scale = s
+			scale.Scale = if scale.Parent == bottomLeft then s * 1.15 else s
 		end
 		local topEdge = 6 + 88 * s + 10
 		local bottomEdge = size.Y - 14 - walletHeight * s - 10
 		local halfLeftHeight = leftHeight * s / 2
 		local center = math.clamp(size.Y / 2, topEdge + halfLeftHeight, bottomEdge - halfLeftHeight)
 		left.Position = UDim2.fromOffset(18, center)
-		toast.Position = UDim2.new(0.5, 0, 0, math.max(170, topEdge + 6))
+		local toastTop = if top.Visible then math.max(138, topEdge + 6) else 138
+		local clawGui = playerGui:FindFirstChild("ClawanimeClawUI")
+		local tutorial = if clawGui then clawGui:FindFirstChild("ClawTutorial") else nil
+		if not top.Visible and tutorial and tutorial:IsA("GuiObject") and tutorial.Visible then
+			toastTop = math.max(toastTop, tutorial.Position.Y.Offset + tutorial.Size.Y.Offset + 4)
+		end
+		toast.Position = UDim2.new(0.5, 0, 0, toastTop)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
+	top:GetPropertyChangedSignal("Visible"):Connect(rescale)
 	eventSlot:GetPropertyChangedSignal("Visible"):Connect(rescale)
+	income:GetPropertyChangedSignal("Visible"):Connect(rescale)
+	local function watchClawGui(child: Instance)
+		if child.Name ~= "ClawanimeClawUI" then
+			return
+		end
+		local tutorial = child:FindFirstChild("ClawTutorial")
+		if tutorial and tutorial:IsA("GuiObject") then
+			tutorial:GetPropertyChangedSignal("Visible"):Connect(rescale)
+		end
+		rescale()
+	end
+	playerGui.ChildAdded:Connect(watchClawGui)
+	local clawGui = playerGui:FindFirstChild("ClawanimeClawUI")
+	if clawGui then
+		watchClawGui(clawGui)
+	end
 
 	local refs: Refs = {
 		Gui = gui,
@@ -508,17 +559,9 @@ function HudView.build(): Refs
 		Profile = profile,
 		Calendar = calendar,
 		Toast = toast,
-		ToastScale = toastScale,
-		ToastLabel = C.Text("button", "", {
-			size = UDim2.new(1, -46, 1, -10),
-			position = UDim2.fromOffset(30, 5),
-			zIndex = 4,
-			wrap = true,
-			parent = toast,
-		}),
-		ToastBar = bar,
+		ToastTemplate = toastTemplate,
 	}
-	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	gui.Parent = playerGui
 	rescale()
 	return refs
 end

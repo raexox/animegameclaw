@@ -28,12 +28,12 @@ function SettingsController.Start()
 			end,
 		},
 		{
-			Label = "Bigger Menus",
-			Description = "Draw menus larger",
+			Label = "Smaller GUI",
+			Description = "Draw menus smaller",
 			Icon = "scale",
 			Value = false,
 			OnChanged = function(on: boolean)
-				Controller.setPlayerScale(if on then 1.2 else 1)
+				Controller.setPlayerScale(if on then Controller.SMALL_PLAYER_SCALE else Controller.DEFAULT_PLAYER_SCALE)
 			end,
 		},
 	})

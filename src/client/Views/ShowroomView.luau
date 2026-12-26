@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
+local CrateConfig = Shared.CrateConfig
 local Format = Shared.Format
 local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
@@ -140,6 +141,35 @@ function ShowroomView.pickerRow(
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -170, 0.5, 0),
 		align = Enum.TextXAlignment.Right,
+		parent = card.content,
+	})
+	return C.Button({
+		text = "PLACE",
+		role = "neutral",
+		icon = "plus",
+		size = UDim2.fromOffset(156, 52),
+		anchor = Vector2.new(1, 0.5),
+		position = UDim2.fromScale(1, 0.5),
+		parent = card.content,
+	})
+end
+
+function ShowroomView.crateRow(parent: Instance, order: number, stack: CrateConfig.Stack): C.Button
+	local crate = stack.Crate
+	local card = C.Card({
+		name = "Crate_" .. order,
+		size = UDim2.new(1, 0, 0, 84),
+		layout = "none",
+		layoutOrder = order,
+		parent = parent,
+	})
+	C.Text("title", crate.Name .. " x" .. stack.Count, {
+		color = MachineConfig.Tiers[crate.TierId].PrimaryColor,
+		size = UDim2.new(1, -172, 0, 36),
+		anchor = Vector2.new(0, 0.5),
+		position = UDim2.fromScale(0, 0.5),
+		align = Enum.TextXAlignment.Left,
+		scaled = true,
 		parent = card.content,
 	})
 	return C.Button({

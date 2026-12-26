@@ -12,7 +12,7 @@ local MachineConfig = Shared.MachineConfig
 
 export type InventoryItem = {
 	InstanceId: string,
-	FigureId: string,
+	FigureId: string?, -- assigned once when opening starts, or already set on legacy crates
 	ObtainedAt: number,
 	Unopened: boolean?, -- true while still boxed in hotbar/on pad before reveal finishes
 	PoolId: MachineConfig.PoolId?,

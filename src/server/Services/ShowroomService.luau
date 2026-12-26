@@ -56,7 +56,7 @@ function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): numb
 		local floorLevels = data.CaseLevels[floorKey] or {}
 		for caseKey, instanceId in floorPlaced do
 			local item = data.Inventory[instanceId]
-			if item and item.Unopened ~= true then
+			if item and item.FigureId and item.Unopened ~= true then
 				local fig = FigureConfig.GetById(item.FigureId)
 				if fig then
 					local level = math.max(1, floorLevels[caseKey] or 1)
@@ -93,6 +93,52 @@ local function isOpenPad(data: DataService.PlayerData, floorRaw: any, caseRaw: a
 		and Remotes.isPositiveInt(caseRaw, GameConfig.GetPadsOnFloor(data, floorRaw))
 end
 
+local crateRandom = Random.new()
+
+local function startOpening(item: DataService.InventoryItem): FigureConfig.FigureDefinition?
+	-- Honor the result on older crates and never roll twice on a reconnect.
+	if item.FigureId then
+		return FigureConfig.GetById(item.FigureId)
+	end
+	local crate = Shared.CrateConfig.Get(item)
+	if not crate then
+		return nil
+	end
+	local odds = FigureConfig.GetOddsTable(crate.PoolId, crate.SubRosterId, crate.TierId)
+	local pick = crateRandom:NextNumber()
+	for i, entry in odds do
+		pick -= entry.Chance
+		if pick <= 0 or i == #odds then
+			item.FigureId = entry.Figure.Id
+			return entry.Figure
+		end
+	end
+	return nil
+end
+
+local function finishOpening(data: DataService.PlayerData, item: DataService.InventoryItem)
+	local id = item.FigureId
+	if not item.Unopened or not id then
+		return
+	end
+	item.Unopened = nil
+	if not data.DiscoveredFigures[id] then
+		data.DiscoveredFigures[id] = true
+		data.Tokens += GameConfig.IndexDiscoverTokens
+	end
+end
+
+local function scheduleOpening(player: Player, item: DataService.InventoryItem)
+	local timing = BoxRevealConfig.Timing
+	task.delay(timing.OpenDelaySeconds + timing.ShakeDuration + timing.JumpDuration, function()
+		local data = DataService.GetData(player)
+		if data and data.Inventory[item.InstanceId] == item and item.Unopened then
+			finishOpening(data, item)
+			pushState(player, data)
+		end
+	end)
+end
+
 local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, instanceIdRaw: any)
 	local data = DataService.GetData(player)
 	if not data then
@@ -117,6 +163,24 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 		return { Ok = false, Error = "You don't own this figure." }
 	end
 
+	local occupying = data.Inventory[data.PlacedFigures[floorKey][caseKey] or ""]
+	if occupying and occupying.Unopened then
+		return { Ok = false, Error = "This crate is still opening." }
+	end
+	if item.Unopened then
+		for _, floor in data.PlacedFigures do
+			for _, id in floor do
+				if id == instanceId then
+					return { Ok = false, Error = "This crate is already opening." }
+				end
+			end
+		end
+	end
+	local fig = if item.Unopened then startOpening(item) else FigureConfig.GetById(item.FigureId or "")
+	if not fig then
+		return { Ok = false, Error = "Unknown crate or figure." }
+	end
+
 	-- Remove from any other case if currently placed elsewhere
 	for fKey, floorPlaced in data.PlacedFigures do
 		for cKey, placedId in floorPlaced do
@@ -130,15 +194,12 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 	end
 
 	data.PlacedFigures[floorKey][caseKey] = instanceId
-	local fig = FigureConfig.GetById(item.FigureId)
-	local wasUnopened = item.Unopened == true
 
 	pushState(player, data)
 
-	if wasUnopened and fig then
+	if item.Unopened then
 		local plot = PlotService.GetPlayerPlot(player)
 		local timing = BoxRevealConfig.Timing
-		local totalWait = timing.OpenDelaySeconds + timing.ShakeDuration + timing.JumpDuration
 		if plot then
 			RemoteService.FireAllClients(Remotes.EventNames.BoxRevealFx, {
 				PlotIndex = plot.Index,
@@ -155,30 +216,75 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 				CaseRevealDuration = timing.CaseRevealDuration,
 			})
 		end
-		task.delay(totalWait, function()
-			if not player.Parent then
-				return
-			end
-			local liveData = DataService.GetData(player)
-			if not liveData then
-				return
-			end
-			local liveItem = liveData.Inventory[instanceId]
-			if liveItem and liveItem.Unopened == true then
-				liveItem.Unopened = nil
-				pushState(player, liveData)
-			end
-		end)
+		scheduleOpening(player, item)
 		return {
 			Ok = true,
-			Message = ("Box placed on Case #%d! Opening soon..."):format(caseIdx),
+			Message = ("Crate placed on Case #%d! Opening soon..."):format(caseIdx),
 		}
 	end
 
 	return {
 		Ok = true,
-		Message = if fig then ("Placed %s in Case #%d!"):format(fig.DisplayName, caseIdx) else "Figure placed!",
+		Message = ("Placed %s in Case #%d!"):format(fig.DisplayName, caseIdx),
 	}
+end
+
+local function handleSkipAll(player: Player)
+	local data = DataService.GetData(player)
+	local plot = PlotService.GetPlayerPlot(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if
+		not data
+		or not plot
+		or plot.Owner ~= player
+		or not root
+		or not root:IsA("BasePart")
+		or not humanoid
+		or humanoid.Health <= 0
+	then
+		return { Ok = false, Error = "Visit your own plot to skip crates." }
+	end
+	local prompt = plot.Prompts.SkipAll
+	local screen = prompt.Parent
+	if
+		not prompt.Enabled
+		or not screen
+		or not screen:IsA("BasePart")
+		or (root.Position - screen.Position).Magnitude > prompt.MaxActivationDistance
+	then
+		return { Ok = false, Error = "Move closer to your Skip All button." }
+	end
+
+	-- Only count occupied, unlocked slots. The normal reveal callbacks already
+	-- check Unopened, so they become no-ops after the single batch update.
+	local waiting = {}
+	for floor = 1, GameConfig.GetFloorCount(data) do
+		local placed = data.PlacedFigures[tostring(floor)]
+		if placed then
+			for slot = 1, GameConfig.GetPadsOnFloor(data, floor) do
+				local id = placed[tostring(slot)]
+				local item = id and data.Inventory[id]
+				if item and item.Unopened and item.FigureId then
+					table.insert(waiting, item)
+				end
+			end
+		end
+	end
+	if #waiting == 0 then
+		return { Ok = false, Error = "No crates are waiting on your displays." }
+	end
+	local cost = GameConfig.SkipAllTokenCost
+	if data.Tokens < cost then
+		return { Ok = false, Error = "Not enough tokens to skip crates." }
+	end
+	data.Tokens -= cost
+	for _, item in waiting do
+		finishOpening(data, item)
+	end
+	pushState(player, data)
+	return { Ok = true, Message = ("Skipped %d crate%s!"):format(#waiting, if #waiting == 1 then "" else "s") }
 end
 
 local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
@@ -198,6 +304,10 @@ local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
 		return { Ok = false, Error = "This display case is already empty." }
 	end
 
+	local item = data.Inventory[data.PlacedFigures[floorKey][caseKey]]
+	if item and item.Unopened then
+		return { Ok = false, Error = "This crate is still opening." }
+	end
 	data.PlacedFigures[floorKey][caseKey] = nil
 	pushState(player, data)
 
@@ -301,6 +411,19 @@ function ShowroomService.Start()
 	end
 	Started = true
 
+	-- Recreate timers for crates that were on a pad when the player left.
+	DataService.OnProfileLoaded(function(player, data)
+		for _, floor in data.PlacedFigures do
+			for _, id in floor do
+				local item = data.Inventory[id]
+				if item and item.Unopened and startOpening(item) then
+					scheduleOpening(player, item)
+				end
+			end
+		end
+	end)
+
+	RemoteService.OnFunction(Remotes.FunctionNames.SkipAll, handleSkipAll, 0.5, 1)
 	RemoteService.OnFunction(Remotes.FunctionNames.PlaceFigure, handlePlaceFigure, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.RemoveFigure, handleRemoveFigure, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.UpgradeDisplayCase, handleUpgradeDisplayCase, 0.5, 6)

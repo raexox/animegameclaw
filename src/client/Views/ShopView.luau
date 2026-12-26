@@ -31,7 +31,7 @@ local function section(window: C.Window, title: string, order: number): Frame
 end
 
 function ShopView.build(name: string): Refs
-	local window = C.Window({ name = name, title = "Shop", theme = "shop", icon = "shop" })
+	local window = C.Window({ name = name, title = "Shop", theme = "shop", icon = "shop", tall = true })
 	return {
 		Window = window,
 		Passes = section(window, "Game Passes", 1),

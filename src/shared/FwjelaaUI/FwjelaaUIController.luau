@@ -52,6 +52,8 @@ type Entry = {
 }
 
 local Controller = {}
+Controller.DEFAULT_PLAYER_SCALE = 1.26 -- former larger-menu scale (1.2), plus 5%
+Controller.SMALL_PLAYER_SCALE = 1
 
 local M = Theme.Motion
 local S = Theme.Size
@@ -69,7 +71,7 @@ local hudScale: UIScale? = nil
 local entries: { [string]: Entry } = {}
 local current: string? = nil
 local returnFocus: GuiObject? = nil
-local playerScale = 1
+local playerScale = Controller.DEFAULT_PLAYER_SCALE
 local closeOnBackdrop = true
 local closeKeys: { Enum.KeyCode } = { Enum.KeyCode.ButtonB }
 local closeBound = false

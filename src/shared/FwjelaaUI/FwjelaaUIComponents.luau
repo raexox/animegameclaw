@@ -413,19 +413,16 @@ end
 
 -- Quick diagonal glistening sheen sweep across a button on hover or press.
 local function addGlisten(parent: GuiObject, radius: UDim, zIndex: number?): () -> ()
-	local clip = blank("GlistenClip", UDim2.fromScale(1, 1))
-	clip.ClipsDescendants = true
-	clip.ZIndex = zIndex or 6
-	corner(clip, radius)
-	clip.Parent = parent
-
-	local sheen = blank("Sheen", UDim2.fromScale(0.42, 2.2))
-	sheen.AnchorPoint = Vector2.new(0.5, 0.5)
-	sheen.Position = UDim2.fromScale(-0.6, 0.5)
-	sheen.Rotation = 24
+	-- Animate the gradient inside the rounded surface itself: a rotated child
+	-- clipped by a Frame would still show square corners.
+	local sheen = blank("Glisten", UDim2.fromScale(1, 1))
+	sheen.ZIndex = zIndex or 6
 	sheen.BackgroundTransparency = 0
 	sheen.BackgroundColor3 = P.white
+	corner(sheen, radius)
 	local grad = Instance.new("UIGradient")
+	grad.Rotation = 24
+	grad.Offset = Vector2.new(-1.5, 0)
 	grad.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
 		NumberSequenceKeypoint.new(0.32, 0.52),
@@ -434,7 +431,7 @@ local function addGlisten(parent: GuiObject, radius: UDim, zIndex: number?): () 
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	grad.Parent = sheen
-	sheen.Parent = clip
+	sheen.Parent = parent
 
 	local activeTween: Tween? = nil
 	return function()
@@ -444,11 +441,11 @@ local function addGlisten(parent: GuiObject, radius: UDim, zIndex: number?): () 
 		if activeTween then
 			activeTween:Cancel()
 		end
-		sheen.Position = UDim2.fromScale(-0.6, 0.5)
+		grad.Offset = Vector2.new(-1.5, 0)
 		local t = TweenService:Create(
-			sheen,
+			grad,
 			TweenInfo.new(M.glistenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Position = UDim2.fromScale(1.6, 0.5) }
+			{ Offset = Vector2.new(1.5, 0) }
 		)
 		activeTween = t
 		t:Play()
@@ -1380,7 +1377,7 @@ function Components.NeonButton(props: ButtonProps, accent: Color3, strokeThickne
 		art.ImageColor3 = iconRestColor
 	end
 
-	-- Keep the body upright so GlistenClip can clip the sweep throughout the pop.
+	-- Keep the button body upright throughout the pop.
 	local function applyHover(active: boolean)
 		local dur = M.hoverTime
 		if outerStroke then
@@ -1540,6 +1537,7 @@ export type WindowProps = {
 	theme: ThemeName?,
 	icon: string?,
 	size: Vector2?, -- design units, default Theme.Size.window
+	tall: boolean?, -- portrait background for long scrolling menus
 	headerAction: HeaderActionProps?,
 	pattern: boolean?, -- default true
 	scroll: boolean?, -- default true (keeps content reachable on short phones)
@@ -1549,7 +1547,8 @@ export type WindowProps = {
 
 function Components.Window(props: WindowProps): Window
 	local themeName: ThemeName = props.theme or "neutral"
-	local design = props.size or S.window
+	local tall = props.tall == true
+	local design = props.size or (if tall then Vector2.new(680, 900) else S.window)
 	local frameBorder = Color3.fromHex("#5CA9E6")
 
 	local root = blank(props.name, UDim2.fromOffset(design.X, design.Y))
@@ -1575,14 +1574,14 @@ function Components.Window(props: WindowProps): Window
 	background.Name = "BackgroundArt"
 	background.BackgroundTransparency = 1
 	background.Size = UDim2.fromScale(1, 1)
-	background.Image = Icons.get("menu_background") or ""
+	background.Image = Icons.get(if tall then "menu_background_tall" else "menu_background") or ""
 	background.ZIndex = 1
 	background.Parent = panel
 
 	-- Place the title over the banner built into the image.
-	local header = blank("Header", UDim2.fromScale(0.40, 0.12))
+	local header = blank("Header", if tall then UDim2.fromScale(0.50, 0.08) else UDim2.fromScale(0.40, 0.12))
 	header.AnchorPoint = Vector2.new(0.5, 0.5)
-	header.Position = UDim2.fromScale(0.5, 0.12)
+	header.Position = UDim2.fromScale(0.5, if tall then 0.075 else 0.12)
 	header.ZIndex = 12
 	header.Parent = panel
 
@@ -1632,8 +1631,8 @@ function Components.Window(props: WindowProps): Window
 	else
 		body = blank("Body")
 	end
-	body.Position = UDim2.fromScale(0.09, 0.21)
-	body.Size = UDim2.fromScale(0.82, 0.69)
+	body.Position = if tall then UDim2.fromScale(0.12, 0.16) else UDim2.fromScale(0.09, 0.21)
+	body.Size = if tall then UDim2.fromScale(0.76, 0.77) else UDim2.fromScale(0.82, 0.69)
 	body.ZIndex = 4
 	pad(body, SP.sm)
 	if (props.bodyLayout or "list") == "list" then
@@ -1655,7 +1654,7 @@ function Components.Window(props: WindowProps): Window
 		window.requestClose()
 	end)
 	close.root.AnchorPoint = Vector2.new(0.5, 0.5)
-	close.root.Position = UDim2.fromScale(0.91, 0.1)
+	close.root.Position = if tall then UDim2.fromScale(0.88, 0.075) else UDim2.fromScale(0.91, 0.1)
 	close.root.ZIndex = 30
 	close.root.Parent = panel
 

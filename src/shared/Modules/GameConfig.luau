@@ -39,12 +39,12 @@ local GameConfig = {
 
 	-- Server / Plaza layout
 	MaxPlots = 8,
-	FloorHeight = 20.5, -- the plot template's elevator shaft is this tall, so stacked floors line up
 	CasesPerFloor = 12, -- pads on the plot template; floor 1 has them all, ExpandBase adds the rest one by one
 
 	-- Economy baselines
 	StartingCash = 0,
 	StartingTokens = 5,
+	SkipAllTokenCost = 1, -- temporary price per batch during testing
 
 	-- Display case scaling
 	BaseCaseUpgradeCost = 40,
@@ -146,6 +146,12 @@ local GameConfig = {
 		ChuteLocalZ = -2.5,
 		ChuteExclusionRadius = 1.65,
 		GrabRadius = 1.15, -- Tight center-hitbox grab radius
+		GoodGrabRadius = 0.16, -- studs from center, keeps the original voltage odds
+		PerfectGrabRadius = 0.04, -- guaranteed hold
+		OrdinarySlipMultiplier = 1.30,
+		CrowdedDistance = 2.4, -- center-to-center distance in studs
+		CrowdedVoltagePenalty = 2,
+		PrizeZoneScale = 0.85,
 		HitboxSize = 0.55,
 		SwayMaxOffsetStuds = 1.25,
 		SwayAffectsHitbox = true,

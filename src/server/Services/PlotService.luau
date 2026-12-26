@@ -49,6 +49,7 @@ type Labels = {
 }
 
 type Prompts = {
+	SkipAll: ProximityPrompt,
 	Atm: ProximityPrompt,
 	RosterUpgrade: ProximityPrompt,
 	Recover: ProximityPrompt,
@@ -63,6 +64,7 @@ export type PlotRecord = {
 	MachineCF: CFrame, -- machine base on the machine_spawn pad, -Z facing the player
 	HoloSpawn: BasePart,
 	HoloKey: string?,
+	HoloPending: DataService.PendingRoll?,
 	ClawFolder: Folder,
 	HoloFolder: Folder,
 	ShowroomFolder: Folder,
@@ -81,6 +83,7 @@ local HOLO_ALPHA = 0.4
 local Plots: { PlotRecord } = {}
 local PlayerPlotMap: { [Player]: PlotRecord } = {}
 local FloorTemplate: Model? = nil
+local FloorHeight = 0
 local PlazaFolder: Folder? = nil
 local PlotsFolder: Folder? = nil
 local Started = false
@@ -523,12 +526,11 @@ local function buildClosedBoxOnPad(
 			placed = cap
 			boxTop = ArtKit.Place("Capsule_Top", model, boxCF, { Name = "BoxTop", Color = accent })
 		else
-			local rarity = FigureConfig.Rarities[figure.Rarity]
 			placed = makePart({
 				Name = "BoxBody",
 				Size = Vector3.new(2.2, 2.2, 2.2),
 				CFrame = boxCF,
-				Color = if rarity then rarity.Color else accent,
+				Color = accent,
 				CanCollide = false,
 				Parent = model,
 			})
@@ -578,21 +580,23 @@ local function fillPad(
 		pad.Content = nil
 	end
 	if figure then
+		-- Only opened display cases turn; unopened crates keep their existing orientation.
+		local contentCF = if unopened then pad.SlotCF else pad.SlotCF * CFrame.Angles(0, math.pi, 0)
 		local content = if unopened
-			then buildClosedBoxOnPad(pad.SlotCF, figure, tierId)
-			else buildCase(pad.SlotCF, figure, level, tierId)
+			then buildClosedBoxOnPad(contentCF, figure, tierId)
+			else buildCase(contentCF, figure, level, tierId)
 		content:SetAttribute("FloorNumber", floorNumber or 1)
 		content:SetAttribute("CaseIndex", caseIndex or 1)
 		content:SetAttribute("IsUnopenedBox", unopened == true)
 		content:SetAttribute("TierId", tierId)
-		content:SetAttribute("SlotCF", pad.SlotCF)
+		content:SetAttribute("SlotCF", contentCF)
 		content:SetAttribute("FullScale", if unopened then 1.45 else CASE_SCALE)
 		content.Parent = plot.ShowroomFolder
 		pad.Content = content
 		if unopened then
 			pad.Label.Text = "OPENING..."
 			pad.Prompt.ActionText = "Opening..."
-			pad.Prompt.ObjectText = "Unboxing Box"
+			pad.Prompt.ObjectText = "Opening Crate"
 		else
 			local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 			pad.Label.Text = "MANAGE\nLv." .. level
@@ -649,131 +653,65 @@ local function setupElevator(plotModel: Model, root: Instance, floorNumber: numb
 	end
 end
 
--- UPPER FLOORS: every floor above the first is a copy of the template's display area only (deck, walkways, pads and
--- elevator) on support beams, with a ladder up from the floor below. Made once in plot space, then cloned.
-
-local DECK_THICKNESS = 2
-local BEAM_X = 42.5 -- in the strip between the outer walkway and the edge
-local BEAM_Z = { -37, -3, 31.5, 66 } -- between the pads, clear of their buttons
-local LADDER_X = 14.5 -- beside the elevator, swapping sides every floor
-local LADDER_Z = 70
-
--- A part's CFrame relative to origin, and its bounding box corners in that space
-local function localBounds(part: BasePart, origin: CFrame): (CFrame, Vector3, Vector3)
-	local cf = origin:ToObjectSpace(part.CFrame)
-	local r, u, l = cf.XVector, cf.YVector, cf.ZVector
-	local s = part.Size / 2
-	local half = Vector3.new(
-		math.abs(r.X) * s.X + math.abs(u.X) * s.Y + math.abs(l.X) * s.Z,
-		math.abs(r.Y) * s.X + math.abs(u.Y) * s.Y + math.abs(l.Y) * s.Z,
-		math.abs(r.Z) * s.X + math.abs(u.Z) * s.Y + math.abs(l.Z) * s.Z
+-- Use the same origin and pad ordering for both hand-built templates.
+local function templateOrigin(base: Instance, ground: BasePart): CFrame
+	local widest = ground
+	local area = 0
+	for _, part in base:GetDescendants() do
+		if part:IsA("BasePart") and part.Name == "plotbase" and part.Size.X * part.Size.Z > area then
+			widest = part
+			area = part.Size.X * part.Size.Z
+		end
+	end
+	assert(area > 0, "Missing plotbase")
+	return CFrame.lookAlong(
+		Vector3.new(widest.Position.X, ground.Position.Y + ground.Size.Y / 2, widest.Position.Z),
+		-Vector3.xAxis
 	)
-	return cf, cf.Position - half, cf.Position + half
 end
 
--- The display deck: the highest of the big "plotbase" plates
-local function findDeck(model: Model, origin: CFrame): BasePart?
-	local best: BasePart? = nil
-	local bestTop = -math.huge
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") and d.Name == "plotbase" and math.min(d.Size.X, d.Size.Z) > 50 then
-			local _, _, max = localBounds(d, origin)
-			if max.Y > bestTop then
-				best, bestTop = d, max.Y
+local function prepareTemplate(master: Model, origin: CFrame)
+	master.WorldPivot = origin
+	local pads: { BasePart } = {}
+	for _, part in master:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			if part.Name == "display_case" then
+				table.insert(pads, part)
 			end
 		end
 	end
-	return best
+	assert(#pads == GameConfig.CasesPerFloor, "Unexpected display slot count")
+	-- Number the pads in pairs from the front of the plot to the elevator
+	table.sort(pads, function(a, b)
+		local pa, pb = origin:PointToObjectSpace(a.Position), origin:PointToObjectSpace(b.Position)
+		if math.abs(pa.Z - pb.Z) > 2 then
+			return pa.Z < pb.Z
+		end
+		return pa.X < pb.X
+	end)
+	for i, pad in pads do
+		pad:SetAttribute("CaseIndex", i)
+	end
 end
 
-local function cloneLocal<T>(source: T & Instance, origin: CFrame): T & Instance
-	local clone = source:Clone()
-	local pieces = clone:GetDescendants()
-	table.insert(pieces, clone)
-	for _, piece in pieces do
-		if piece:IsA("BasePart") then
-			piece.CFrame = origin:ToObjectSpace(piece.CFrame)
-		end
+local function buildFloorTemplate(): Model
+	local source = Workspace:WaitForChild("testnewfloor")
+	local plaza = Workspace:WaitForChild(TEMPLATE_NAME)
+	local base = plaza:WaitForChild("base plot")
+	local origin = templateOrigin(base, plaza:WaitForChild("newbaseplate") :: BasePart)
+	local model = Instance.new("Model")
+	for _, child in source:GetChildren() do
+		child:Clone().Parent = model
 	end
-	return clone
-end
-
-local function buildFloorTemplate(plotModel: Model, origin: CFrame): Model?
-	local deck = findDeck(plotModel, origin)
-	local elevator = plotModel:FindFirstChild("elevator", true)
-	if not deck or not elevator then
-		return nil
-	end
-	local floor = Instance.new("Model")
-	floor.Name = "Floor"
-	floor.WorldPivot = CFrame.identity
-	local _, deckMin, deckMax = localBounds(deck, origin)
-
-	for _, d in plotModel:GetDescendants() do
-		if d:IsA("BasePart") and (d.Name == "plotbase" or d.Name == "path" or d.Name == "pathlight") then
-			local cf, min, max = localBounds(d, origin)
-			-- Only what lies in the display area; the short pieces at its front edge lead to the ATM
-			if min.Z >= deckMin.Z - 1.8 and max.Z > deckMin.Z + 11 then
-				local clone = d:Clone()
-				local thickness = math.min(d.Size.Y, DECK_THICKNESS)
-				clone.Size = Vector3.new(d.Size.X, thickness, d.Size.Z)
-				clone.CFrame = cf * CFrame.new(0, (d.Size.Y - thickness) / 2, 0)
-				if d == deck then
-					clone.Name = "Deck"
-				end
-				clone.Parent = floor
-			end
-		end
-	end
-
-	for caseIndex, part in getPadParts(plotModel) do
-		local clone = cloneLocal(part, origin)
-		-- Upper floors fill up from the elevator end, where players arrive
-		clone:SetAttribute("CaseIndex", GameConfig.CasesPerFloor + 1 - caseIndex)
-		clone.Parent = floor
-	end
-	cloneLocal(elevator, origin).Parent = floor
-
-	-- Beams in the style of the big screen's pillars: grey studs, purple foot and head, lime collar
-	local top = deckMax.Y - DECK_THICKNESS
-	local bottom = deckMax.Y - GameConfig.FloorHeight - 0.6
-	local function beamPiece(x: number, z: number, y0: number, y1: number, width: number, color: string, stud: string)
-		makePart({
-			Name = "support_beam",
-			Size = Vector3.new(width, y1 - y0, width + 1),
-			CFrame = CFrame.new(x, (y0 + y1) / 2, z),
-			Color = Color3.fromHex(color),
-			Material = Enum.Material.Plastic,
-			Parent = floor,
-		}).MaterialVariant =
-			stud
-	end
-	for _, x in { -BEAM_X, BEAM_X } do
-		for _, z in BEAM_Z do
-			beamPiece(x, z, bottom, top, 1.5, "f8f8f8", "studcross")
-			beamPiece(x, z, bottom, bottom + 2.6, 2, "7656a5", "stud")
-			beamPiece(x, z, top - 2.2, top - 1.4, 1.8, "d5ff72", "stud")
-			beamPiece(x, z, top - 1.4, top, 2, "7656a5", "stud")
-		end
-	end
-	-- The deck shades the floor below it
-	for _, z in { -20, 14, 48 } do
-		local lamp = makePart({
-			Name = "ceiling_light",
-			Size = Vector3.new(10, 0.3, 1.2),
-			CFrame = CFrame.new(0, top - 0.15, z),
-			Color = Color3.fromRGB(255, 236, 205),
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-			Parent = floor,
-		})
-		local light = Instance.new("PointLight")
-		light.Range = 48
-		light.Brightness = 1.3
-		light.Color = lamp.Color
-		light.Parent = lamp
-	end
-	return floor
+	-- The template already sits at floor two. Pivot around the corresponding
+	-- elevated plot origin so later copies repeat the same vertical offset.
+	local lower = base:FindFirstChild("display_case", true) :: BasePart
+	local upper = model:FindFirstChild("display_case", true) :: BasePart
+	FloorHeight = upper.Position.Y - lower.Position.Y
+	assert(FloorHeight > 0, "testnewfloor must be above testplaza")
+	prepareTemplate(model, origin * CFrame.new(0, FloorHeight, 0))
+	return model
 end
 
 local function buildFloor(plot: PlotRecord, floorNumber: number, padCount: number): Floor?
@@ -784,42 +722,7 @@ local function buildFloor(plot: PlotRecord, floorNumber: number, padCount: numbe
 	local model = template:Clone()
 	model.Name = "Floor_" .. floorNumber
 
-	-- Cut a hatch in the deck for the ladder coming up from the floor below
-	local side = if floorNumber % 2 == 0 then -1 else 1
-	local deck = model:FindFirstChild("Deck") :: BasePart
-	local _, min, max = localBounds(deck, CFrame.identity)
-	local ladderX = side * LADDER_X
-	-- Open in front and at the sides for the climber's body; closed behind, where they step off
-	local hatchX0, hatchX1 = ladderX - 4, ladderX + 4
-	local hatchZ0, hatchZ1 = LADDER_Z - 5, LADDER_Z + 1
-	local rotation = deck.CFrame.Rotation
-	for _, r in
-		{
-			{ min.X, max.X, min.Z, hatchZ0 },
-			{ min.X, max.X, hatchZ1, max.Z },
-			{ min.X, hatchX0, hatchZ0, hatchZ1 },
-			{ hatchX1, max.X, hatchZ0, hatchZ1 },
-		}
-	do
-		local piece = deck:Clone()
-		local size = rotation:VectorToObjectSpace(Vector3.new(r[2] - r[1], max.Y - min.Y, r[4] - r[3]))
-		piece.Size = Vector3.new(math.abs(size.X), math.abs(size.Y), math.abs(size.Z))
-		piece.CFrame = CFrame.new((r[1] + r[2]) / 2, (min.Y + max.Y) / 2, (r[3] + r[4]) / 2) * rotation
-		piece.Parent = model
-	end
-	deck:Destroy()
-
-	-- Truss heights come in steps of 2, so the foot sinks into the deck below
-	local height = math.ceil(GameConfig.FloorHeight / 2) * 2
-	local ladder = Instance.new("TrussPart")
-	ladder.Name = "Ladder"
-	ladder.Anchored = true
-	ladder.Size = Vector3.new(2, height, 2)
-	ladder.CFrame = CFrame.new(ladderX, max.Y - height / 2, LADDER_Z)
-	ladder.Color = Color3.fromHex("d5ff72")
-	ladder.Parent = model
-
-	model:PivotTo(plot.Origin * CFrame.new(0, (floorNumber - 1) * GameConfig.FloorHeight, 0))
+	model:PivotTo(plot.Origin * CFrame.new(0, (floorNumber - 1) * FloorHeight, 0))
 
 	local pads: { Pad } = {}
 	for caseIndex, part in getPadParts(model) do
@@ -855,10 +758,11 @@ local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
 	local key = if pending
 		then ("%s|%s|%s"):format(pending.PoolId, pending.SubRosterId or "", pending.TierId)
 		else "none"
-	if plot.HoloKey == key then
+	if plot.HoloKey == key and plot.HoloPending == pending then
 		return
 	end
 	plot.HoloKey = key
+	plot.HoloPending = pending
 	plot.HoloFolder:ClearAllChildren()
 	plot.Prompts.Build.Enabled = pending ~= nil
 	if not pending then
@@ -1006,7 +910,7 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 			fillPad(
 				plot,
 				pad,
-				if item then FigureConfig.GetById(item.FigureId) else nil,
+				if item and item.FigureId then FigureConfig.GetById(item.FigureId) else nil,
 				math.max(1, levels[tostring(caseIndex)] or 1),
 				if item then item.Unopened == true else false,
 				floorNumber,
@@ -1111,6 +1015,7 @@ local function adoptPlot(model: Model): PlotRecord?
 			"machineinfo_screen",
 			"atm_screenbutton",
 			"roll_button",
+			"skipall_button",
 			"rosterupgrade_button",
 			"rosterrecover_button",
 			"holo_spawn",
@@ -1205,9 +1110,21 @@ local function adoptPlot(model: Model): PlotRecord?
 	oddsLabel.Parent = infoLabel.Parent
 	local atmLabel, atmScreen =
 		screenText("atm_screenbutton", outward + up * 0.3, { PixelsPerStud = 120, StrokeThickness = 4 })
+	-- The wide tilted face of this button is its local X face.
+	local rollNormal = parts.roll_button.CFrame.XVector
+	if rollNormal.Y < 0 then
+		rollNormal = -rollNormal
+	end
 	local rollLabel, rollScreen =
-		screenText("roll_button", inward + up * 0.5, { PixelsPerStud = 80, StrokeThickness = 6 })
+		screenText("roll_button", rollNormal, { PixelsPerStud = 80, StrokeThickness = 6 })
 	rollLabel.Text = "ROLL"
+	local skipLabel, skipScreen =
+		screenText("skipall_button", outward + up * 0.5, { PixelsPerStud = 80, StrokeThickness = 5 })
+	skipLabel.Text = "SKIP ALL"
+	local skipPrompt =
+		makePrompt(model, skipScreen, "SkipAllPrompt", "Skip All", ("%d Token"):format(GameConfig.SkipAllTokenCost))
+	skipPrompt.UIOffset = Vector2.new(0, -64)
+	skipPrompt.ClickablePrompt = true
 
 	local atmPrompt = makePrompt(model, atmScreen, "AtmPrompt", "Withdraw Cash", "ATM")
 	atmPrompt.UIOffset = Vector2.new(0, -40)
@@ -1216,15 +1133,17 @@ local function adoptPlot(model: Model): PlotRecord?
 	figuresPrompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	figuresPrompt.UIOffset = Vector2.new(0, 40)
 	-- Roll button is clickable only (no E ProximityPrompt)
-	local function addRollClick(target: BasePart)
+	local function addClick(target: BasePart, name: string)
 		local cd = Instance.new("ClickDetector")
-		cd.Name = "RollClick"
-		cd.MaxActivationDistance = 14
+		cd.Name = name
+		cd.MaxActivationDistance = if name == "SkipAllClick" then skipPrompt.MaxActivationDistance else 14
 		cd:SetAttribute("OwnerUserId", model:GetAttribute("OwnerUserId"))
 		cd.Parent = target
 	end
-	addRollClick(rollScreen)
-	addRollClick(parts.roll_button)
+	addClick(rollScreen, "RollClick")
+	addClick(parts.roll_button, "RollClick")
+	addClick(skipScreen, "SkipAllClick")
+	addClick(parts.skipall_button, "SkipAllClick")
 	local upgradePrompt = makePrompt(model, parts.rosterupgrade_button, "RosterUpgradePrompt", "Unlock", "Roster")
 	upgradePrompt.HoldDuration = 0.4
 	local recoverPrompt = makePrompt(model, parts.rosterrecover_button, "RecoverPrompt", "Recover", "Machine")
@@ -1245,6 +1164,7 @@ local function adoptPlot(model: Model): PlotRecord?
 		MachineCF = machineCF,
 		HoloSpawn = parts.holo_spawn,
 		HoloKey = nil,
+		HoloPending = nil,
 		ClawFolder = newFolder("ClawMachine"),
 		HoloFolder = newFolder("HologramPreview"),
 		ShowroomFolder = newFolder("Showroom"),
@@ -1263,6 +1183,7 @@ local function adoptPlot(model: Model): PlotRecord?
 			Holo = billboard(parts.holo_spawn, "\n\n", 7),
 		},
 		Prompts = {
+			SkipAll = skipPrompt,
 			Atm = atmPrompt,
 			RosterUpgrade = upgradePrompt,
 			Recover = recoverPrompt,
@@ -1282,7 +1203,7 @@ end
 
 -- In front of a floor's elevator doors, looking out over the displays
 function PlotService.GetElevatorCFrame(plot: PlotRecord, floorNumber: number): CFrame
-	return plot.Origin * CFrame.new(0, 5 + (floorNumber - 1) * GameConfig.FloorHeight, 57)
+	return plot.Origin * CFrame.new(0, 5 + (floorNumber - 1) * FloorHeight, 57)
 end
 
 -- Gives the player a plot the moment they join. Their data fills it in (Sync) as soon as it has loaded.
@@ -1345,35 +1266,11 @@ function PlotService.BuildMap(rebuildPlaza: boolean?)
 	local master = Instance.new("Model")
 	basePlot:Clone().Parent = master
 	roller:Clone().Parent = master
-	-- The template's front (big screen) faces world -X; its widest plate is its footprint
-	local widest: BasePart = ground
-	local widestArea = 0
-	local pads: { BasePart } = {}
-	for _, d in master:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-			if d.Name == "plotbase" and d.Size.X * d.Size.Z > widestArea then
-				widest, widestArea = d, d.Size.X * d.Size.Z
-			elseif d.Name == "display_case" then
-				table.insert(pads, d)
-			end
-		end
-	end
-	local groundY = ground.Position.Y + ground.Size.Y / 2
-	local origin = CFrame.lookAlong(Vector3.new(widest.Position.X, groundY, widest.Position.Z), -Vector3.xAxis)
-	master.WorldPivot = origin
-
-	-- Number the pads in pairs from the front of the plot to the elevator
-	table.sort(pads, function(a, b)
-		local pa, pb = origin:PointToObjectSpace(a.Position), origin:PointToObjectSpace(b.Position)
-		if math.abs(pa.Z - pb.Z) > 2 then
-			return pa.Z < pb.Z
-		end
-		return pa.X < pb.X
-	end)
-	for i, pad in pads do
-		pad:SetAttribute("CaseIndex", i)
-	end
+	local skip = template:FindFirstChild("skipall")
+	assert(skip and skip:FindFirstChild("skipall_button", true), "Missing testplaza.skipall button")
+	skip:Clone().Parent = master
+	local origin = templateOrigin(basePlot, ground)
+	prepareTemplate(master, origin)
 
 	local machinePad = master:FindFirstChild("machine_spawn", true) :: BasePart
 	local padTop = origin:PointToObjectSpace(machinePad.Position + Vector3.yAxis * machinePad.Size.Y / 2)
@@ -1413,13 +1310,10 @@ function PlotService.Start()
 		warn("[PlotService] The map is missing from Workspace (Plaza / Plots). Rebuild it with PlotService.BuildMap.")
 	end
 	if plotsFolder and plotsFolder:IsA("Folder") then
+		FloorTemplate = buildFloorTemplate()
 		PlotsFolder = plotsFolder
 		for _, model in plotsFolder:GetChildren() do
 			if model:IsA("Model") then
-				local origin = model:GetAttribute("Origin")
-				if not FloorTemplate and typeof(origin) == "CFrame" then
-					FloorTemplate = buildFloorTemplate(model, origin) -- before adoptPlot adds screens and prompts
-				end
 				local record = adoptPlot(model)
 				if record then
 					setOwner(record, nil)

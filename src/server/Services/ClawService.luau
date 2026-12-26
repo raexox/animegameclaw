@@ -252,7 +252,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		local chute = BuildKit.part(
 			plot.ClawFolder,
 			"DepositChute",
-			Vector3.new(2.2, 0.35, 2.2),
+			Vector3.new(2.2 * ClawCfg.PrizeZoneScale, 0.35, 2.2 * ClawCfg.PrizeZoneScale),
 			chuteCF,
 			Color3.fromRGB(16, 18, 30),
 			{ Collide = false }
@@ -260,7 +260,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		local rim = BuildKit.part(
 			chute,
 			"ChuteRim",
-			Vector3.new(2.48, 0.22, 2.48),
+			Vector3.new(2.48 * ClawCfg.PrizeZoneScale, 0.22, 2.48 * ClawCfg.PrizeZoneScale),
 			chuteCF * CFrame.new(0, 0.14, 0),
 			BuildKit.Palette.Gold,
 			{ Collide = false }
@@ -271,7 +271,7 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		local innerWell = BuildKit.part(
 			chute,
 			"ChuteWell",
-			Vector3.new(1.85, 0.16, 1.85),
+			Vector3.new(1.85 * ClawCfg.PrizeZoneScale, 0.16, 1.85 * ClawCfg.PrizeZoneScale),
 			chuteCF * CFrame.new(0, 0.2, 0),
 			Color3.fromRGB(6, 7, 16),
 			{ Collide = false }
@@ -397,19 +397,6 @@ function ClawService.RespawnBoxes(player: Player)
 	SpawnedBoxes[player] = list
 end
 
-local function rollFigureFromMachine(machine: DataService.MachineState): FigureConfig.FigureDefinition
-	local odds = FigureConfig.GetOddsTable(machine.PoolId, machine.SubRosterId, machine.TierId, 1.0)
-	local r = rng:NextNumber(0, 1)
-	local cumulative = 0
-	for _, entry in odds do
-		cumulative += entry.Chance
-		if r <= cumulative then
-			return entry.Figure
-		end
-	end
-	return odds[#odds].Figure
-end
-
 local function rollHiddenVoltage(player: Player, tierId: string): number
 	local vMin = ClawCfg.VoltageMin
 	local vMax = ClawCfg.VoltageMax
@@ -445,12 +432,34 @@ local function rollHiddenVoltage(player: Player, tierId: string): number
 	return peak
 end
 
-local function computeVoltageDropChance(voltage: number): number
+local function gradeGrab(distanceSq: number): string
+	if distanceSq <= ClawCfg.PerfectGrabRadius ^ 2 then
+		return "Perfect"
+	elseif distanceSq <= ClawCfg.GoodGrabRadius ^ 2 then
+		return "Good"
+	end
+	return "Ordinary"
+end
+
+local function isCrowded(target: SpawnedBox, boxes: { SpawnedBox }): boolean
+	for _, other in boxes do
+		if
+			other ~= target
+			and (target.LocalX - other.LocalX) ^ 2 + (target.LocalZ - other.LocalZ) ^ 2 <= ClawCfg.CrowdedDistance ^ 2
+		then
+			return true
+		end
+	end
+	return false
+end
+
+local function computeVoltageDropChance(voltage: number, quality: string?): number
 	-- Linear slope from (VoltageRef=13, 0.30) to (VoltageMax=20, 0.10)
 	local refSpan = math.max(1, ClawCfg.VoltageMax - ClawCfg.VoltageRef)
 	local slope = (ClawCfg.DropChanceAtRef - ClawCfg.DropChanceAtMax) / refSpan
 	local chance = ClawCfg.DropChanceAtMax + ((ClawCfg.VoltageMax - voltage) * slope)
-	return math.clamp(chance, 0.05, 0.9)
+	local multiplier = if quality == "Ordinary" then ClawCfg.OrdinarySlipMultiplier else 1
+	return math.clamp(chance * multiplier, 0.05, 0.9)
 end
 
 local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, swayOffsetXRaw: any, swayOffsetZRaw: any)
@@ -521,10 +530,17 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	end
 
 	local hit = false
+	local grabQuality: string? = nil
 	local grabbedBox: SpawnedBox? = nil
 	if closestIdx and math.sqrt(closestDistSq) <= GRAB_RADIUS then
 		hit = true
 		grabbedBox = boxes[closestIdx]
+		-- Grade the visible dots before rail clamping. A crate's mesh center can
+		-- differ from its hanging pivot, even when it is resting on the bed.
+		local center = plot.MachineCF:PointToObjectSpace(grabbedBox.Part.Position)
+		local dx = aimLocalX + swayX - center.X
+		local dz = aimLocalZ + swayZ - center.Z
+		grabQuality = gradeGrab(dx * dx + dz * dz)
 	end
 
 	-- Tutorial drops never consume tries; tries begin counting after the first confirmed grab
@@ -551,12 +567,16 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	local landLocalX: number? = nil
 	local landLocalZ: number? = nil
 
-	-- Hidden claw voltage roll (tutorial grab is guaranteed to hold once grabbed)
-	if hit and not wasTutorial then
+	-- Guaranteed holds bypass both the slip roll and the chute bounce.
+	if hit and not wasTutorial and grabQuality ~= "Perfect" then
 		local voltage = rollHiddenVoltage(player, machine.TierId)
-		local dropChance = computeVoltageDropChance(voltage)
-		if rng:NextNumber(0, 1) < dropChance then
-			local maxDropWindow = returnDuration * ClawCfg.DropWindowMultiplier
+		if grabbedBox and isCrowded(grabbedBox, boxes) then
+			voltage -= ClawCfg.CrowdedVoltagePenalty
+		end
+		local forcedSlip = voltage < 1
+		local dropChance = if forcedSlip then 1 else computeVoltageDropChance(voltage, grabQuality)
+		if forcedSlip or rng:NextNumber(0, 1) < dropChance then
+			local maxDropWindow = returnDuration * (if forcedSlip then 1 else ClawCfg.DropWindowMultiplier)
 			local dropAtTime = rng:NextNumber(0.08, maxDropWindow)
 			-- If the random release time is after deposit, forget the drop attempt
 			if dropAtTime <= returnDuration then
@@ -569,12 +589,12 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 
 				local cdx = lx - CHUTE_LOCAL_X
 				local cdz = lz - CHUTE_LOCAL_Z
-				local depositHalf = ClawCfg.ChuteDepositHalfSize or 1.55
+				local depositHalf = ClawCfg.ChuteDepositHalfSize * ClawCfg.PrizeZoneScale
 				-- Guaranteed deposit if the slipped box/crate collides with the deposit point
 				if
 					(math.abs(cdx) <= depositHalf and math.abs(cdz) <= depositHalf)
 					or (
-						math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius
+						math.sqrt((cdx * cdx) + (cdz * cdz)) <= ClawCfg.ChuteBounceRadius * ClawCfg.PrizeZoneScale
 						and rng:NextNumber(0, 1) < ClawCfg.ChuteBounceChance
 					)
 				then
@@ -586,10 +606,8 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		end
 	end
 
-	local awardedFigure: FigureConfig.FigureDefinition? = nil
 	local newInstanceId: string? = nil
 	local depositRevealDelay: number? = nil
-	local isNewDiscovery = false
 	local grabbedBoxId: string? = nil
 	local baseCF = plot.MachineCF
 
@@ -635,24 +653,16 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 				end
 			end)
 
-			local rolled = rollFigureFromMachine(machine)
-			awardedFigure = rolled
 			local instanceId = "fig_" .. HttpService:GenerateGUID(false):sub(1, 10)
 			newInstanceId = instanceId
 			data.Inventory[instanceId] = {
 				InstanceId = instanceId,
-				FigureId = rolled.Id,
 				ObtainedAt = os.time(),
 				Unopened = true,
 				PoolId = machine.PoolId,
 				SubRosterId = machine.SubRosterId,
 				TierId = machine.TierId,
 			}
-			if not data.DiscoveredFigures[rolled.Id] then
-				data.DiscoveredFigures[rolled.Id] = true
-				data.Tokens += GameConfig.IndexDiscoverTokens -- Index reward for a first find
-				isNewDiscovery = true
-			end
 		end
 	else
 		MissStreak[player] = (MissStreak[player] or 0) + 1
@@ -667,6 +677,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	return {
 		Ok = true,
 		Hit = hit,
+		GrabQuality = grabQuality,
 		SlippedEarly = slippedEarly,
 		ChuteBounceWin = chuteBounceWin,
 		WasTutorial = wasTutorial,
@@ -677,10 +688,10 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		SlipFraction = slipFraction,
 		LandLocalX = landLocalX,
 		LandLocalZ = landLocalZ,
-		FigureId = if awardedFigure then awardedFigure.Id else nil,
+		PoolId = machine.PoolId,
+		SubRosterId = machine.SubRosterId,
 		InstanceId = newInstanceId,
 		TierId = machine.TierId,
-		IsNewDiscovery = isNewDiscovery,
 		BoxesRemaining = machine.BoxesRemaining,
 		TriesRemaining = machine.TriesRemaining,
 	}
@@ -744,14 +755,19 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 		return { Ok = false, Error = "Remove this figure from its display case before selling." }
 	end
 
-	local fig = FigureConfig.GetById(item.FigureId)
-	if not fig then
-		return { Ok = false, Error = "Unknown figure definition." }
+	local crate = Shared.CrateConfig.Get(item)
+	local fig = if item.FigureId then FigureConfig.GetById(item.FigureId) else nil
+	local sellValue, displayName
+	if crate then
+		sellValue, displayName = crate.SellValue, crate.Name
+	elseif fig and not item.Unopened then
+		local tierId = MachineConfig.NormalizeTierId(item.TierId)
+		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
+		sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
+		displayName = tierPrefix .. fig.DisplayName
+	else
+		return { Ok = false, Error = "Unknown inventory item." }
 	end
-
-	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, item.TierId)
-	local tierId = MachineConfig.NormalizeTierId(item.TierId)
-	local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 	data.Inventory[instanceId] = nil
 	data.Cash += sellValue
 	data.TotalCashEarned += sellValue
@@ -761,9 +777,9 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 	return {
 		Ok = true,
 		SoldFor = sellValue,
-		DisplayName = fig.DisplayName,
+		DisplayName = displayName,
 		NewCash = data.Cash,
-		Message = ("Sold %s%s for %s!"):format(tierPrefix, fig.DisplayName, Format.Cash(sellValue)),
+		Message = ("Sold %s for %s!"):format(displayName, Format.Cash(sellValue)),
 	}
 end
 

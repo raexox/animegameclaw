@@ -382,7 +382,11 @@ local function ensureAimVisuals(plot: Model, baseCF: CFrame)
 
 	local reticle, reticleGui = SoundJuiceController.MakeFloorDecal("AimReticle", RETICLE_SIZE, folder)
 	local ring, ringStroke = SoundJuiceController.Circle(reticleGui, RING_R * 2 / RETICLE_SIZE, COLOR_AIM, 1, 5)
+	if ringStroke then
+		ringStroke.Transparency = 0.25
+	end
 	local dot = SoundJuiceController.Circle(reticleGui, 0.16 / RETICLE_SIZE, COLOR_AIM, 0, 0)
+	dot.BackgroundTransparency = 0.25
 	local ticks = {}
 	for i = 1, 4 do
 		local t = Instance.new("Frame")
@@ -390,6 +394,7 @@ local function ensureAimVisuals(plot: Model, baseCF: CFrame)
 		t.AnchorPoint = Vector2.new(0.5, 0.5)
 		t.Size = UDim2.fromScale(0.09 / RETICLE_SIZE, 0.34 / RETICLE_SIZE)
 		t.BackgroundColor3 = COLOR_AIM
+		t.BackgroundTransparency = 0.25
 		t.BorderSizePixel = 0
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(0.5, 0)
@@ -455,24 +460,40 @@ local function ensureAimVisuals(plot: Model, baseCF: CFrame)
 	}
 end
 
-local function isHeadOverAnyBox(plot: Model, baseCF: CFrame, headX: number, headZ: number): boolean
+local function getAimTarget(plot: Model, baseCF: CFrame, headX: number, headZ: number): (boolean, boolean)
 	local clawFolder = plot:FindFirstChild("ClawMachine")
 	local boxesFolder = if clawFolder then clawFolder:FindFirstChild("Boxes") else nil
 	if not boxesFolder then
-		return false
+		return false, false
 	end
-	local headWorld = baseCF * CFrame.new(headX, CABINET_FLOOR_Y, headZ)
+	local targetX = math.clamp(headX, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
+	local targetZ = math.clamp(headZ, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
 	local radiusSq = ClawCfg.GrabRadius * ClawCfg.GrabRadius
+	local nearest: BasePart? = nil
 	for _, child in boxesFolder:GetChildren() do
 		if child:IsA("BasePart") then
-			local dx = headWorld.Position.X - child.Position.X
-			local dz = headWorld.Position.Z - child.Position.Z
-			if (dx * dx) + (dz * dz) <= radiusSq then
-				return true
+			local localPos = baseCF:PointToObjectSpace(child:GetPivot().Position)
+			local dx, dz = targetX - localPos.X, targetZ - localPos.Z
+			local distanceSq = dx * dx + dz * dz
+			if distanceSq <= radiusSq then
+				nearest = child
+				radiusSq = distanceSq
 			end
 		end
 	end
-	return false
+	if not nearest then
+		return false, false
+	end
+	local pos = baseCF:PointToObjectSpace(nearest:GetPivot().Position)
+	for _, child in boxesFolder:GetChildren() do
+		if child ~= nearest and child:IsA("BasePart") then
+			local other = baseCF:PointToObjectSpace(child:GetPivot().Position)
+			if (pos.X - other.X) ^ 2 + (pos.Z - other.Z) ^ 2 <= ClawCfg.CrowdedDistance ^ 2 then
+				return true, true
+			end
+		end
+	end
+	return true, false
 end
 
 local function setClawLightColor(color: Color3)
@@ -497,7 +518,13 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 	-- Decals sit just above the prize bed (bed top is local y 4.25)
 	local floorY = CABINET_FLOOR_Y - 0.66
 	local showAim = mode == "aim"
-	local locked = showAim and isHeadOverAnyBox(plot, baseCF, headX, headZ)
+	local locked, crowded = false, false
+	if showAim then
+		locked, crowded = getAimTarget(plot, baseCF, headX, headZ)
+	end
+	if View then
+		View.Crowded.Visible = crowded
+	end
 	if locked and not WasLocked then
 		SoundJuiceController.SpawnRing(
 			(baseCF * CFrame.new(headX, floorY + 0.03, headZ)).Position,
@@ -509,7 +536,7 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 	end
 	WasLocked = locked
 	LockBlend += ((if locked then 1 else 0) - LockBlend) * math.min(1, dt * 14)
-	local color = COLOR_AIM:Lerp(COLOR_LOCK, LockBlend)
+	local color = COLOR_AIM:Lerp(if crowded then COLOR_GOLD else COLOR_LOCK, LockBlend)
 
 	-- Shadow grows smaller and darker as the claw nears the bed
 	local height = math.max(0, headY - CABINET_FLOOR_Y)
@@ -519,7 +546,8 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 		aim.Shadow.CFrame = baseCF * CFrame.new(headX, floorY, headZ)
 		local d = math.clamp((1.1 + height * 0.2) / SHADOW_SIZE, 0.2, 1)
 		aim.ShadowDisc.Size = UDim2.fromScale(d, d)
-		aim.ShadowDisc.BackgroundTransparency = 0.45 + math.clamp(height / 4.3, 0, 1) * 0.3
+		local shadowTransparency = 0.45 + math.clamp(height / 4.3, 0, 1) * 0.3
+		aim.ShadowDisc.BackgroundTransparency = 1 - (1 - shadowTransparency) * 0.75
 	end
 
 	if showAim then
@@ -549,7 +577,7 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 		if showAim and len > 0.3 then
 			local frac = ((i - 1) / GUIDE_DOTS + now * 0.9) % 1
 			g.Color = color
-			g.Transparency = 0.1 + frac * 0.75
+			g.Transparency = 1 - (1 - (0.35 + frac * 0.55)) * 0.75
 			g.CFrame = baseCF * CFrame.new(headX, topY - frac * len, headZ)
 		else
 			g.CFrame = HIDDEN_CF
@@ -558,11 +586,13 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 
 	-- Chute beacon: breathing ring + repeating radar ping
 	aim.Beacon.CFrame = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.3, CHUTE_LOCAL_Z)
-	aim.BeaconStroke.Transparency = 0.15 + (math.sin(now * 4.2) * 0.5 + 0.5) * 0.3
+	local beaconTransparency = 0.15 + (math.sin(now * 4.2) * 0.5 + 0.5) * 0.3
+	aim.BeaconStroke.Transparency = 1 - (1 - beaconTransparency) * 0.75
 	local p = (now * 0.8) % 1
 	local ps = (2.4 + p * 1.9) / BEACON_SIZE
 	aim.Ping.Size = UDim2.fromScale(ps, ps)
-	aim.PingStroke.Transparency = 0.25 + p * 0.75
+	local pingTransparency = 0.25 + p * 0.75
+	aim.PingStroke.Transparency = 1 - (1 - pingTransparency) * 0.75
 
 	if aim.Light and showAim then
 		aim.Light.Color = color
@@ -1026,6 +1056,7 @@ local function animateClawDrop(
 	targetX: number,
 	targetZ: number,
 	grabbedBoxId: string?,
+	grabQuality: string?,
 	returnDuration: number,
 	slippedEarly: boolean,
 	chuteBounceWin: boolean,
@@ -1093,6 +1124,13 @@ local function animateClawDrop(
 	end)
 
 	-- Impact feedback: claw bites the capsule (or snaps shut on nothing)
+	if OnToast then
+		if grabQuality == "Perfect" then
+			OnToast("Perfect Grab!", COLOR_GOLD)
+		elseif grabQuality == "Good" then
+			OnToast("Good Grab!", COLOR_LOCK)
+		end
+	end
 	local carryCF: CFrame? = nil
 	if baseCF then
 		local grabWorldPos = (baseCF * CFrame.new(targetX, CABINET_FLOOR_Y - 0.1, targetZ)).Position
@@ -1333,6 +1371,7 @@ local function triggerDrop()
 		tonumber(res.TargetLocalX) or (AimX * BOX_AREA_HALF_X),
 		tonumber(res.TargetLocalZ) or (AimZ * BOX_AREA_HALF_Z),
 		res.GrabbedBoxId,
+		res.GrabQuality,
 		tonumber(res.ReturnDuration) or ClawCfg.ReturnCarryDuration,
 		slippedEarly,
 		chuteBounceWin,
@@ -1341,20 +1380,14 @@ local function triggerDrop()
 		tonumber(res.LandLocalZ)
 	)
 
-	if res.Hit and not slippedEarly and res.FigureId then
-		local fig = FigureConfig.GetById(tostring(res.FigureId))
-		if fig then
-			local rarity = FigureConfig.Rarities[fig.Rarity]
-			local rosterName = MachineConfig.GetMachineDisplayName(fig.PoolId, fig.SubRosterId)
-			local msg = if chuteBounceWin
-				then ("Lucky bounce! %s %s Box added to hotbar!"):format(rarity.DisplayName, rosterName)
-				else ("%s %s Box added to hotbar! Place it on a display slot."):format(
-					rarity.DisplayName,
-					rosterName
-				)
-			if OnToast then
-				OnToast(msg, rarity.Color)
-			end
+	if res.Hit and not slippedEarly and res.InstanceId then
+		local tierId = MachineConfig.NormalizeTierId(res.TierId)
+		local name = MachineConfig.GetMachineDisplayName(res.PoolId, res.SubRosterId, tierId)
+		local msg = if chuteBounceWin
+			then ("Lucky bounce! %s Crate added to hotbar!"):format(name)
+			else ("%s Crate added to hotbar! Place it on a display slot."):format(name)
+		if OnToast then
+			OnToast(msg, MachineConfig.Tiers[tierId].PrimaryColor)
 		end
 	elseif slippedEarly then
 		if OnToast then

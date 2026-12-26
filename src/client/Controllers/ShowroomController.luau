@@ -14,6 +14,7 @@ local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
+local C = require(UI:WaitForChild("FwjelaaUIComponents"))
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
 local ShowroomView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShowroomView"))
@@ -84,8 +85,12 @@ local function refreshCase()
 	view.Level.Text = "LV." .. level
 
 	local placedEntry = placedId and inv[placedId]
-	local placedFig = placedEntry and FigureConfig.GetById(placedEntry.FigureId)
-	if placedFig then
+	local opening = placedEntry and Shared.CrateConfig.Get(placedEntry)
+	local placedFig = if placedEntry and not opening then FigureConfig.GetById(placedEntry.FigureId) else nil
+	if opening then
+		view.Name.Text = opening.Name
+		view.Income.Text = "Opening..."
+	elseif placedFig then
 		local tierId = MachineConfig.NormalizeTierId(placedEntry.TierId)
 		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
 		local rate = math.floor(
@@ -124,7 +129,12 @@ local function refreshCase()
 	local spare: { { Id: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
 	for instId, entry in inv do
 		local id = tostring(instId)
-		if type(entry) == "table" and type(entry.FigureId) == "string" and not isPlacedAnywhere(data, id) then
+		if
+			type(entry) == "table"
+			and not entry.Unopened
+			and type(entry.FigureId) == "string"
+			and not isPlacedAnywhere(data, id)
+		then
 			local fig = FigureConfig.GetById(entry.FigureId)
 			if fig then
 				table.insert(spare, {
@@ -146,27 +156,38 @@ local function refreshCase()
 		end
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
-	view.Empty.Visible = #spare == 0
-	for i, item in spare do
-		local button = ShowroomView.pickerRow(view.Picker, i, item.Fig, item.TierId)
-		if i == 1 and not placedFig then
+	local function wirePlace(button: C.Button, id: string, first: boolean)
+		if first and not placedFig then
 			button.setRole("go")
 		end
+		button.setEnabled(not opening)
 		button.setCallback(function()
 			button.setEnabled(false)
 			if
 				not call(
 					Remotes.FunctionNames.PlaceFigure,
-					"Placed figure!",
-					"Could not place figure.",
+					"Placed!",
+					"Could not place item.",
 					ActiveFloor,
 					ActiveCase,
-					item.Id
+					id
 				)
 			then
 				button.setEnabled(true)
 			end
 		end)
+	end
+	local order = 0
+	for _, stack in Shared.CrateConfig.Stacks(data) do
+		if not stack.Placed then
+			order += 1
+			wirePlace(ShowroomView.crateRow(view.Picker, order, stack), stack.Id, order == 1)
+		end
+	end
+	view.Empty.Visible = #spare == 0 and order == 0
+	for i, item in spare do
+		local button = ShowroomView.pickerRow(view.Picker, order + i, item.Fig, item.TierId)
+		wirePlace(button, item.Id, order + i == 1)
 	end
 end
 
@@ -271,8 +292,8 @@ function ShowroomController.Start()
 				if type(instId) == "string" and instId ~= "" then
 					call(
 						Remotes.FunctionNames.PlaceFigure,
-						"Box placed! Opening soon...",
-						"Could not place box.",
+						"Crate placed! Opening soon...",
+						"Could not place crate.",
 						floorNum,
 						caseIdx,
 						instId

@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
+local CrateConfig = Shared.CrateConfig
 local Format = Shared.Format
 local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
@@ -86,6 +87,38 @@ function FiguresView.card(
 	})
 	C.Text("small", Format.CashPerSec(income), {
 		color = Theme.Roles.go.top,
+		size = UDim2.new(1, 0, 0, 22),
+		layoutOrder = 3,
+		parent = card.content,
+	})
+	return C.Button({
+		text = "",
+		role = "neutral",
+		size = UDim2.fromOffset(172, 48),
+		layoutOrder = 4,
+		parent = card.content,
+	})
+end
+
+function FiguresView.crateCard(parent: Instance, order: number, stack: CrateConfig.Stack): C.Button
+	local crate = stack.Crate
+	local tier = MachineConfig.Tiers[crate.TierId]
+	local card = C.Card({
+		name = "Crate_" .. order,
+		size = UDim2.fromOffset(CARD.X, CARD.Y),
+		featured = crate.TierId ~= "Normal",
+		layoutOrder = order,
+		parent = parent,
+	})
+	C.Pill(tier.DisplayName:upper(), { layoutOrder = 1, parent = card.content })
+	C.Text("title", crate.RosterName .. " Crate", {
+		color = tier.PrimaryColor,
+		size = UDim2.new(1, 0, 0, 56),
+		wrap = true,
+		layoutOrder = 2,
+		parent = card.content,
+	})
+	C.Text("small", if stack.Placed then "Opening..." else "x" .. stack.Count, {
 		size = UDim2.new(1, 0, 0, 22),
 		layoutOrder = 3,
 		parent = card.content,

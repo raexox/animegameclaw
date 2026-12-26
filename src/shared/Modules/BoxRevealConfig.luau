@@ -12,7 +12,6 @@ local BoxRevealConfig = {
 	Tool = {
 		AutoEquipOnWin = false, -- true = immediately hold the box; false = put it in your hotbar/inventory
 		ToolScale = 0.85, -- visual scale multiplier for the held box model
-		ShowRarity = true,
 		ShowRoster = true,
 		ShowCost = true,
 		BillboardOffsetY = 1.65, -- studs above the held box

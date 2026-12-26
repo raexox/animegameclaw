@@ -92,6 +92,11 @@ function ArtKit.Load()
 	while pending > 0 do
 		task.wait()
 	end
+	-- The replacement image is baked for the existing pirate cabinet body's UVs.
+	local pirateBody = Templates.Op_CabBody
+	if pirateBody then
+		pirateBody.TextureID = "rbxassetid://103628199965800"
+	end
 	-- The original tier uploads share the normal crate's UVs, but their mesh lacks the floor.
 	-- Reuse the closed geometry with each tier's own texture until those assets are re-exported.
 	local closedCrate = Templates.Op_Crate

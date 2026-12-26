@@ -56,13 +56,7 @@ local function isInstancePlaced(data: { [string]: any }, instanceId: string): bo
 	return false
 end
 
-local function wireAction(
-	button: C.Button,
-	instanceId: string,
-	fig: FigureConfig.FigureDefinition,
-	placed: boolean,
-	tierId: MachineConfig.TierId
-)
+local function wireAction(button: C.Button, instanceId: string, sellValue: number, placed: boolean)
 	if placed then
 		button.setRole("done")
 		button.setText("PLACED")
@@ -77,7 +71,6 @@ local function wireAction(
 			end
 		end)
 	else
-		local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
 		local sellText = "SELL " .. Format.Cash(sellValue)
 		button.setText(sellText)
 		button.setCallback(function()
@@ -111,7 +104,7 @@ function FiguresController.Refresh()
 
 	local items: { { InstanceId: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
 	for instanceId, entry in data.Inventory or {} do
-		if type(entry) == "table" and type(entry.FigureId) == "string" then
+		if type(entry) == "table" and not entry.Unopened and type(entry.FigureId) == "string" then
 			local fig = FigureConfig.GetById(entry.FigureId)
 			if fig then
 				table.insert(items, {
@@ -136,11 +129,24 @@ function FiguresController.Refresh()
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
 
-	view.Window.setTitle(("My Figures (%d)"):format(#items))
-	view.Empty.Visible = #items == 0
+	local count = #items
+	local order = 0
+	for _, stack in Shared.CrateConfig.Stacks(data) do
+		count += stack.Count
+		order += 1
+		local button = FiguresView.crateCard(view.Grid, order, stack)
+		wireAction(button, stack.Id, stack.Crate.SellValue, stack.Placed)
+	end
+	view.Window.setTitle(("My Figures (%d)"):format(count))
+	view.Empty.Visible = count == 0
 	for idx, item in items do
-		local button = FiguresView.card(view.Grid, idx, item.Fig, item.TierId)
-		wireAction(button, item.InstanceId, item.Fig, isInstancePlaced(data, item.InstanceId), item.TierId)
+		local button = FiguresView.card(view.Grid, order + idx, item.Fig, item.TierId)
+		wireAction(
+			button,
+			item.InstanceId,
+			MachineConfig.GetFigureSellValue(item.Fig.SellValue, item.TierId),
+			isInstancePlaced(data, item.InstanceId)
+		)
 	end
 end
 

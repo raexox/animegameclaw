@@ -16,16 +16,110 @@ local HudView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild(
 local HudController = {}
 
 local View: HudView.Refs? = nil
-local ToastToken = 0
 local LastCash: number? = nil
+local TOAST_LIMIT = 3
+local TOAST_ROW_HEIGHT = 56
+local TOAST_LIFETIME = 2.4
+type ToastEntry = { label: TextLabel, tween: Tween?, textFade: Tween?, strokeFade: Tween?, active: boolean }
+local toasts: { ToastEntry } = {}
+local hudVisible = true
+
+local function moveToast(entry: ToastEntry, y: number, bounce: boolean)
+	if entry.tween then
+		entry.tween:Cancel()
+		entry.tween = nil
+	end
+	local position = UDim2.new(0.5, 0, 0, y)
+	if Theme.isReducedMotion() then
+		entry.label.Position = position
+		return
+	end
+	local tween = TweenService:Create(
+		entry.label,
+		TweenInfo.new(
+			if bounce then 0.34 else 0.24,
+			if bounce then Enum.EasingStyle.Back else Enum.EasingStyle.Quad,
+			if entry.active then Enum.EasingDirection.Out else Enum.EasingDirection.In
+		),
+		{ Position = position }
+	)
+	entry.tween = tween
+	tween:Play()
+end
+
+local function fadeToast(entry: ToastEntry, hide: boolean)
+	if entry.textFade then
+		entry.textFade:Cancel()
+	end
+	if entry.strokeFade then
+		entry.strokeFade:Cancel()
+	end
+	local transparency = if hide then 1 else 0
+	local stroke = entry.label:FindFirstChildOfClass("UIStroke")
+	if Theme.isReducedMotion() then
+		entry.label.TextTransparency = transparency
+		if stroke then
+			stroke.Transparency = transparency
+		end
+		return
+	end
+	local info = TweenInfo.new(if hide then 0.24 else 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	entry.textFade = TweenService:Create(entry.label, info, { TextTransparency = transparency })
+	entry.textFade:Play()
+	if stroke then
+		entry.strokeFade = TweenService:Create(stroke, info, { Transparency = transparency })
+		entry.strokeFade:Play()
+	end
+end
+
+local function layoutToasts(incoming: ToastEntry?)
+	for i, entry in toasts do
+		local row = if hudVisible then TOAST_LIMIT - #toasts + i - 1 else i - 1
+		local y = row * TOAST_ROW_HEIGHT
+		if entry == incoming then
+			entry.label.Position = UDim2.new(0.5, 0, 0, y + 18)
+		end
+		moveToast(entry, y, entry == incoming)
+	end
+end
+
+local function removeToast(entry: ToastEntry)
+	if not entry.active then
+		return
+	end
+	entry.active = false
+	local index = table.find(toasts, entry)
+	if index then
+		table.remove(toasts, index)
+	end
+	if Theme.isReducedMotion() then
+		if entry.tween then
+			entry.tween:Cancel()
+		end
+		entry.label:Destroy()
+		layoutToasts(nil)
+		return
+	end
+	fadeToast(entry, true)
+	moveToast(entry, entry.label.Position.Y.Offset - 20, false)
+	layoutToasts(nil)
+	local tween = entry.tween
+	if tween then
+		tween.Completed:Once(function()
+			entry.label:Destroy()
+		end)
+	end
+end
 
 -- Claw mode hides the whole HUD so nothing covers the cabinet
 function HudController.SetBottomVisible(visible: boolean)
+	hudVisible = visible
 	if View then
 		for _, frame in View.Clusters do
 			frame.Visible = visible
 		end
 	end
+	layoutToasts(nil)
 end
 
 function HudController.SetRewardsBadge(visible: boolean)
@@ -39,34 +133,26 @@ function HudController.ShowToast(text: string, color: Color3?)
 	if not view then
 		return
 	end
-	ToastToken += 1
-	local myToken = ToastToken
-	view.ToastLabel.Text = text
-	view.ToastBar.BackgroundColor3 = color or Theme.Palette.gold
-	view.Toast.Visible = true
-	if not Theme.isReducedMotion() then
-		view.ToastScale.Scale = 0.86
-		TweenService:Create(view.ToastScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Scale = 1,
-		}):Play()
+	if #toasts >= TOAST_LIMIT then
+		removeToast(toasts[1])
 	end
-
-	task.delay(2.4, function()
-		if ToastToken ~= myToken then
-			return
-		end
-		local tween = TweenService:Create(
-			view.ToastScale,
-			TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-			{ Scale = 0 }
-		)
-		tween:Play()
-		tween.Completed:Connect(function()
-			if ToastToken == myToken then
-				view.Toast.Visible = false
-				view.ToastScale.Scale = 1
-			end
-		end)
+	local label = view.ToastTemplate:Clone()
+	label.Name = "Notification"
+	label.Text = text
+	label.TextColor3 = if color then color:Lerp(Theme.Palette.white, 0.65) else Theme.Palette.white
+	label.TextTransparency = 1
+	local stroke = label:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Transparency = 1
+	end
+	label.Visible = true
+	label.Parent = view.Toast
+	local entry: ToastEntry = { label = label, tween = nil, textFade = nil, strokeFade = nil, active = true }
+	table.insert(toasts, entry)
+	layoutToasts(entry)
+	fadeToast(entry, false)
+	task.delay(TOAST_LIFETIME, function()
+		removeToast(entry)
 	end)
 end
 

@@ -1,7 +1,7 @@
 --!strict
 -- Syncs unopened, unplaced figure boxes in a player's inventory into Roblox Tools on their hotbar/Backpack.
 -- Holding a box tool shows just the box/crate model with a BillboardGui above it displaying:
---   1. Rarity  2. Roster  3. Cost/Value
+--   1. Tier  2. Roster  3. Cost/Value
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local ArtConfig = Shared.ArtConfig
 local BoxRevealConfig = Shared.BoxRevealConfig
-local FigureConfig = Shared.FigureConfig
+local CrateConfig = Shared.CrateConfig
 local Format = Shared.Format
 local MachineConfig = Shared.MachineConfig
 
@@ -36,41 +36,15 @@ function BoxToolService.DelayTool(player: Player, instanceId: string, delaySecon
 	end)
 end
 
-local function isPlaced(data: DataService.PlayerData, instanceId: string): boolean
-	for _, floorMap in data.PlacedFigures do
-		if type(floorMap) == "table" then
-			for _, id in floorMap do
-				if id == instanceId then
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-local function makeBillboard(
-	handle: BasePart,
-	rarityName: string,
-	rarityColor: Color3,
-	rosterName: string,
-	costText: string,
-	tierId: MachineConfig.TierId
-)
+local function makeBillboard(handle: BasePart, rosterName: string, costText: string, tierId: MachineConfig.TierId)
 	local cfg = BoxRevealConfig.Tool
-	local lines: { string } = {}
-	if tierId ~= "Normal" then
-		local tier = MachineConfig.Tiers[tierId]
-		table.insert(lines, ('<font color="#%s">%s</font>'):format(tier.PrimaryColor:ToHex(), tier.DisplayName:upper()))
-	end
-	if cfg.ShowRarity then
-		table.insert(lines, ('<font color="#%s">%s</font>'):format(rarityColor:ToHex(), rarityName:upper()))
-	end
+	local tier = MachineConfig.Tiers[tierId]
+	local lines = { ('<font color="#%s">%s</font>'):format(tier.PrimaryColor:ToHex(), tier.DisplayName:upper()) }
 	if cfg.ShowRoster then
 		table.insert(lines, rosterName)
 	end
 	if cfg.ShowCost then
-		table.insert(lines, ('<font color="#7BF5A6">%s</font>'):format(costText))
+		table.insert(lines, ('<font color="#7BF5A6">Sell %s</font>'):format(costText))
 	end
 	if #lines == 0 then
 		return
@@ -115,32 +89,25 @@ local function weldTo(handle: BasePart, part: BasePart)
 	weld.Parent = part
 end
 
-local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.FigureDefinition): Tool
-	local rarity = FigureConfig.Rarities[fig.Rarity]
-	local poolId = (item.PoolId or fig.PoolId) :: MachineConfig.PoolId
-	local subRosterId = item.SubRosterId or fig.SubRosterId
-	local tierId = MachineConfig.NormalizeTierId(item.TierId)
+local function buildBoxTool(crate: CrateConfig.Crate): Tool
+	local poolId, subRosterId, tierId = crate.PoolId, crate.SubRosterId, crate.TierId
 	local tier = MachineConfig.Tiers[tierId]
-	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
-	local rosterName = MachineConfig.GetMachineDisplayName(poolId, subRosterId)
+	local rosterName = crate.RosterName
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
-	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
+	local sellValue = crate.SellValue
 	local costText = Format.Cash(sellValue)
 	local scale = BoxRevealConfig.Tool.ToolScale
 
 	local tool = Instance.new("Tool")
-	tool.Name = ("%s%s %s Box"):format(tierPrefix, rarity.DisplayName, rosterName)
-	tool.ToolTip = ("%s%s • %s • %s"):format(tierPrefix, rarity.DisplayName, rosterName, costText)
+	tool.ToolTip = ("%s | Sell %s"):format(crate.Name, costText)
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
 	tool.Grip = BoxRevealConfig.Tool.GripOffset
 	tool:SetAttribute("IsFigureBox", true)
-	tool:SetAttribute("InstanceId", item.InstanceId)
-	tool:SetAttribute("FigureId", fig.Id)
+	tool:SetAttribute("CrateKey", crate.Key)
 	tool:SetAttribute("PoolId", poolId)
 	tool:SetAttribute("SubRosterId", subRosterId or "")
 	tool:SetAttribute("TierId", tierId)
-	tool:SetAttribute("Rarity", fig.Rarity)
 	tool:SetAttribute("RosterName", rosterName)
 	tool:SetAttribute("BoxCost", sellValue)
 
@@ -168,7 +135,7 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 			local part = Instance.new("Part")
 			part.Name = "Handle"
 			part.Size = BoxRevealConfig.Tool.FallbackBoxSize * scale
-			part.Color = rarity.Color
+			part.Color = accent
 			part.Material = Enum.Material.SmoothPlastic
 			part.Parent = tool
 			handle = part
@@ -197,7 +164,7 @@ local function buildBoxTool(item: DataService.InventoryItem, fig: FigureConfig.F
 		boxTop.Material = Enum.Material.Metal
 		boxTop.Reflectance = 0.25
 	end
-	makeBillboard(h, rarity.DisplayName, rarity.Color, rosterName, costText, tierId)
+	makeBillboard(h, rosterName, costText, tierId)
 
 	return tool
 end
@@ -209,43 +176,33 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 	end
 	local char = player.Character
 
-	-- Collect existing box tools across Backpack and Character
-	local existing: { [string]: Tool } = {}
+	local stacks = CrateConfig.Stacks(data, PendingToolIds)
+	local function updateTool(tool: Tool, stack: CrateConfig.Stack)
+		tool:SetAttribute("InstanceId", stack.Id)
+		tool:SetAttribute("Count", stack.Count)
+		tool.Name = stack.Crate.Name .. (if stack.Count > 1 then " x" .. stack.Count else "")
+	end
 	for _, container in { backpack, char } do
 		if container then
 			for _, child in container:GetChildren() do
-				if child:IsA("Tool") and child:GetAttribute("IsFigureBox") == true then
-					local instId = child:GetAttribute("InstanceId")
-					if type(instId) == "string" then
-						existing[instId] = child
+				if child:IsA("Tool") and child:GetAttribute("IsFigureBox") then
+					local key = child:GetAttribute("CrateKey")
+					local stack = stacks[key]
+					if stack and not stack.Placed then
+						updateTool(child, stack)
+						stacks[key] = nil
+					else
+						child:Destroy()
 					end
 				end
 			end
 		end
 	end
-
-	local wanted: { [string]: boolean } = {}
-	for instId, item in data.Inventory do
-		if
-			type(item) == "table"
-			and item.Unopened == true
-			and not isPlaced(data, instId)
-			and not PendingToolIds[instId]
-		then
-			local fig = FigureConfig.GetById(item.FigureId)
-			if fig then
-				wanted[instId] = true
-				if not existing[instId] then
-					local tool = buildBoxTool(item, fig)
-					tool.Parent = backpack
-				end
-			end
-		end
-	end
-
-	for instId, tool in existing do
-		if not wanted[instId] then
-			tool:Destroy()
+	for _, stack in stacks do
+		if not stack.Placed then
+			local tool = buildBoxTool(stack.Crate)
+			updateTool(tool, stack)
+			tool.Parent = backpack
 		end
 	end
 end
@@ -260,8 +217,14 @@ function BoxToolService.EquipBox(player: Player, instanceId: string)
 	if not backpack or not hum then
 		return
 	end
+	local data = DataService.GetData(player)
+	local item = data and data.Inventory[instanceId]
+	local crate = item and CrateConfig.Get(item)
+	if not crate then
+		return
+	end
 	for _, child in backpack:GetChildren() do
-		if child:IsA("Tool") and child:GetAttribute("InstanceId") == instanceId then
+		if child:IsA("Tool") and child:GetAttribute("CrateKey") == crate.Key then
 			hum:EquipTool(child)
 			return
 		end

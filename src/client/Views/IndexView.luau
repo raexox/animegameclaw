@@ -22,7 +22,7 @@ local TILE = Vector2.new(150, 112)
 local IndexView = {}
 
 function IndexView.build(name: string, hint: string): Refs
-	local window = C.Window({ name = name, title = "Index", theme = "rebirth", icon = "index" })
+	local window = C.Window({ name = name, title = "Index", theme = "rebirth", icon = "index", tall = true })
 	local summary = C.Text("title", "", {
 		size = UDim2.new(1, 0, 0, 32),
 		scaled = true,

@@ -26,6 +26,7 @@ Remotes.FunctionNames = {
 	RecoverMachine = "RecoverMachine",
 	UpgradeRoster = "UpgradeRoster",
 	PlaceFigure = "PlaceFigure",
+	SkipAll = "SkipAll",
 	RemoveFigure = "RemoveFigure",
 	UpgradeDisplayCase = "UpgradeDisplayCase",
 	UseElevator = "UseElevator",

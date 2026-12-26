@@ -10,7 +10,6 @@ export type TierConfig = {
 	RollWeight: number,
 	CostMultiplier: number,
 	BoxCount: number,
-	ClawTries: number,
 	LuckMultiplier: number,
 	IncomeAuraMultiplier: number,
 	PrimaryColor: Color3,
@@ -52,8 +51,7 @@ MachineConfig.Tiers = {
 		Order = 1,
 		RollWeight = 62,
 		CostMultiplier = 1.0,
-		BoxCount = 6,
-		ClawTries = 9, -- Always >2 tries over max boxes (6 + 3)
+		BoxCount = 12,
 		LuckMultiplier = 1.0,
 		IncomeAuraMultiplier = 1.0,
 		PrimaryColor = Color3.fromRGB(240, 244, 250),
@@ -65,8 +63,7 @@ MachineConfig.Tiers = {
 		Order = 2,
 		RollWeight = 24,
 		CostMultiplier = 2.6,
-		BoxCount = 8,
-		ClawTries = 11, -- Always >2 tries over max boxes (8 + 3)
+		BoxCount = 10,
 		LuckMultiplier = 1.5,
 		IncomeAuraMultiplier = 1.5,
 		PrimaryColor = Color3.fromRGB(255, 214, 70),
@@ -78,8 +75,7 @@ MachineConfig.Tiers = {
 		Order = 3,
 		RollWeight = 11,
 		CostMultiplier = 6.5,
-		BoxCount = 10,
-		ClawTries = 13, -- Always >2 tries over max boxes (10 + 3)
+		BoxCount = 8,
 		LuckMultiplier = 2.4,
 		IncomeAuraMultiplier = 2.5,
 		PrimaryColor = Color3.fromRGB(115, 232, 255),
@@ -91,8 +87,7 @@ MachineConfig.Tiers = {
 		Order = 4,
 		RollWeight = 3,
 		CostMultiplier = 16.0,
-		BoxCount = 12,
-		ClawTries = 15, -- Always >2 tries over max boxes (12 + 3)
+		BoxCount = 6,
 		LuckMultiplier = 4.0,
 		IncomeAuraMultiplier = 4.5,
 		PrimaryColor = Color3.fromRGB(168, 92, 255),
@@ -332,10 +327,10 @@ function MachineConfig.GetFigureSellValue(baseSellValue: number, tierId: string?
 	return math.floor((baseSellValue * MachineConfig.GetTierIncomeMultiplier(tierId)) + 0.5)
 end
 
--- Minimum tries guaranteed on any machine: strictly more than 2 over max BoxCount (i.e. BoxCount + 3)
+-- Two spare tries beyond the crate count, before any bonus tries.
 function MachineConfig.GetBaseTries(tierId: TierId): number
 	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-	return math.max(tier.ClawTries, tier.BoxCount + 3)
+	return tier.BoxCount + 2
 end
 
 return MachineConfig
