@@ -7,7 +7,7 @@ local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Format = Shared.Format
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local InventoryView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("InventoryView"))
+local InventoryView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("InventoryView"))
 
 local InventoryController = {}
 

@@ -113,12 +113,13 @@ function ShowroomView.pickerRow(
 	parent: Instance,
 	order: number,
 	fig: FigureConfig.FigureDefinition,
-	tierIdRaw: string?
+	variantIdRaw: string?,
+	level: number
 ): C.Button
-	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
-	local tier = MachineConfig.Tiers[tierId]
-	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
+	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
+	local variant = MachineConfig.Variants[variantId]
+	local variantPrefix = if variantId ~= "Normal" then variant.DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec * Shared.GameConfig.GetFigureLevelIncomeMultiplier(level), variantId)
 	local card = C.Card({
 		name = "Pick_" .. order,
 		size = UDim2.new(1, 0, 0, 84),
@@ -127,15 +128,16 @@ function ShowroomView.pickerRow(
 		parent = parent,
 	})
 	FiguresView.rarityPill(fig.Rarity, { parent = card.content })
-	C.Text("title", tierPrefix .. fig.DisplayName, {
-		color = if tierId ~= "Normal" then tier.PrimaryColor else nil,
+	C.Text("title", variantPrefix .. fig.DisplayName, {
+		color = if variantId ~= "Normal" then variant.PrimaryColor else nil,
 		size = UDim2.new(1, -330, 0, 28),
 		position = UDim2.fromOffset(0, 32),
 		align = Enum.TextXAlignment.Left,
 		scaled = true,
 		parent = card.content,
 	})
-	C.Text("small", Format.CashPerSec(income), {
+	C.Text("small", ("Lv %d | %s"):format(level, Format.CashPerSec(income)), {
+		scaled = true,
 		color = Theme.Roles.go.top,
 		size = UDim2.fromOffset(150, 28),
 		anchor = Vector2.new(1, 0.5),
@@ -164,7 +166,7 @@ function ShowroomView.crateRow(parent: Instance, order: number, stack: CrateConf
 		parent = parent,
 	})
 	C.Text("title", crate.Name .. " x" .. stack.Count, {
-		color = MachineConfig.Tiers[crate.TierId].PrimaryColor,
+		color = MachineConfig.Variants[crate.VariantId].PrimaryColor,
 		size = UDim2.new(1, -172, 0, 36),
 		anchor = Vector2.new(0, 0.5),
 		position = UDim2.fromScale(0, 0.5),

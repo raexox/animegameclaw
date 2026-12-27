@@ -17,6 +17,7 @@ local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
+local ShowroomLabels = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShowroomLabels"))
 local ShowroomView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShowroomView"))
 
 local ShowroomController = {}
@@ -30,6 +31,30 @@ local Case: ShowroomView.CaseRefs? = nil
 local Elevator: ShowroomView.ElevatorRefs? = nil
 local ActiveFloor = 1
 local ActiveCase = 1
+
+local function heldCrate(): Tool?
+	local char = LocalPlayer.Character
+	local held = if char then char:FindFirstChildOfClass("Tool") else nil
+	return if held and held:GetAttribute("IsFigureBox") == true then held else nil
+end
+
+local function updatePlacePrompt(prompt: ProximityPrompt)
+	if prompt.Name == "PlaceCratePrompt" then
+		prompt.Enabled = prompt:GetAttribute("OwnerUserId") == LocalPlayer.UserId and heldCrate() ~= nil
+	end
+end
+
+local function updatePlacePrompts()
+	local plots = workspace:FindFirstChild("Plots")
+	if not plots then
+		return
+	end
+	for _, item in plots:GetDescendants() do
+		if item:IsA("ProximityPrompt") then
+			updatePlacePrompt(item)
+		end
+	end
+end
 
 function ShowroomController.SetOnToast(cb: (text: string, color: Color3?) -> ())
 	OnToast = cb
@@ -76,30 +101,32 @@ local function refreshCase()
 	end
 	local floorKey, caseKey = tostring(ActiveFloor), tostring(ActiveCase)
 	local placedMap = (data.PlacedFigures and data.PlacedFigures[floorKey]) or {}
-	local levelMap = (data.CaseLevels and data.CaseLevels[floorKey]) or {}
-	local level = math.max(1, tonumber(levelMap[caseKey]) or 1)
 	local inv = data.Inventory or {}
 	local placedId = placedMap[caseKey]
 
 	view.Window.setTitle(("Case #%d \u{2022} Floor %d"):format(ActiveCase, ActiveFloor))
-	view.Level.Text = "LV." .. level
+
 
 	local placedEntry = placedId and inv[placedId]
 	local opening = placedEntry and Shared.CrateConfig.Get(placedEntry)
 	local placedFig = if placedEntry and not opening then FigureConfig.GetById(placedEntry.FigureId) else nil
+	local level = if placedEntry then placedEntry.Level or 1 else 1
+	local cap = GameConfig.GetFigureCap(data)
+	view.Level.Text = if placedFig then ("Lv %d/%d"):format(level, cap) else ""
+	view.Upgrade.root.Visible = placedFig ~= nil
 	if opening then
 		view.Name.Text = opening.Name
 		view.Income.Text = "Opening..."
 	elseif placedFig then
-		local tierId = MachineConfig.NormalizeTierId(placedEntry.TierId)
-		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
+		local variantId = MachineConfig.NormalizeVariantId(placedEntry.VariantId)
+		local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
 		local rate = math.floor(
 			placedFig.BaseIncomePerSec
-					* MachineConfig.GetTierIncomeMultiplier(tierId)
-					* GameConfig.GetCaseLevelIncomeMultiplier(level)
+					* MachineConfig.GetVariantIncomeMultiplier(variantId)
+					* GameConfig.GetFigureLevelIncomeMultiplier(level)
 				+ 0.5
 		)
-		view.Name.Text = tierPrefix .. placedFig.DisplayName
+		view.Name.Text = variantPrefix .. placedFig.DisplayName
 		view.Income.Text = "Earning " .. Format.CashPerSec(rate)
 	else
 		view.Name.Text = "Empty Case"
@@ -107,15 +134,14 @@ local function refreshCase()
 	end
 	view.Remove.root.Visible = placedFig ~= nil
 
-	if level >= GameConfig.MaxCaseLevel then
+	if not placedFig or level >= cap then
 		view.Upgrade.setRole("done")
 		view.Upgrade.setIcon("check")
-		view.Upgrade.setText("MAX LEVEL")
+		view.Upgrade.setText(if cap < 50 then "RAISE CAP IN UPGRADES" else "MAX LEVEL")
 		view.Upgrade.setEnabled(false)
 	else
-		local cost = GameConfig.GetDisplayCaseUpgradeCost(ActiveFloor, ActiveCase, level)
-		-- Green only once the case earns; an empty case's focal action is PLACE
-		view.Upgrade.setRole(if placedFig then "go" else "neutral")
+		local cost = GameConfig.GetFigureUpgradeCost(placedFig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(placedEntry.VariantId), level)
+		view.Upgrade.setRole("go")
 		view.Upgrade.setIcon("boost")
 		view.Upgrade.setText("UPGRADE " .. Format.Cash(cost))
 		view.Upgrade.setEnabled(true)
@@ -126,7 +152,7 @@ local function refreshCase()
 			child:Destroy()
 		end
 	end
-	local spare: { { Id: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
+	local spare: { { Id: string, Fig: FigureConfig.FigureDefinition, VariantId: MachineConfig.VariantId, Level: number } } = {}
 	for instId, entry in inv do
 		local id = tostring(instId)
 		if
@@ -140,7 +166,8 @@ local function refreshCase()
 				table.insert(spare, {
 					Id = id,
 					Fig = fig,
-					TierId = MachineConfig.NormalizeTierId(entry.TierId),
+					Level = entry.Level or 1,
+					VariantId = MachineConfig.NormalizeVariantId(entry.VariantId),
 				})
 			end
 		end
@@ -150,9 +177,10 @@ local function refreshCase()
 		if rA ~= rB then
 			return rA > rB
 		end
-		local tA, tB = MachineConfig.Tiers[a.TierId].Order, MachineConfig.Tiers[b.TierId].Order
-		if tA ~= tB then
-			return tA > tB
+		local rankA = MachineConfig.Variants[a.VariantId].Order
+		local rankB = MachineConfig.Variants[b.VariantId].Order
+		if rankA ~= rankB then
+			return rankA > rankB
 		end
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
@@ -186,7 +214,7 @@ local function refreshCase()
 	end
 	view.Empty.Visible = #spare == 0 and order == 0
 	for i, item in spare do
-		local button = ShowroomView.pickerRow(view.Picker, order + i, item.Fig, item.TierId)
+		local button = ShowroomView.pickerRow(view.Picker, order + i, item.Fig, item.VariantId, item.Level)
 		wirePlace(button, item.Id, order + i == 1)
 	end
 end
@@ -250,6 +278,7 @@ function ShowroomController.Start()
 		return
 	end
 	Controller.start()
+	ShowroomLabels.start()
 	local case = ShowroomView.buildCase(CASE)
 	Case = case
 	Elevator = ShowroomView.buildElevator(ELEVATOR)
@@ -265,8 +294,46 @@ function ShowroomController.Start()
 		call(Remotes.FunctionNames.RemoveFigure, "Removed!", "Remove failed.", ActiveFloor, ActiveCase)
 	end)
 	case.Upgrade.setCallback(function()
-		call(Remotes.FunctionNames.UpgradeDisplayCase, "Upgraded!", "Upgrade failed.", ActiveFloor, ActiveCase)
+		local floor = LatestData and LatestData.PlacedFigures[tostring(ActiveFloor)]
+		local id = floor and floor[tostring(ActiveCase)]
+		if id then
+			call(Remotes.FunctionNames.UpgradeDisplayCase, "Upgraded!", "Upgrade failed.", ActiveFloor, ActiveCase, id)
+		end
 	end)
+
+	local function watchCharacter(char: Model)
+		local function watchTool(child: Instance)
+			if child:IsA("Tool") then
+				child:GetAttributeChangedSignal("IsFigureBox"):Connect(updatePlacePrompts)
+				updatePlacePrompts()
+			end
+		end
+		char.ChildAdded:Connect(function(child)
+			watchTool(child)
+		end)
+		char.ChildRemoved:Connect(function(child)
+			if child:IsA("Tool") then
+				task.defer(updatePlacePrompts)
+			end
+		end)
+		for _, child in char:GetChildren() do
+			watchTool(child)
+		end
+		updatePlacePrompts()
+	end
+	LocalPlayer.CharacterAdded:Connect(watchCharacter)
+	if LocalPlayer.Character then
+		watchCharacter(LocalPlayer.Character)
+	end
+	workspace.DescendantAdded:Connect(function(item)
+		if item:IsA("ProximityPrompt") and item.Name == "PlaceCratePrompt" then
+			item:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
+				updatePlacePrompt(item)
+			end)
+			task.defer(updatePlacePrompt, item)
+		end
+	end)
+	updatePlacePrompts()
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 		if player ~= LocalPlayer then
@@ -281,12 +348,11 @@ function ShowroomController.Start()
 			return
 		end
 		local f, c = prompt:GetAttribute("FloorNumber"), prompt:GetAttribute("CaseIndex")
-		if prompt.Name == "ManageCasePrompt" then
+		if prompt.Name == "ManageCasePrompt" or prompt.Name == "PlaceCratePrompt" then
 			local floorNum = tonumber(f) or 1
 			local caseIdx = tonumber(c) or 1
 			-- If holding an unopened box Tool, place it directly onto this display slot
-			local char = LocalPlayer.Character
-			local held = if char then char:FindFirstChildOfClass("Tool") else nil
+			local held = heldCrate()
 			if held and held:GetAttribute("IsFigureBox") == true then
 				local instId = held:GetAttribute("InstanceId")
 				if type(instId) == "string" and instId ~= "" then
@@ -300,6 +366,9 @@ function ShowroomController.Start()
 					)
 					return
 				end
+			end
+			if prompt.Name == "PlaceCratePrompt" then
+				return
 			end
 			ActiveFloor = floorNum
 			ActiveCase = caseIdx

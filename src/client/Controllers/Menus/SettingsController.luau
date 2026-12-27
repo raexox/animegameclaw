@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local SettingsView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("SettingsView"))
+local SettingsView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("SettingsView"))
 
 local SettingsController = {}
 

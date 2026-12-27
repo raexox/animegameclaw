@@ -29,9 +29,7 @@ local function ensureFloorTables(data: DataService.PlayerData, floorKey: string)
 	if not data.PlacedFigures[floorKey] then
 		data.PlacedFigures[floorKey] = {}
 	end
-	if not data.CaseLevels[floorKey] then
-		data.CaseLevels[floorKey] = {}
-	end
+
 end
 
 local function syncLeaderstats(player: Player, data: DataService.PlayerData)
@@ -52,17 +50,16 @@ end
 
 function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): number
 	local total = 0
-	for floorKey, floorPlaced in data.PlacedFigures do
-		local floorLevels = data.CaseLevels[floorKey] or {}
-		for caseKey, instanceId in floorPlaced do
+	for _, floorPlaced in data.PlacedFigures do
+		for _, instanceId in floorPlaced do
 			local item = data.Inventory[instanceId]
 			if item and item.FigureId and item.Unopened ~= true then
 				local fig = FigureConfig.GetById(item.FigureId)
 				if fig then
-					local level = math.max(1, floorLevels[caseKey] or 1)
-					local mult = GameConfig.GetCaseLevelIncomeMultiplier(level)
-					local tierMult = MachineConfig.GetTierIncomeMultiplier(item.TierId)
-					total += fig.BaseIncomePerSec * tierMult * mult
+					local level = item.Level or 1
+					local mult = GameConfig.GetFigureLevelIncomeMultiplier(level)
+					local variantMult = MachineConfig.GetVariantIncomeMultiplier(item.VariantId)
+					total += fig.BaseIncomePerSec * variantMult * mult
 				end
 			end
 		end
@@ -104,7 +101,7 @@ local function startOpening(item: DataService.InventoryItem): FigureConfig.Figur
 	if not crate then
 		return nil
 	end
-	local odds = FigureConfig.GetOddsTable(crate.PoolId, crate.SubRosterId, crate.TierId)
+	local odds = FigureConfig.GetOddsTable(crate.PoolId, crate.SubRosterId, crate.VariantId)
 	local pick = crateRandom:NextNumber()
 	for i, entry in odds do
 		pick -= entry.Chance
@@ -122,6 +119,7 @@ local function finishOpening(data: DataService.PlayerData, item: DataService.Inv
 		return
 	end
 	item.Unopened = nil
+	item.Level = item.Level or 1
 	if not data.DiscoveredFigures[id] then
 		data.DiscoveredFigures[id] = true
 		data.Tokens += GameConfig.IndexDiscoverTokens
@@ -208,8 +206,8 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 				FigureId = fig.Id,
 				PoolId = item.PoolId or fig.PoolId,
 				SubRosterId = item.SubRosterId or fig.SubRosterId,
-				TierId = MachineConfig.NormalizeTierId(item.TierId),
-				Level = math.max(1, data.CaseLevels[floorKey][caseKey] or 1),
+				VariantId = MachineConfig.NormalizeVariantId(item.VariantId),
+				Level = item.Level or 1,
 				OpenDelay = timing.OpenDelaySeconds,
 				ShakeDuration = timing.ShakeDuration,
 				JumpDuration = timing.JumpDuration,
@@ -317,7 +315,7 @@ local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
 	}
 end
 
-local function handleUpgradeDisplayCase(player: Player, floorRaw: any, caseRaw: any)
+local function handleUpgradeDisplayCase(player: Player, floorRaw: any, caseRaw: any, expectedId: any)
 	local data = DataService.GetData(player)
 	if not data then
 		return { Ok = false, Error = "Data not loaded." }
@@ -332,12 +330,22 @@ local function handleUpgradeDisplayCase(player: Player, floorRaw: any, caseRaw: 
 	local caseKey = tostring(caseIdx)
 	ensureFloorTables(data, floorKey)
 
-	local currentLevel = math.max(1, data.CaseLevels[floorKey][caseKey] or 1)
-	if currentLevel >= GameConfig.MaxCaseLevel then
-		return { Ok = false, Error = "This display case is already MAX level!" }
+	local id = data.PlacedFigures[floorKey][caseKey]
+	local item = id and data.Inventory[id]
+	if not item or item.Unopened or id ~= expectedId then
+		return { Ok = false, Error = "Select a displayed figure first." }
 	end
-
-	local cost = GameConfig.GetDisplayCaseUpgradeCost(floorNum, caseIdx, currentLevel)
+	local fig = FigureConfig.GetById(item.FigureId or "")
+	if not fig then
+		return { Ok = false, Error = "Unknown figure." }
+	end
+	local currentLevel = item.Level or 1
+	if currentLevel >= GameConfig.GetFigureCap(data) then
+		return { Ok = false, Error = "Figure level cap reached." }
+	end
+	local cost = GameConfig.GetFigureUpgradeCost(
+		fig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(item.VariantId), currentLevel
+	)
 	if data.Cash < cost then
 		return {
 			Ok = false,
@@ -346,14 +354,14 @@ local function handleUpgradeDisplayCase(player: Player, floorRaw: any, caseRaw: 
 	end
 
 	data.Cash -= cost
-	data.CaseLevels[floorKey][caseKey] = currentLevel + 1
+	item.Level = currentLevel + 1
 
 	pushState(player, data)
 
 	return {
 		Ok = true,
 		NewLevel = currentLevel + 1,
-		Message = ("Upgraded Case #%d to Lv.%d!"):format(caseIdx, currentLevel + 1),
+		Message = ("Upgraded %s to Lv.%d!"):format(fig.DisplayName, currentLevel + 1),
 	}
 end
 

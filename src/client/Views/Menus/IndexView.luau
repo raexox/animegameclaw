@@ -9,7 +9,7 @@ local FigureConfig = Shared.FigureConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
-local FiguresView = require(script.Parent:WaitForChild("FiguresView"))
+local FiguresView = require(script.Parent.Parent:WaitForChild("FiguresView"))
 
 export type Refs = {
 	Window: C.Window,

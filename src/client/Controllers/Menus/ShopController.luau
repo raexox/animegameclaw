@@ -11,7 +11,7 @@ local GameConfig = Shared.GameConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
-local ShopView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShopView"))
+local ShopView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("ShopView"))
 
 local ShopController = {}
 

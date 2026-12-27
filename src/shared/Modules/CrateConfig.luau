@@ -6,7 +6,7 @@ export type Crate = {
 	Key: string,
 	PoolId: MachineConfig.PoolId,
 	SubRosterId: string?,
-	TierId: MachineConfig.TierId,
+	VariantId: MachineConfig.VariantId,
 	RosterName: string,
 	Name: string,
 	SellValue: number,
@@ -27,25 +27,25 @@ function CrateConfig.Get(item: any): Crate?
 		return nil
 	end
 	local sub = item.SubRosterId or (legacy and legacy.SubRosterId)
-	local tier = MachineConfig.NormalizeTierId(item.TierId)
-	local key = MachineConfig.GetMachineKey(pool, sub) .. ":" .. tier
+	local variantId = MachineConfig.NormalizeVariantId(item.VariantId)
+	local key = MachineConfig.GetMachineKey(pool, sub) .. ":" .. variantId
 	if not definitions[key] then
 		-- Keep the expected sell payout of the roster without revealing a particular pull.
-		local odds = FigureConfig.GetOddsTable(pool, sub, tier)
+		local odds = FigureConfig.GetOddsTable(pool, sub, variantId)
 		if #odds == 0 then
 			return nil
 		end
 		local value = 0
 		for _, entry in odds do
-			value += entry.Chance * MachineConfig.GetFigureSellValue(entry.Figure.SellValue, tier)
+			value += entry.Chance * MachineConfig.GetFigureSellValue(entry.Figure.SellValue, variantId)
 		end
 		definitions[key] = {
 			Key = key,
 			PoolId = pool,
 			SubRosterId = sub,
-			TierId = tier,
+			VariantId = variantId,
 			RosterName = MachineConfig.GetMachineDisplayName(pool, sub),
-			Name = MachineConfig.GetMachineDisplayName(pool, sub, tier) .. " Crate",
+			Name = MachineConfig.GetMachineDisplayName(pool, sub, variantId) .. " Crate",
 			SellValue = math.floor(value + 0.5),
 		}
 	end

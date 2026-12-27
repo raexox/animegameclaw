@@ -11,7 +11,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local UpgradesView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("UpgradesView"))
+local UpgradesView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("UpgradesView"))
 
 local UpgradesController = {}
 
@@ -29,7 +29,9 @@ function UpgradesController.UpdateState(data: { [string]: any })
 		local row = view.Rows[def.Key]
 		local level = GameConfig.GetUpgradeLevel(data, def.Key)
 		row.Level.setValue(level / def.MaxLevel)
-		if def.Key == "BonusTryChance" then
+		if def.Key == "FigureCap" then
+			row.Level.setText(("Cap %d / 50"):format(GameConfig.GetFigureCap(data)))
+		elseif def.Key == "BonusTryChance" then
 			row.Level.setText(("Lv %d / %d • %d%%"):format(level, def.MaxLevel, level * def.PerLevel))
 		elseif def.Key == "BonusTryAmount" then
 			row.Level.setText(("Lv %d / %d • +%d"):format(level, def.MaxLevel, level * def.PerLevel))

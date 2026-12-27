@@ -12,19 +12,22 @@ local MachineConfig = Shared.MachineConfig
 
 export type InventoryItem = {
 	InstanceId: string,
+	Level: number?,
 	FigureId: string?, -- assigned once when opening starts, or already set on legacy crates
 	ObtainedAt: number,
 	Unopened: boolean?, -- true while still boxed in hotbar/on pad before reveal finishes
 	PoolId: MachineConfig.PoolId?,
 	SubRosterId: string?,
-	TierId: MachineConfig.TierId?, -- machine tier this crate/figure came from (nil = "Normal")
+	VariantId: MachineConfig.VariantId?, -- individual chest variant (nil = "Normal")
 }
 
 export type MachineState = {
 	PoolId: MachineConfig.PoolId,
 	SubRosterId: string?,
-	TierId: MachineConfig.TierId,
+	VariantId: MachineConfig.VariantId,
 	BoxesRemaining: number,
+	BoxVariants: { MachineConfig.VariantId }?, -- initialized at first spawn for older machines
+	RefillCount: number?,
 	TriesRemaining: number,
 	MaxTries: number?, -- base tries + any spontaneous bonus tries rolled on spawn
 }
@@ -32,7 +35,7 @@ export type MachineState = {
 export type PendingRoll = {
 	PoolId: MachineConfig.PoolId,
 	SubRosterId: string?,
-	TierId: MachineConfig.TierId,
+	VariantId: MachineConfig.VariantId,
 	ConstructCost: number,
 }
 
@@ -45,10 +48,9 @@ export type PlayerData = {
 	TutorialGrabCompleted: boolean,
 	Inventory: { [string]: InventoryItem },
 	PlacedFigures: { [string]: { [string]: string } },
-	CaseLevels: { [string]: { [string]: number } },
 	PendingRoll: PendingRoll?,
 	CurrentMachine: MachineState,
-	PreviousMachine: MachineConfig.MachineRef?, -- what the roster recover button rebuilds
+	PreviousMachine: MachineState?,
 	RosterLevel: number, -- how many MachineConfig.RosterProgression entries are unlocked
 	DiscoveredFigures: { [string]: boolean },
 	ProcessedReceipts: { [string]: boolean },
@@ -110,7 +112,7 @@ end
 
 local function createDefaultData(): PlayerData
 	local starter = MachineConfig.StarterMachine
-	local normalTier = MachineConfig.Tiers[starter.TierId]
+	local normalVariant = MachineConfig.Variants[starter.VariantId]
 
 	return {
 		Version = GameConfig.DataSchemaVersion,
@@ -123,22 +125,19 @@ local function createDefaultData(): PlayerData
 		PlacedFigures = {
 			["1"] = {},
 		},
-		CaseLevels = {
-			["1"] = {},
-		},
 		PendingRoll = nil,
 		CurrentMachine = {
 			PoolId = starter.PoolId,
 			SubRosterId = starter.SubRosterId,
-			TierId = starter.TierId,
-			BoxesRemaining = normalTier.BoxCount,
-			TriesRemaining = MachineConfig.GetBaseTries(starter.TierId),
-			MaxTries = MachineConfig.GetBaseTries(starter.TierId),
+			VariantId = starter.VariantId,
+			BoxesRemaining = normalVariant.BoxCount,
+			TriesRemaining = MachineConfig.GetBaseTries(starter.VariantId),
+			MaxTries = MachineConfig.GetBaseTries(starter.VariantId),
 		},
 		RosterLevel = 1,
 		DiscoveredFigures = {},
 		ProcessedReceipts = {},
-		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0, BonusTryChance = 0, BonusTryAmount = 0 },
+		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0, BonusTryChance = 0, BonusTryAmount = 0, FigureCap = 0 },
 		Playtime = { Day = 0, Seconds = 0, Claimed = {} },
 		LastSavedAt = os.time(),
 	}
@@ -164,6 +163,62 @@ local Migrations: { [number]: (data: any) -> () } = {
 		data.BuiltCases = nil
 		data.FloorsUnlocked = nil
 		data.ElevatorUnlocked = nil
+	end,
+	-- Keep stock, bonus tries, quoted build costs and individual item IDs intact.
+	[3] = function(data)
+		local function migrateVariant(record: any)
+			if type(record) ~= "table" or record.TierId == nil then
+				return
+			end
+			local id = record.VariantId or record.TierId
+			record.VariantId = if id == "Cosmic" then "Tide" else id
+			record.TierId = nil
+		end
+
+		migrateVariant(data.CurrentMachine)
+		migrateVariant(data.PreviousMachine)
+		migrateVariant(data.PendingRoll)
+		if type(data.Inventory) == "table" then
+			for _, item in data.Inventory do
+				migrateVariant(item)
+			end
+		end
+	end,
+	-- Older recoveries stored only a machine ID and promised one full load.
+	[4] = function(data)
+		local previous = data.PreviousMachine
+		if type(previous) == "table" and previous.BoxesRemaining == nil then
+			local variant = MachineConfig.Variants[previous.VariantId]
+			if variant then
+				previous.BoxesRemaining = variant.BoxCount
+				previous.TriesRemaining = MachineConfig.GetBaseTries(variant.Id)
+				previous.MaxTries = previous.TriesRemaining
+			else
+				data.PreviousMachine = nil
+			end
+		end
+	end,
+	[5] = function(data)
+		-- Transfer paid levels once. Refund empty slots at their original prices.
+		local refund = 0
+		for floor, slots in data.CaseLevels or {} do
+			local placed = (data.PlacedFigures or {})[floor] or {}
+			for slot, raw in slots do
+				local level = math.clamp(math.floor(tonumber(raw) or 1), 1, 10)
+				local item = (data.Inventory or {})[placed[slot] or ""]
+				if item then
+					item.Level = math.max(item.Level or 1, level)
+				else
+					local floorFactor = 1 + ((tonumber(floor) or 1) - 1) * 0.65
+					local slotFactor = 1 + ((tonumber(slot) or 1) - 1) * 0.12
+					for i = 1, level - 1 do
+						refund += math.floor(40 * floorFactor * slotFactor * 1.65 ^ (i - 1))
+					end
+				end
+			end
+		end
+		data.Cash = (tonumber(data.Cash) or 0) + refund
+		data.CaseLevels = nil
 	end,
 }
 
@@ -251,7 +306,7 @@ local function reconcileAndMigrate(raw: any): (PlayerData?, string?)
 		or not MachineConfig.IsValidMachine(
 			tostring(data.CurrentMachine.PoolId or ""),
 			data.CurrentMachine.SubRosterId,
-			tostring(data.CurrentMachine.TierId or "")
+			tostring(data.CurrentMachine.VariantId or "")
 		)
 	then
 		data.CurrentMachine = cloneTable(defaults.CurrentMachine)

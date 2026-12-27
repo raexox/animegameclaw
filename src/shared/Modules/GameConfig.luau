@@ -14,7 +14,7 @@ export type TokenPack = {
 	Label: string,
 }
 
-export type UpgradeKey = "WalkSpeed" | "Income" | "ExpandBase" | "BonusTryChance" | "BonusTryAmount"
+export type UpgradeKey = "WalkSpeed" | "Income" | "ExpandBase" | "BonusTryChance" | "BonusTryAmount" | "FigureCap"
 
 export type UpgradeDef = {
 	Key: UpgradeKey,
@@ -35,7 +35,7 @@ export type PlaytimeReward = {
 local GameConfig = {
 	GameName = "Clawanime",
 	Version = "0.1.0",
-	DataSchemaVersion = 2,
+	DataSchemaVersion = 5,
 
 	-- Server / Plaza layout
 	MaxPlots = 8,
@@ -46,16 +46,19 @@ local GameConfig = {
 	StartingTokens = 5,
 	SkipAllTokenCost = 1, -- temporary price per batch during testing
 
-	-- Display case scaling
-	BaseCaseUpgradeCost = 40,
-	CaseUpgradeLevelMultiplier = 1.65,
-	CaseUpgradeIncomePerLevel = 0.35, -- +35% income per level above 1
-	MaxCaseLevel = 10,
+	-- Ten seconds of starting income for level 2, then +16% per step.
+	BaseFigureCap = 25,
+	FigureIncomePerLevel = 0.35,
+	FigureCostGrowth = 1.16,
 
 	-- Index: tokens for each figure discovered for the first time
 	IndexDiscoverTokens = 2,
 
-	-- Upgrades menu (cost = BaseCost * CostMultiplier ^ level)
+	-- Expansion ratios after floor two, in floor order. Repeat the last
+	-- ratio until a future update adds another floor-specific rate.
+	ExpansionGrowth = { 2.1, 2.2 },
+
+	-- Upgrades menu (cost = BaseCost * CostMultiplier ^ level for fixed rates)
 	BaseWalkSpeed = 16,
 	Upgrades = {
 		{
@@ -81,7 +84,7 @@ local GameConfig = {
 			Name = "Expand Base",
 			Description = "+1 display pad. Full floors start a new one",
 			BaseCost = 500,
-			CostMultiplier = 1.3,
+			CostMultiplier = 2,
 			MaxLevel = 108, -- 9 extra floors of 12; every floor is ~130 parts, so check performance before raising
 			PerLevel = 1,
 		},
@@ -103,6 +106,15 @@ local GameConfig = {
 			MaxLevel = 10,
 			PerLevel = 1,
 		},
+		{
+			Key = "FigureCap",
+			Name = "Figure Level Cap",
+			Description = "+5 max levels for every figure, up to 50",
+			BaseCost = 10_000_000,
+			CostMultiplier = 3,
+			MaxLevel = 5,
+			PerLevel = 5,
+		},
 	} :: { UpgradeDef },
 
 	-- Rewards menu: unlocked by playtime, reset every 24 h (UTC day)
@@ -117,18 +129,9 @@ local GameConfig = {
 		{ Minutes = 120, Cash = 0, Tokens = 20 },
 	} :: { PlaytimeReward },
 
-	-- Roster recover button: rebuilds the previous machine, fully stocked, for no cash.
+	-- Recovery restores remaining stock, tries and refill history.
 	-- Costs tokens while testing; meant to become a Robux developer product.
 	RecoverTokenCost = 5,
-
-	-- Refill (Tokens)
-	BaseRefillTokenCost = 2,
-	TierRefillTokenMultiplier = {
-		Normal = 1,
-		Gold = 1.5,
-		Diamond = 2.5,
-		Cosmic = 4,
-	} :: { [string]: number },
 
 	-- DataStore & Session Locking
 	DataStoreName = "Clawanime_PlayerData_v1",
@@ -144,6 +147,11 @@ local GameConfig = {
 		BoxAreaHalfZ = 2.5,
 		ChuteLocalX = 3.8, -- Front-left corner towards player (camera faces +Z from -Z)
 		ChuteLocalZ = -2.5,
+		BedY = 4.25,
+		ChuteHeight = 0.78,
+		ChuteOuterWidth = 2.48,
+		DepositSeconds = 0.36,
+		BounceDepositSeconds = 0.5,
 		ChuteExclusionRadius = 1.65,
 		GrabRadius = 1.15, -- Tight center-hitbox grab radius
 		GoodGrabRadius = 0.16, -- studs from center, keeps the original voltage odds
@@ -169,12 +177,6 @@ local GameConfig = {
 		VoltageRef = 13, -- Most probable voltage (MVP baseline)
 		DropChanceAtMax = 0.1, -- 10% drop at voltage 20
 		DropChanceAtRef = 0.3, -- 30% drop at voltage 13
-		TierVoltageBias = {
-			Normal = 0,
-			Gold = -1,
-			Diamond = -2,
-			Cosmic = -2,
-		} :: { [string]: number },
 	},
 
 	-- Rate limiting defaults (requests per window)
@@ -197,16 +199,12 @@ local GameConfig = {
 	} :: { TokenPack },
 }
 
-function GameConfig.GetDisplayCaseUpgradeCost(floorNumber: number, caseIndex: number, currentLevel: number): number
-	local floorFactor = 1 + (math.max(0, floorNumber - 1) * 0.65)
-	local slotFactor = 1 + (math.max(0, caseIndex - 1) * 0.12)
-	local levelFactor = GameConfig.CaseUpgradeLevelMultiplier ^ math.max(0, currentLevel - 1)
-	return math.floor(GameConfig.BaseCaseUpgradeCost * floorFactor * slotFactor * levelFactor)
+function GameConfig.GetFigureUpgradeCost(baseIncome: number, variantMultiplier: number, level: number): number
+	return math.ceil(baseIncome * variantMultiplier * 10 * GameConfig.FigureCostGrowth ^ (level - 1))
 end
 
-function GameConfig.GetCaseLevelIncomeMultiplier(level: number): number
-	local clamped = math.max(1, level)
-	return 1 + ((clamped - 1) * GameConfig.CaseUpgradeIncomePerLevel)
+function GameConfig.GetFigureLevelIncomeMultiplier(level: number): number
+	return 1 + (level - 1) * GameConfig.FigureIncomePerLevel
 end
 
 function GameConfig.GetUpgrade(key: string): UpgradeDef?
@@ -219,6 +217,22 @@ function GameConfig.GetUpgrade(key: string): UpgradeDef?
 end
 
 function GameConfig.GetUpgradeCost(def: UpgradeDef, level: number): number
+	if def.Key == "ExpandBase" then
+		-- The first pad is the base price. Each following pad uses the
+		-- destination floor's ratio, preserving all earlier prices.
+		local width = GameConfig.CasesPerFloor
+		local price = def.BaseCost * def.CostMultiplier ^ math.min(level, width - 1)
+		local remaining = level - (width - 1)
+		local rates = GameConfig.ExpansionGrowth
+		local index = 1
+		while remaining > 0 do
+			local steps = math.min(remaining, width)
+			price *= rates[math.min(index, #rates)] ^ steps
+			remaining -= steps
+			index += 1
+		end
+		return math.floor(price)
+	end
 	return math.floor(def.BaseCost * def.CostMultiplier ^ level)
 end
 
@@ -226,6 +240,12 @@ end
 function GameConfig.GetUpgradeLevel(data: { [string]: any }, key: UpgradeKey): number
 	local upgrades = data.Upgrades
 	return if type(upgrades) == "table" then tonumber(upgrades[key]) or 0 else 0
+end
+
+function GameConfig.GetFigureCap(data: { [string]: any }): number
+	local def = assert(GameConfig.GetUpgrade("FigureCap"))
+	local ranks = math.clamp(math.floor(GameConfig.GetUpgradeLevel(data, def.Key)), 0, def.MaxLevel)
+	return GameConfig.BaseFigureCap + ranks * def.PerLevel
 end
 
 -- Display pads: a full first floor, plus one per ExpandBase level. A floor exists once it has a pad.
@@ -268,11 +288,6 @@ end
 -- Playtime rewards reset on this key (UTC day number)
 function GameConfig.GetPlaytimeDay(): number
 	return math.floor(os.time() / 86400)
-end
-
-function GameConfig.GetRefillTokenCost(tierId: string): number
-	local mult = GameConfig.TierRefillTokenMultiplier[tierId] or 1
-	return math.max(1, math.ceil(GameConfig.BaseRefillTokenCost * mult))
 end
 
 return GameConfig

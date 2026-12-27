@@ -16,7 +16,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local MachinesView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("MachinesView"))
+local MachinesView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("MachinesView"))
 
 local MachinesController = {}
 
@@ -114,13 +114,13 @@ local invoke = Remotes.Invoke
 local function formatOddsSummary(
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 ): string
 	local parts: { string } = {}
-	for _, entry in FigureConfig.GetRarityOdds(poolId, subRosterId, tierId) do
+	for _, entry in FigureConfig.GetRarityOdds(poolId, subRosterId, variantId) do
 		table.insert(parts, ("%s %s"):format(entry.Rarity.DisplayName:sub(1, 3):upper(), Format.Odds(entry.Chance)))
 	end
-	return "Odds: " .. table.concat(parts, "  •  ")
+	return variantId .. " figure odds  " .. table.concat(parts, "  •  ")
 end
 
 local function buildRosterRow(
@@ -175,20 +175,35 @@ function MachinesController.Refresh()
 	if type(preview) == "table" then
 		local poolId = preview.PoolId :: MachineConfig.PoolId
 		local subId: string? = preview.SubRosterId
-		local tierId = preview.TierId :: MachineConfig.TierId
-		local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-		local display = MachineConfig.GetMachineDisplayName(poolId, subId, tierId)
+		local variantId = MachineConfig.NormalizeVariantId(preview.VariantId)
+		local variant = MachineConfig.Variants[variantId]
+		local display = MachineConfig.GetMachineDisplayName(poolId, subId, variantId)
 		local noun = if Shared.ArtConfig.GetRosterArt(subId) then "Crates" else "Capsules"
 
+		view.Variant.TextColor3 = variant.PrimaryColor
+		view.Variant.Text = ("Roll %g%%  •  1 guaranteed %s per load  •  %gx income"):format(
+			MachineConfig.GetVariantChance(variantId) * 100,
+			variant.DisplayName,
+			variant.IncomeMultiplier
+		)
+		local extraOdds = MachineConfig.GetExtraChestOdds(variantId)
+		local extras = {}
+		for _, id in MachineConfig.VariantOrder do
+			if extraOdds[id] then
+				table.insert(extras, ("%s %g%%"):format(id, extraOdds[id]))
+			end
+		end
+		view.Extras.Text = "Extra prizes  " .. table.concat(extras, "  •  ")
 		if type(pending) == "table" then
-			local cost = tonumber(pending.ConstructCost) or MachineConfig.GetConstructCost(poolId, subId, tierId)
+			local cost = tonumber(pending.ConstructCost) or MachineConfig.GetConstructCost(poolId, subId, variantId)
 			title.Text = "PREVIEW: " .. display
-			local baseTries = MachineConfig.GetBaseTries(tierId)
-			stats.Text = ("%s %d  •  Tries %d  •  Luck %.1fx"):format(
+			local baseTries = MachineConfig.GetBaseTries(variantId)
+			stats.Text = ("%s %d  •  Tries %d  •  %s luck %.1fx"):format(
 				noun,
-				tier.BoxCount,
+				variant.BoxCount,
 				baseTries,
-				tier.LuckMultiplier
+				variant.DisplayName,
+				variant.LuckMultiplier
 			)
 			build.setRole("go")
 			build.setIcon(nil)
@@ -196,21 +211,22 @@ function MachinesController.Refresh()
 			build.setEnabled(true)
 		else
 			title.Text = display
-			local maxTries = tonumber(preview.MaxTries) or MachineConfig.GetBaseTries(tierId)
-			stats.Text = ("%s %d/%d  •  Tries %d/%d  •  Luck %.1fx"):format(
+			local maxTries = tonumber(preview.MaxTries) or MachineConfig.GetBaseTries(variantId)
+			stats.Text = ("%s %d/%d  •  Tries %d/%d  •  %s luck %.1fx"):format(
 				noun,
-				tonumber(preview.BoxesRemaining) or tier.BoxCount,
-				tier.BoxCount,
+				tonumber(preview.BoxesRemaining) or variant.BoxCount,
+				variant.BoxCount,
 				tonumber(preview.TriesRemaining) or maxTries,
 				maxTries,
-				tier.LuckMultiplier
+				variant.DisplayName,
+				variant.LuckMultiplier
 			)
 			build.setRole("locked")
 			build.setIcon("lock")
 			build.setText("REROLL FIRST")
 			build.setEnabled(false)
 		end
-		odds.Text = formatOddsSummary(poolId, subId, tierId)
+		odds.Text = formatOddsSummary(poolId, subId, variantId)
 	end
 
 	for _, child in list:GetChildren() do

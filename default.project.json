@@ -5,6 +5,14 @@
 		"ReplicatedStorage": {
 			"$className": "ReplicatedStorage",
 			"$ignoreUnknownInstances": true,
+			"VFX": {
+				"$className": "Folder",
+				"$ignoreUnknownInstances": true,
+				"Variants": { "$className": "Folder", "$ignoreUnknownInstances": true },
+				"Claw": { "$className": "Folder", "$ignoreUnknownInstances": true },
+				"Crates": { "$className": "Folder", "$ignoreUnknownInstances": true },
+				"Showroom": { "$className": "Folder", "$ignoreUnknownInstances": true }
+			},
 			"Shared": {
 				"$path": "src/shared",
 				"$ignoreUnknownInstances": true

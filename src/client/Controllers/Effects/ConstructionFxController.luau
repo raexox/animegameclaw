@@ -79,7 +79,7 @@ local function spawnWorker(parent: Instance, cf: CFrame): Model
 	return worker
 end
 
-local function playDustBurst(parent: Instance, centerCF: CFrame, tierColor: Color3, celebratory: boolean)
+local function playDustBurst(parent: Instance, centerCF: CFrame, variantColor: Color3, celebratory: boolean)
 	for i = 1, 10 do
 		local angle = (i / 10) * math.pi * 2
 		local puff = makeFxPart({
@@ -87,7 +87,7 @@ local function playDustBurst(parent: Instance, centerCF: CFrame, tierColor: Colo
 			Shape = Enum.PartType.Ball,
 			Size = Vector3.new(2.2, 2.2, 2.2),
 			CFrame = centerCF * CFrame.new(math.cos(angle) * 3.2, 2.5, math.sin(angle) * 2.5),
-			Color = if celebratory and (i % 2 == 0) then tierColor else Color3.fromRGB(242, 244, 248),
+			Color = if celebratory and (i % 2 == 0) then variantColor else Color3.fromRGB(242, 244, 248),
 			Material = if celebratory and (i % 2 == 0) then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 			Transparency = 0.15,
 			Parent = parent,
@@ -102,7 +102,7 @@ local function playDustBurst(parent: Instance, centerCF: CFrame, tierColor: Colo
 	end
 end
 
-local function playConstructionAnimation(plotIndex: number, tierId: MachineConfig.TierId, instant: boolean)
+local function playConstructionAnimation(plotIndex: number, variantId: MachineConfig.VariantId, instant: boolean)
 	local plots = Workspace:FindFirstChild("Plots")
 	if not plots then
 		return
@@ -116,15 +116,15 @@ local function playConstructionAnimation(plotIndex: number, tierId: MachineConfi
 		return
 	end
 
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-	local celebratory = (tierId == "Diamond" or tierId == "Cosmic")
+	local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
+	local celebratory = variant.Order >= MachineConfig.Variants.Diamond.Order
 
 	local fxFolder = Instance.new("Folder")
 	fxFolder.Name = "ConstructionFX_" .. tostring(plotIndex)
 	fxFolder.Parent = Workspace
 
 	if instant then
-		playDustBurst(fxFolder, padCF, tier.AccentColor, celebratory)
+		playDustBurst(fxFolder, padCF, variant.AccentColor, celebratory)
 		Debris:AddItem(fxFolder, 1.2)
 		return
 	end
@@ -175,7 +175,7 @@ local function playConstructionAnimation(plotIndex: number, tierId: MachineConfi
 	-- 3. At 1.8s, dust cloud burst as new machine swaps in
 	task.delay(1.8, function()
 		if fxFolder.Parent then
-			playDustBurst(fxFolder, padCF, tier.AccentColor, celebratory)
+			playDustBurst(fxFolder, padCF, variant.AccentColor, celebratory)
 		end
 	end)
 
@@ -191,13 +191,13 @@ function ConstructionFxController.Start()
 
 	local folder = Remotes.GetFolder()
 	local ev = folder:WaitForChild(Remotes.EventNames.ConstructionFx) :: RemoteEvent
-	ev.OnClientEvent:Connect(function(plotIndex: any, _poolId: any, _subId: any, tierId: any, instant: any)
+	ev.OnClientEvent:Connect(function(plotIndex: any, _poolId: any, _subId: any, variantId: any, instant: any)
 		if type(plotIndex) ~= "number" then
 			return
 		end
 		playConstructionAnimation(
 			plotIndex,
-			(if type(tierId) == "string" then tierId else "Normal") :: MachineConfig.TierId,
+			(if type(variantId) == "string" then variantId else "Normal") :: MachineConfig.VariantId,
 			instant == true
 		)
 	end)

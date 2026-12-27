@@ -45,7 +45,6 @@ type Labels = {
 	Atm: TextLabel,
 	RosterUpgrade: TextLabel,
 	Recover: TextLabel,
-	Holo: TextLabel,
 }
 
 type Prompts = {
@@ -117,17 +116,53 @@ local function makePart(props: {
 	return part
 end
 
+-- The black throat masks the stock cabinet's solid bed as the prize slips below it.
+local function buildDepositChute(container: Instance, baseCF: CFrame)
+	local cfg = GameConfig.Claw
+	local origin = baseCF * CFrame.new(cfg.ChuteLocalX, cfg.BedY, cfg.ChuteLocalZ)
+	local width = cfg.ChuteOuterWidth * cfg.PrizeZoneScale
+	local height = cfg.ChuteHeight
+	local steel = Color3.fromRGB(49, 62, 82)
+	local brass = Color3.fromRGB(239, 175, 73)
+	local dark = Color3.fromRGB(16, 21, 34)
+	local chute = Instance.new("Model")
+	chute.Name = "DepositChute"
+	local function piece(name: string, size: Vector3, cf: CFrame, color: Color3)
+		return BuildKit.part(chute, name, size, origin * cf, color, {
+			Collide = false, Shadow = false, Material = Enum.Material.SmoothPlastic,
+		})
+	end
+	piece("Throat", Vector3.new(width, 0.06, width), CFrame.identity, Color3.fromRGB(3, 4, 9))
+	-- Butt the rails together at the corners so the lip has no overlapping faces.
+	for i = 0, 3 do
+		local side = CFrame.Angles(0, i * math.pi / 2, 0)
+		local function rail(name: string, y: number, h: number, depth: number, color: Color3)
+			local span = if i % 2 == 0 then width else width - 2 * depth
+			piece(name, Vector3.new(span, h, depth), side * CFrame.new(0, y, (width - depth) / 2), color)
+		end
+		rail("Foot", 0.07, 0.14, 0.15, dark)
+		rail("Wall", height / 2, height - 0.28, 0.09, steel)
+		rail("Lip", height - 0.085, 0.11, 0.14, dark)
+		rail("BrassEdge", height - 0.015, 0.03, 0.14, brass)
+		local corner = width / 2 - 0.08
+		BuildKit.ball(chute, "Rivet", 0.115, origin * side * CFrame.new(corner, height, corner), steel, {
+			Collide = false, Shadow = false,
+		})
+	end
+	chute.Parent = container
+end
+
 -- The cabinet on the machine_spawn pad; also shrunk into the hologram preview
 local function buildClawCabinetShell(
 	container: Instance,
 	baseCF: CFrame,
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 )
 	container:ClearAllChildren()
 
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
 
 	local art = ArtConfig.GetRosterArt(subRosterId)
@@ -135,14 +170,13 @@ local function buildClawCabinetShell(
 	local extraH = if art and themed and art.ExtraHeight then art.ExtraHeight else 0
 	container:SetAttribute("ClawHeightOffset", extraH)
 	if art and themed then
-		-- Themed cabinet (e.g. art/blender/onepiece.py): painted wood, iron tinted by tier
+		-- Themed cabinet (e.g. art/blender/onepiece.py): painted wood, iron tinted by variant
 		for _, name in art.Cabinet do
 			ArtKit.Place(name, container, baseCF)
 		end
 		ArtKit.Place(art.Iron, container, baseCF, {
-			Color = if tier.Id == "Normal" then art.IronColor else tier.PrimaryColor,
+			Color = if variant.Id == "Normal" then art.IronColor else variant.PrimaryColor,
 		})
-		ArtKit.Place(art.ChuteBox, container, baseCF, { Transparency = 0.8, Shadow = false })
 		if art.Joystick and art.JoystickLocalPos then
 			local joyCF = baseCF * CFrame.new(art.JoystickLocalPos)
 			local joy = ArtKit.Place(art.Joystick, container, joyCF, { Name = "Joystick" })
@@ -175,12 +209,14 @@ local function buildClawCabinetShell(
 		light.Color = Color3.fromRGB(255, 226, 170)
 		light.Parent = lamp
 	else
-		-- Blender art (art/blender/cabinet.py): body = pool colour, frame = tier primary, marquee = tier accent
+		-- Blender art (art/blender/cabinet.py): body = pool colour, frame = variant primary, marquee = variant accent
 		ArtKit.Place("Cab_Body", container, baseCF, { Color = accent })
-		ArtKit.Place("Cab_Frame", container, baseCF, { Color = tier.PrimaryColor })
-		ArtKit.Place("Cab_Marquee", container, baseCF, { Color = tier.AccentColor })
+		ArtKit.Place("Cab_Frame", container, baseCF, { Color = variant.PrimaryColor })
+		ArtKit.Place("Cab_Marquee", container, baseCF, { Color = variant.AccentColor })
 		ArtKit.Place("Cab_Details", container, baseCF)
 	end
+
+	buildDepositChute(container, baseCF)
 
 	-- Invisible colliders; ControlDeck also hosts the ClawPrompt (ClawService)
 	makePart({
@@ -243,8 +279,8 @@ local function buildClawCabinetShell(
 	BuildKit.surfaceText(
 		sign,
 		Enum.NormalId.Front,
-		MachineConfig.GetMachineDisplayName(poolId, subRosterId, tierId):upper(),
-		{ Color = tier.AccentColor, PixelsPerStud = 40 }
+		MachineConfig.GetMachineDisplayName(poolId, subRosterId, variantId):upper(),
+		{ Color = variant.AccentColor, PixelsPerStud = 40 }
 	)
 end
 
@@ -300,11 +336,11 @@ local function buildFigurePreview(
 	slotCF: CFrame,
 	fig: FigureConfig.FigureDefinition,
 	level: number,
-	tierId: MachineConfig.TierId,
+	variantId: MachineConfig.VariantId,
 	hasBuiltInStand: boolean
 )
 	local rarity = FigureConfig.Rarities[fig.Rarity]
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
+	local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
 	local figModel = Instance.new("Model")
 	figModel.Name = "FigurePreview"
 	figModel.Parent = slotModel
@@ -318,10 +354,10 @@ local function buildFigurePreview(
 		ArtKit.Place("Fig_ChibiOutfit", figModel, figCF, { Color = fig.AccentColor })
 		ArtKit.Place("Fig_ChibiHair", figModel, figCF, { Color = art.Hair })
 		if body then
-			ArtKit.ApplyTierAura(body, tierId, 14)
+			ArtKit.ApplyVariantAura(body, variantId, 14)
 		end
 		local glow = Instance.new("PointLight")
-		glow.Color = if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
+		glow.Color = if variantId ~= "Normal" then variant.PrimaryColor else rarity.Color
 		glow.Brightness = math.min(2.2, 0.6 + (rarity.Order * 0.2) + (level * 0.08))
 		glow.Range = 8
 		glow.Parent = body
@@ -391,13 +427,13 @@ local function buildFigurePreview(
 		Parent = figModel,
 	})
 
-	-- Soft aura light scaling with rarity & case level (and placeholder particle aura for non-Normal tiers)
+	-- Soft aura light scaling with rarity & case level (and placeholder particle aura for non-Normal variants)
 	local light = Instance.new("PointLight")
-	light.Color = if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
+	light.Color = if variantId ~= "Normal" then variant.PrimaryColor else rarity.Color
 	light.Brightness = math.min(2.2, 0.6 + (rarity.Order * 0.2) + (level * 0.08))
 	light.Range = 8
 	light.Parent = torso
-	ArtKit.ApplyTierAura(torso, tierId, 14)
+	ArtKit.ApplyVariantAura(torso, variantId, 14)
 end
 
 -- Floating label (rich text): readable from the walkway, unlike text on a horizontal top face
@@ -429,30 +465,63 @@ local function billboard(adornee: BasePart, text: string, offsetY: number, color
 	return label
 end
 
+-- Static label anchor for cases and spinning previews. Parent after all row attributes are set.
+local function makeShowroomLabel(
+	model: Model,
+	anchor: BasePart,
+	poolId: MachineConfig.PoolId,
+	subRosterId: string?,
+	variantId: MachineConfig.VariantId,
+	money: string,
+	isPreview: boolean
+): BillboardGui
+	local bounds, size = model:GetBoundingBox()
+	local roof = bounds.Position + Vector3.yAxis * (size.Y / 2)
+	local footprint = Vector2.new(size.X, size.Z)
+	if isPreview then
+		-- Allow for the preview's bob and full rotation without moving the text each spin.
+		roof += Vector3.yAxis * 0.55
+		footprint = Vector2.one * footprint.Magnitude
+	end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = if isPreview then "HologramLabel" else "LabelGui"
+	gui.Adornee = anchor
+	gui.StudsOffsetWorldSpace = roof - anchor.Position
+	gui.LightInfluence = 0
+	gui.MaxDistance = 60
+	gui:SetAttribute("RoofSize", footprint)
+	gui:SetAttribute("VariantId", variantId)
+	gui:SetAttribute("Roster", MachineConfig.GetMachineDisplayName(poolId, subRosterId))
+	gui:SetAttribute("RosterColor", MachineConfig.GetAccentColor(poolId, subRosterId))
+	gui:SetAttribute("Money", money)
+	gui:AddTag("ShowroomLabel")
+	return gui
+end
+
 -- Glass case and figure standing on a pad
 local function buildCase(
 	slotCF: CFrame,
 	figure: FigureConfig.FigureDefinition,
 	level: number,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 ): Model
 	local model = Instance.new("Model")
 	model.Name = "Case"
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-	-- A figure whose anime has its own art gets that anime's case; metal bits match the figure's tier
+	local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
+	-- A figure whose anime has its own art gets that anime's case; metal bits match the figure's variant
 	local art = ArtConfig.GetRosterArt(figure.SubRosterId)
 	local figureCF = slotCF
 	local caseBody = art and ArtKit.Place(art.Case, model, slotCF)
 	if art and caseBody then
-		local ironColor = if tierId ~= "Normal"
-			then tier.PrimaryColor
+		local ironColor = if variantId ~= "Normal"
+			then variant.PrimaryColor
 			elseif level >= 2 then getCaseTrimColor(level)
 			else art.CaseIronColor or art.IronColor
 		local iron = ArtKit.Place(art.CaseIron, model, slotCF, {
 			Color = ironColor,
-			Material = if tierId ~= "Normal" then Enum.Material.Metal else nil,
+			Material = if variantId ~= "Normal" then Enum.Material.Metal else nil,
 		})
-		if iron and tierId ~= "Normal" then
+		if iron and variantId ~= "Normal" then
 			iron.Reflectance = 0.25
 		end
 		ArtKit.Place(art.CaseGlass, model, slotCF, { Transparency = 0.84, Shadow = false })
@@ -476,12 +545,12 @@ local function buildCase(
 		figureCF = slotCF * CFrame.new(0, art.CaseFigureY - CASE_FIGURE_Y, 0)
 	else
 		ArtKit.Place("Case_Base", model, slotCF)
-		local trimColor = if tierId ~= "Normal" then tier.PrimaryColor else getCaseTrimColor(level)
+		local trimColor = if variantId ~= "Normal" then variant.PrimaryColor else getCaseTrimColor(level)
 		local trim = ArtKit.Place("Case_Trim", model, slotCF, {
 			Color = trimColor,
-			Material = if tierId ~= "Normal" then Enum.Material.Metal else nil,
+			Material = if variantId ~= "Normal" then Enum.Material.Metal else nil,
 		})
-		if trim and tierId ~= "Normal" then
+		if trim and variantId ~= "Normal" then
 			trim.Reflectance = 0.25
 		end
 		local caseGlass = ArtKit.Place("Case_Glass", model, slotCF, {
@@ -503,35 +572,29 @@ local function buildCase(
 		CanCollide = false,
 		Parent = model,
 	})
-	buildFigurePreview(model, figureCF, figure, level, tierId, caseBody ~= nil)
+	buildFigurePreview(model, figureCF, figure, level, variantId, caseBody ~= nil)
 	model.WorldPivot = slotCF
 	model:ScaleTo(CASE_SCALE)
 
-	local rarity = FigureConfig.Rarities[figure.Rarity]
 	local rate = math.floor(
 		figure.BaseIncomePerSec
-				* MachineConfig.GetTierIncomeMultiplier(tierId)
-				* GameConfig.GetCaseLevelIncomeMultiplier(level)
+				* MachineConfig.GetVariantIncomeMultiplier(variantId)
+				* GameConfig.GetFigureLevelIncomeMultiplier(level)
 			+ 0.5
 	)
-	local titleLine = if tierId ~= "Normal"
-		then ("%s %s"):format(tier.DisplayName, figure.DisplayName)
-		else figure.DisplayName
-	billboard(
-		collider,
-		("%s\nLv.%d • %s"):format(titleLine, level, Format.CashPerSec(rate)),
-		if caseBody
-			then caseBody.Position.Y + caseBody.Size.Y / 2 - collider.Position.Y + 2.9
-			else CASE_SCALE * 4.8 + 1.6,
-		if tierId ~= "Normal" then tier.PrimaryColor else rarity.Color
+	local gui = makeShowroomLabel(
+		model, collider, figure.PoolId, figure.SubRosterId, variantId, Format.Cash(rate) .. " / S", false
 	)
+	gui:SetAttribute("Figure", figure.DisplayName)
+	gui:SetAttribute("Level", level)
+	gui.Parent = collider
 	return model
 end
 
 local function buildClosedBoxOnPad(
 	slotCF: CFrame,
 	figure: FigureConfig.FigureDefinition,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 ): Model
 	local model = Instance.new("Model")
 	model.Name = "UnopenedBox"
@@ -539,10 +602,10 @@ local function buildClosedBoxOnPad(
 	local boxCF = slotCF * CFrame.new(0, 1.35, 0)
 	local placed: BasePart? = nil
 	local boxTop: BasePart? = nil
-	local usedTieredCrate = false
+	local usedVariantCrate = false
 	if art and ArtKit.Has(art.Crate) then
-		placed = ArtKit.PlaceDisplayCrate(art.Crate, tierId, model, boxCF)
-		usedTieredCrate = placed ~= nil
+		placed = ArtKit.PlaceDisplayCrate(art.Crate, variantId, model, boxCF)
+		usedVariantCrate = placed ~= nil
 	end
 	if not placed then
 		local accent = MachineConfig.GetAccentColor(figure.PoolId, figure.SubRosterId)
@@ -561,12 +624,12 @@ local function buildClosedBoxOnPad(
 			})
 		end
 	end
-	if placed and not usedTieredCrate then
-		ArtKit.ApplyCrateTier(placed, tierId, 10)
+	if placed and not usedVariantCrate then
+		ArtKit.ApplyCrateVariant(placed, variantId, 10)
 	end
-	if boxTop and tierId ~= "Normal" then
-		local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-		boxTop.Color = tier.PrimaryColor
+	if boxTop and variantId ~= "Normal" then
+		local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
+		boxTop.Color = variant.PrimaryColor
 		boxTop.Material = Enum.Material.Metal
 		boxTop.Reflectance = 0.25
 	end
@@ -595,11 +658,11 @@ local function fillPad(
 	unopened: boolean?,
 	floorNumber: number?,
 	caseIndex: number?,
-	tierIdRaw: string?
+	variantIdRaw: string?
 )
-	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
+	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
 	local stateTag = if unopened then "box" else "open"
-	local key = if figure then ("%s|%d|%s|%s"):format(figure.Id, level, stateTag, tierId) else "empty|" .. level
+	local key = if figure then ("%s|%d|%s|%s"):format(figure.Id, level, stateTag, variantId) else "empty|" .. level
 	if pad.Key == key then
 		return
 	end
@@ -612,12 +675,12 @@ local function fillPad(
 		-- Only opened display cases turn; unopened crates keep their existing orientation.
 		local contentCF = if unopened then pad.SlotCF else pad.SlotCF * CFrame.Angles(0, math.pi, 0)
 		local content = if unopened
-			then buildClosedBoxOnPad(contentCF, figure, tierId)
-			else buildCase(contentCF, figure, level, tierId)
+			then buildClosedBoxOnPad(contentCF, figure, variantId)
+			else buildCase(contentCF, figure, level, variantId)
 		content:SetAttribute("FloorNumber", floorNumber or 1)
 		content:SetAttribute("CaseIndex", caseIndex or 1)
 		content:SetAttribute("IsUnopenedBox", unopened == true)
-		content:SetAttribute("TierId", tierId)
+		content:SetAttribute("VariantId", variantId)
 		content:SetAttribute("SlotCF", contentCF)
 		content:SetAttribute("FullScale", if unopened then 2.9 else CASE_SCALE)
 		content.Parent = plot.ShowroomFolder
@@ -627,10 +690,10 @@ local function fillPad(
 			pad.Prompt.ActionText = "Opening..."
 			pad.Prompt.ObjectText = "Opening Crate"
 		else
-			local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
+			local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
 			pad.Label.Text = "MANAGE\nLv." .. level
 			pad.Prompt.ActionText = "Manage Case"
-			pad.Prompt.ObjectText = ("%s%s (Lv.%d)"):format(tierPrefix, figure.DisplayName, level)
+			pad.Prompt.ObjectText = ("%s%s (Lv.%d)"):format(variantPrefix, figure.DisplayName, level)
 		end
 	else
 		pad.Label.Text = if level > 1 then "PLACE\nLv." .. level else "PLACE\nFIGURE"
@@ -641,6 +704,12 @@ end
 
 -- Turns a template display_case part into a working pad: text and prompt on its displaycase_button
 local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, caseIndex: number): Pad
+	local placePrompt = makePrompt(plotModel, part, "PlaceCratePrompt", "Place Crate", "Display Case", {
+		FloorNumber = floorNumber,
+		CaseIndex = caseIndex,
+	})
+	-- The owner sees this prompt locally only while holding a crate.
+	placePrompt.Enabled = false
 	local button: BasePart = part
 	for _, d in part:GetDescendants() do
 		if d:IsA("BasePart") and d.Name == "displaycase_button" and d.Material == Enum.Material.Neon then
@@ -846,7 +915,7 @@ end
 -- Small see-through copy of the rolled machine above holo_spawn. HologramController spins and bobs it.
 local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
 	local key = if pending
-		then ("%s|%s|%s"):format(pending.PoolId, pending.SubRosterId or "", pending.TierId)
+		then ("%s|%s|%s"):format(pending.PoolId, pending.SubRosterId or "", pending.VariantId)
 		else "none"
 	if plot.HoloKey == key and plot.HoloPending == pending then
 		return
@@ -856,13 +925,12 @@ local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
 	plot.HoloFolder:ClearAllChildren()
 	plot.Prompts.Build.Enabled = pending ~= nil
 	if not pending then
-		plot.Labels.Holo.Text = ""
 		return
 	end
 
 	local model = Instance.new("Model")
 	model.Name = "Hologram"
-	buildClawCabinetShell(model, CFrame.identity, pending.PoolId, pending.SubRosterId, pending.TierId)
+	buildClawCabinetShell(model, CFrame.identity, pending.PoolId, pending.SubRosterId, pending.VariantId)
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
 			d.CanCollide = false
@@ -886,16 +954,14 @@ local function setHologram(plot: PlotRecord, pending: DataService.PendingRoll?)
 	model:AddTag("Hologram")
 	model.Parent = plot.HoloFolder
 
-	local tier = MachineConfig.Tiers[pending.TierId]
 	local cost = Format.Cash(pending.ConstructCost)
-	plot.Labels.Holo.Text = table.concat({
-		hex(tier.AccentColor, tier.DisplayName:upper()),
-		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId),
-		hex(Color3.fromRGB(123, 245, 166), cost),
-	}, "\n")
+	local label = makeShowroomLabel(
+		model, plot.HoloSpawn, pending.PoolId, pending.SubRosterId, pending.VariantId, cost, true
+	)
+	label.Parent = plot.HoloFolder
 	plot.Prompts.Build.ActionText = "Build for " .. cost
 	plot.Prompts.Build.ObjectText =
-		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.TierId)
+		MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.VariantId)
 end
 
 -- Fit the authored rows to the physical sign without splitting words or odds across lines.
@@ -919,30 +985,30 @@ local function setFittedScreenText(label: TextLabel, text: string)
 end
 
 local function setMachineScreens(plot: PlotRecord, machine: DataService.MachineState)
-	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
+	local variant = MachineConfig.Variants[machine.VariantId] or MachineConfig.Variants.Normal
 	local rosterName = MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId)
 	local rosterColor = MachineConfig.GetAccentColor(machine.PoolId, machine.SubRosterId)
-	local odds: { string } = { "Chances" }
-	for _, entry in FigureConfig.GetRarityOdds(machine.PoolId, machine.SubRosterId, machine.TierId) do
+	local odds: { string } = { variant.DisplayName .. " odds" }
+	for _, entry in FigureConfig.GetRarityOdds(machine.PoolId, machine.SubRosterId, machine.VariantId) do
 		table.insert(odds, hex(entry.Rarity.Color, entry.Rarity.DisplayName .. " " .. Format.Odds(entry.Chance)))
 	end
 	setFittedScreenText(
 		plot.Labels.MachineName,
-		hex(tier.AccentColor, tier.DisplayName:upper()) .. " " .. hex(rosterColor, rosterName:upper())
+		hex(variant.AccentColor, variant.DisplayName:upper()) .. " " .. hex(rosterColor, rosterName:upper())
 	)
 	setFittedScreenText(
 		plot.Labels.MachineInfo,
 		table.concat({
 			"Prizes",
-			("%d/%d"):format(machine.BoxesRemaining, tier.BoxCount),
+			("%d/%d"):format(machine.BoxesRemaining, variant.BoxCount),
 			"Tries",
-			("%d/%d"):format(machine.TriesRemaining, machine.MaxTries or MachineConfig.GetBaseTries(machine.TierId)),
+			("%d/%d"):format(machine.TriesRemaining, machine.MaxTries or MachineConfig.GetBaseTries(machine.VariantId)),
 		}, "\n")
 	)
 	setFittedScreenText(
 		plot.Labels.MachineMiddle,
 		table.concat({
-			hex(tier.AccentColor, tier.DisplayName),
+			hex(variant.AccentColor, variant.DisplayName),
 			hex(rosterColor, (rosterName:gsub(" (%S+)$", "\n%1"))),
 		}, "\n")
 	)
@@ -963,8 +1029,10 @@ local function setRosterButtons(plot: PlotRecord, data: DataService.PlayerData)
 
 	local previous = data.PreviousMachine
 	if previous then
-		local name = MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.TierId)
-		plot.Labels.Recover.Text = ("RECOVER MACHINE\n%s\n%d Tokens"):format(name, GameConfig.RecoverTokenCost)
+		local name = MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.VariantId)
+		plot.Labels.Recover.Text = ("RECOVER MACHINE\n%s\n%d prizes • %d tries\n%d Tokens"):format(
+			name, previous.BoxesRemaining, previous.TriesRemaining, GameConfig.RecoverTokenCost
+		)
 		plot.Prompts.Recover.ActionText = ("Recover for %d Tokens"):format(GameConfig.RecoverTokenCost)
 		plot.Prompts.Recover.ObjectText = name
 	else
@@ -994,18 +1062,17 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 			break
 		end
 		local placed = data.PlacedFigures[tostring(floorNumber)] or {}
-		local levels = data.CaseLevels[tostring(floorNumber)] or {}
 		for caseIndex, pad in floor.Pads do
 			local item = data.Inventory[placed[tostring(caseIndex)] or ""]
 			fillPad(
 				plot,
 				pad,
 				if item and item.FigureId then FigureConfig.GetById(item.FigureId) else nil,
-				math.max(1, levels[tostring(caseIndex)] or 1),
+				if item then item.Level or 1 else 1,
 				if item then item.Unopened == true else false,
 				floorNumber,
 				caseIndex,
-				if item then item.TierId else nil
+				if item then item.VariantId else nil
 			)
 		end
 	end
@@ -1033,9 +1100,9 @@ function PlotService.UpdateMachineShell(
 	plot: PlotRecord,
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 )
-	buildClawCabinetShell(plot.ClawFolder, plot.MachineCF, poolId, subRosterId, tierId)
+	buildClawCabinetShell(plot.ClawFolder, plot.MachineCF, poolId, subRosterId, variantId)
 end
 
 -- Back to the template with zero progression
@@ -1068,7 +1135,7 @@ local function setOwner(plot: PlotRecord, player: Player?)
 	for _, d in plot.Model:GetDescendants() do
 		if d:IsA("ProximityPrompt") then
 			d:SetAttribute("OwnerUserId", userId)
-			d.Enabled = userId ~= nil
+			d.Enabled = userId ~= nil and d.Name ~= "PlaceCratePrompt"
 		elseif d:IsA("ClickDetector") then
 			d:SetAttribute("OwnerUserId", userId)
 		end
@@ -1171,7 +1238,7 @@ local function adoptPlot(model: Model): PlotRecord?
 	if namePadding then
 		namePadding.PaddingBottom = UDim.new(0.34, 0) -- the crossbeam covers the bottom of this screen
 	end
-	-- Three columns matching the reference layout: Prizes/Tries (left), Tier/Roster (middle), Chances (right)
+	-- Three columns matching the reference layout: Prizes/Tries (left), Variant/Roster (middle), Chances (right)
 	local infoLabel = screenText("machineinfo_screen", inward, { PixelsPerStud = 40, StrokeThickness = 3 })
 	infoLabel.AnchorPoint = Vector2.new(0, 0)
 	infoLabel.Position = UDim2.fromScale(0.05, 0)
@@ -1270,7 +1337,6 @@ local function adoptPlot(model: Model): PlotRecord?
 			Atm = atmLabel,
 			RosterUpgrade = billboard(parts.rosterupgrade_button, "\n\n", 3.4, Color3.fromRGB(150, 236, 255)),
 			Recover = billboard(parts.rosterrecover_button, "\n\n", 3.4, BuildKit.Palette.Gold),
-			Holo = billboard(parts.holo_spawn, "\n\n", 7),
 		},
 		Prompts = {
 			SkipAll = skipPrompt,

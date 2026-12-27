@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local Remotes = Shared.Remotes
+local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local C = require(UI:WaitForChild("FwjelaaUIComponents"))
@@ -143,13 +144,20 @@ local function buildGui()
 	panel.Name = "DebugPanel"
 	panel.AnchorPoint = Vector2.new(1, 0.5)
 	panel.Position = UDim2.new(1, -18, 0.5, 0)
-	panel.Size = UDim2.fromOffset(400, 420)
+	panel.Size = UDim2.fromOffset(400, 496)
 	panel.BackgroundColor3 = P.dusk
 	panel.BackgroundTransparency = 0
 	panel.Visible = false
 	panel.Parent = gui
 	C.corner(panel, UDim.new(0, 18))
 	C.outline(panel, 3.5, ACCENT)
+	local scale = Instance.new("UIScale")
+	scale.Parent = panel
+	local function fitPanel()
+		local size = gui.AbsoluteSize
+		scale.Scale = math.clamp(math.min((size.X - 30) / 400, (size.Y - 24) / 496), 0.1, 1)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitPanel)
 
 	-- Header bar
 	local header = Instance.new("Frame")
@@ -164,7 +172,7 @@ local function buildGui()
 	C.outline(header, 2.5, ACCENT)
 	C.addHalftone(header, ACCENT, UDim.new(0, 12), 0.78, 1)
 
-	C.Text("title", "DEBUG MENU (STUDIO)", {
+	local title = C.Text("title", "DEBUG MENU (STUDIO)", {
 		size = UDim2.new(1, -60, 1, 0),
 		position = UDim2.fromOffset(14, 0),
 		align = Enum.TextXAlignment.Left,
@@ -262,7 +270,82 @@ local function buildGui()
 		end,
 	}, MINT, 2.5)
 
-	local resetRow = makeRow(body, 7, 46)
+	local picker = Instance.new("Frame")
+	picker.Name = "VariantPicker"
+	picker.BackgroundTransparency = 1
+	picker.Position = body.Position
+	picker.Size = body.Size
+	picker.Visible = false
+	picker.Parent = panel
+	local function showPicker(open: boolean)
+		body.Visible = not open
+		picker.Visible = open
+		title.Text = if open then "FORCE VARIANT" else "DEBUG MENU (STUDIO)"
+		setStatus(if open then "Same roster  •  Fresh crates and tries" else "Press P to toggle  •  Studio only")
+	end
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible then showPicker(false) end
+	end)
+	C.NeonButton({
+		name = "ForceVariant",
+		text = "FORCE VARIANT",
+		textStyle = "small",
+		size = UDim2.fromOffset(370, 38),
+		depth = 2,
+		layoutOrder = 7,
+		parent = body,
+		onActivated = function() showPicker(true) end,
+	}, Color3.fromHex("#C88BFF"), 2.5)
+
+	local grid = Instance.new("ScrollingFrame")
+	grid.Name = "Variants"
+	grid.Size = UDim2.new(1, 0, 1, -48)
+	grid.BackgroundTransparency = 1
+	grid.BorderSizePixel = 0
+	grid.ScrollBarThickness = 4
+	grid.CanvasSize = UDim2.new()
+	grid.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	grid.Parent = picker
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 5)
+	padding.PaddingLeft = UDim.new(0, 5)
+	padding.PaddingBottom = UDim.new(0, 6)
+	padding.Parent = grid
+	local layout = Instance.new("UIGridLayout")
+	layout.CellSize = UDim2.fromOffset(174, 34)
+	layout.CellPadding = UDim2.fromOffset(10, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = grid
+	local rebuilding = false
+	for i, id in MachineConfig.VariantOrder do
+		local variant = MachineConfig.Variants[id]
+		C.NeonButton({
+			name = id,
+			text = variant.DisplayName,
+			textStyle = "small",
+			size = layout.CellSize,
+			layoutOrder = i,
+			depth = 2,
+			parent = grid,
+			onActivated = function()
+				if rebuilding then return end
+				rebuilding = true
+				sendDebugAction("ForceVariant", id)
+				rebuilding = false
+			end,
+		}, variant.PrimaryColor, 2)
+	end
+	C.NeonButton({
+		text = "BACK",
+		textStyle = "small",
+		size = UDim2.fromOffset(370, 36),
+		position = UDim2.new(0, 0, 1, -38),
+		depth = 2,
+		parent = picker,
+		onActivated = function() showPicker(false) end,
+	}, CYAN, 2)
+
+	local resetRow = makeRow(body, 8, 46)
 	C.NeonButton({
 		text = "RESET ALL PLAYER DATA",
 		textStyle = "small",
@@ -285,6 +368,7 @@ local function buildGui()
 	})
 
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	fitPanel()
 	Panel = panel
 end
 

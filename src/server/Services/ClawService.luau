@@ -26,6 +26,7 @@ local PrizeFall = require(World:WaitForChild("PrizeFall"))
 
 type SpawnedBox = {
 	Id: string,
+	VariantId: MachineConfig.VariantId,
 	LocalX: number,
 	LocalY: number,
 	LocalZ: number,
@@ -42,7 +43,7 @@ local CHUTE_LOCAL_Z = ClawCfg.ChuteLocalZ
 local GRAB_RADIUS = ClawCfg.GrabRadius
 local BOX_SIZE = Vector3.new(1.55, 1.55, 1.55)
 local CABINET_FLOOR_Y = 4.95
-local BED_Y = 4.25 -- top of the prize bed
+local BED_Y = ClawCfg.BedY -- top of the prize bed
 local CAPSULE_REST_Y = CABINET_FLOOR_Y - BED_Y
 local CAPSULE_HEIGHT = 1.55
 local PRIZE_SPACING = 1.95 -- centre to centre, so solid crates don't clip into each other
@@ -55,6 +56,7 @@ local ActiveClawSessions: { [Player]: { Root: BasePart, Died: RBXScriptConnectio
 local Started = false
 
 local rng = Random.new()
+local stockRng = Random.new()
 
 local function isFigurePlaced(data: DataService.PlayerData, instanceId: string): boolean
 	for _, floorMap in data.PlacedFigures do
@@ -87,8 +89,10 @@ end
 
 -- Distance from a bed spot to the nearest other prize; -1 when the spot is inside the chute corner
 local function getClearance(x: number, z: number, list: { SpawnedBox }, skip: SpawnedBox?, isCrate: boolean): number
-	local chuteExcl = ClawCfg.ChuteExclusionRadius + (if isCrate then 0.45 else 0) -- crates clear the chute box
-	if math.sqrt((x - CHUTE_LOCAL_X) ^ 2 + (z - CHUTE_LOCAL_Z) ^ 2) < chuteExcl then
+	-- Crates can face any direction, so include their diagonal and a small gap.
+	local prizeRadius = if isCrate then 1.1 else BOX_SIZE.X * 0.5
+	local exclusion = ClawCfg.ChuteOuterWidth * ClawCfg.PrizeZoneScale * 0.5 + prizeRadius + 0.08
+	if math.abs(x - CHUTE_LOCAL_X) < exclusion and math.abs(z - CHUTE_LOCAL_Z) < exclusion then
 		return -1
 	end
 	local nearest = math.huge
@@ -129,9 +133,9 @@ local function makeBoxPart(
 	worldCF: CFrame,
 	accentColor: Color3,
 	art: ArtConfig.RosterArt?,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 ): BasePart
-	local crate = if art then ArtKit.PlaceCrate(art.Crate, tierId, parent, worldCF, { Name = boxId }, 8) else nil
+	local crate = if art then ArtKit.PlaceCrate(art.Crate, variantId, parent, worldCF, { Name = boxId }, 8) else nil
 	if art and crate then
 		crate:SetAttribute("BoxId", boxId)
 		return crate
@@ -140,10 +144,10 @@ local function makeBoxPart(
 		or BuildKit.ball(parent, boxId, BOX_SIZE.X, worldCF, accentColor, { Collide = false })
 	part:SetAttribute("BoxId", boxId)
 	local top = ArtKit.Place("Capsule_Top", part, worldCF, { Color = accentColor })
-	ArtKit.ApplyCrateTier(part, tierId, 8)
-	if top and tierId ~= "Normal" then
-		local tier = MachineConfig.Tiers[MachineConfig.NormalizeTierId(tierId)]
-		top.Color = tier.PrimaryColor
+	ArtKit.ApplyCrateVariant(part, variantId, 8)
+	if top and variantId ~= "Normal" then
+		local variant = MachineConfig.Variants[MachineConfig.NormalizeVariantId(variantId)]
+		top.Color = variant.PrimaryColor
 		top.Material = Enum.Material.Metal
 		top.Reflectance = 0.25
 	end
@@ -242,52 +246,6 @@ local function ensureClawVisuals(plot: PlotService.PlotRecord, player: Player, p
 		end
 	end
 
-	-- Ensure visible glowing deposit funnel/chute marker in the front-left corner towards the player
-	if not plot.ClawFolder:FindFirstChild("DepositChute") then
-		local chuteCF = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.55, CHUTE_LOCAL_Z)
-		local chute = BuildKit.part(
-			plot.ClawFolder,
-			"DepositChute",
-			Vector3.new(2.2 * ClawCfg.PrizeZoneScale, 0.35, 2.2 * ClawCfg.PrizeZoneScale),
-			chuteCF,
-			Color3.fromRGB(16, 18, 30),
-			{ Collide = false }
-		)
-		local rim = BuildKit.part(
-			chute,
-			"ChuteRim",
-			Vector3.new(2.48 * ClawCfg.PrizeZoneScale, 0.22, 2.48 * ClawCfg.PrizeZoneScale),
-			chuteCF * CFrame.new(0, 0.14, 0),
-			BuildKit.Palette.Gold,
-			{ Collide = false }
-		)
-		rim.Material = Enum.Material.Neon
-		rim.Transparency = 0.28
-
-		local innerWell = BuildKit.part(
-			chute,
-			"ChuteWell",
-			Vector3.new(1.85 * ClawCfg.PrizeZoneScale, 0.16, 1.85 * ClawCfg.PrizeZoneScale),
-			chuteCF * CFrame.new(0, 0.2, 0),
-			Color3.fromRGB(6, 7, 16),
-			{ Collide = false }
-		)
-		local gui = Instance.new("SurfaceGui")
-		gui.Face = Enum.NormalId.Top
-		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		gui.PixelsPerStud = 36
-		gui.LightInfluence = 0
-		gui.Parent = innerWell
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.fromScale(1, 1)
-		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.FredokaOne
-		lbl.Text = "PRIZE"
-		lbl.TextColor3 = BuildKit.Palette.Gold
-		lbl.TextScaled = true
-		lbl.Parent = gui
-	end
-
 	-- Ensure ProximityPrompt on control deck
 	local deck = plot.ClawFolder:FindFirstChild("ControlDeck")
 	if deck and deck:IsA("BasePart") then
@@ -359,9 +317,20 @@ function ClawService.RespawnBoxes(player: Player)
 	local baseCF = plot.MachineCF
 
 	local list: { SpawnedBox } = {}
-	local count = math.max(0, math.floor(machine.BoxesRemaining))
-
-	for i = 1, count do
+	local stock = machine.BoxVariants
+	if not stock then
+		stock = MachineConfig.RollStock(machine.VariantId, machine.BoxesRemaining, stockRng)
+		machine.BoxVariants = stock
+	end
+	-- Correct invalid uncollected prizes from older saved machines.
+	local allowed = MachineConfig.GetExtraChestOdds(machine.VariantId)
+	for i, prize in stock do
+		if allowed[prize] == nil then
+			stock[i] = "Normal"
+		end
+	end
+	machine.BoxesRemaining = #stock
+	for i, prizeVariant in stock do
 		local localX = 0
 		local localZ = 0
 		local roomiest = -1
@@ -381,9 +350,10 @@ function ClawService.RespawnBoxes(player: Player)
 
 		local worldCF = getRestCF(baseCF, localX, localZ, art)
 		local boxId = "Box_" .. tostring(i) .. "_" .. HttpService:GenerateGUID(false):sub(1, 6)
-		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art, machine.TierId)
+		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art, prizeVariant)
 		table.insert(list, {
 			Id = boxId,
+			VariantId = prizeVariant,
 			LocalX = localX,
 			LocalY = BED_Y + (if art then art.CrateRestY else CAPSULE_REST_Y),
 			LocalZ = localZ,
@@ -394,10 +364,10 @@ function ClawService.RespawnBoxes(player: Player)
 	SpawnedBoxes[player] = list
 end
 
-local function rollHiddenVoltage(player: Player, tierId: string): number
+local function rollHiddenVoltage(player: Player, variantId: MachineConfig.VariantId): number
 	local vMin = ClawCfg.VoltageMin
 	local vMax = ClawCfg.VoltageMax
-	local peak = ClawCfg.VoltageRef + (ClawCfg.TierVoltageBias[tierId] or 0)
+	local peak = ClawCfg.VoltageRef + MachineConfig.Variants[variantId].VoltageBias
 
 	if MonetizationService.OwnsPass(player, "LuckyClaw") then
 		peak += ClawCfg.LuckyClawVoltageBonus
@@ -570,7 +540,11 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 
 	-- Guaranteed holds bypass both the slip roll and the chute bounce.
 	if hit and not wasTutorial and grabQuality ~= "Perfect" then
-		local voltage = rollHiddenVoltage(player, machine.TierId)
+		local voltage = rollHiddenVoltage(player, machine.VariantId)
+		-- The pass lookup can yield while the player replaces or refills the machine.
+		if ActiveDropToken[player] ~= dropToken or SpawnedBoxes[player] ~= boxes then
+			return { Ok = false, Error = "The machine changed during the grab." }
+		end
 		if grabbedBox and isCrowded(grabbedBox, boxes) then
 			voltage -= ClawCfg.CrowdedVoltagePenalty
 		end
@@ -638,7 +612,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			local path = PrizeFall.simulate(
 				Vector3.new(landLocalX, releaseY, landLocalZ), drift - Vector3.yAxis * 2,
 				bed, height, width, others, BOX_AREA_HALF_X, BOX_AREA_HALF_Z,
-				ClawCfg.ChuteDepositHalfSize * ClawCfg.PrizeZoneScale
+				ClawCfg.ChuteOuterWidth * ClawCfg.PrizeZoneScale * 0.5,
+				Vector3.new(CHUTE_LOCAL_X, BED_Y + ClawCfg.ChuteHeight, CHUTE_LOCAL_Z),
+				bed - BED_Y
 			)
 			fallPath = path
 			local landed = path.Points[#path.Points]
@@ -666,12 +642,16 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			if wasTutorial then
 				data.TutorialGrabCompleted = true
 			end
-			machine.BoxesRemaining = math.max(0, machine.BoxesRemaining - 1)
+			local stock = machine.BoxVariants :: { MachineConfig.VariantId }
+			table.remove(stock, closestIdx)
+			machine.BoxesRemaining = #stock
 			table.remove(boxes, closestIdx)
 			updateStackAccess(boxes, width, bed)
-			local destroyDelay = 1.43 + returnDuration + 0.45
-			depositRevealDelay = 1.43 + returnDuration + (if chuteBounceWin then 0.46 else 0.28)
-			task.delay(destroyDelay, function()
+			local releaseTime = returnDuration * (if chuteBounceWin then slipFraction or 1 else 1)
+			local fallTime = if chuteBounceWin then ClawCfg.BounceDepositSeconds else ClawCfg.DepositSeconds
+			depositRevealDelay = 1.45 + releaseTime + fallTime
+			-- Leave replication headroom so the client can finish the drop before removal.
+			task.delay(depositRevealDelay + 0.35, function()
 				if boxPart and boxPart.Parent then
 					boxPart:Destroy()
 				end
@@ -685,7 +665,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 				Unopened = true,
 				PoolId = machine.PoolId,
 				SubRosterId = machine.SubRosterId,
-				TierId = machine.TierId,
+				VariantId = grabbedBox.VariantId,
 			}
 		end
 	else
@@ -716,20 +696,40 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		PoolId = machine.PoolId,
 		SubRosterId = machine.SubRosterId,
 		InstanceId = newInstanceId,
-		TierId = machine.TierId,
+		VariantId = if grabbedBox then grabbedBox.VariantId else nil,
 		BoxesRemaining = machine.BoxesRemaining,
 		TriesRemaining = machine.TriesRemaining,
 	}
 end
 
-local function handleRefillMachine(player: Player)
+local function stockMachine(machine: DataService.MachineState, data: DataService.PlayerData)
+	local variant = MachineConfig.Variants[machine.VariantId]
+	local tries = MachineConfig.GetBaseTries(machine.VariantId)
+	local chance = GameConfig.GetBonusTryChancePercent(data)
+	local bonus = GameConfig.GetBonusTryAmount(data)
+	if chance > 0 and bonus > 0 and rng:NextNumber(0, 100) < chance then
+		tries += bonus
+	end
+	machine.BoxVariants = MachineConfig.RollStock(machine.VariantId, variant.BoxCount, stockRng)
+	machine.BoxesRemaining = variant.BoxCount
+	machine.TriesRemaining = tries
+	machine.MaxTries = tries
+end
+
+local function handleRefillMachine(player: Player, displayedCost: any)
 	local data = DataService.GetData(player)
 	if not data then
 		return { Ok = false, Error = "Data not loaded." }
 	end
 
 	local machine = data.CurrentMachine
-	local cost = GameConfig.GetRefillTokenCost(machine.TierId)
+	local cost = MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)
+	if displayedCost ~= cost then
+		return { Ok = false, Error = "Refill price changed. Check the new price." }
+	end
+	if (BusyPlayers[player] or 0) > os.clock() then
+		return { Ok = false, Error = "Wait for the claw to finish." }
+	end
 	if data.Tokens < cost then
 		return {
 			Ok = false,
@@ -737,17 +737,9 @@ local function handleRefillMachine(player: Player)
 		}
 	end
 
-	local tier = MachineConfig.Tiers[machine.TierId] or MachineConfig.Tiers.Normal
-	local startTries = MachineConfig.GetBaseTries(machine.TierId)
-	local chancePct = GameConfig.GetBonusTryChancePercent(data)
-	local bonusAmt = GameConfig.GetBonusTryAmount(data)
-	if chancePct > 0 and bonusAmt > 0 and rng:NextNumber(0, 100) < chancePct then
-		startTries += bonusAmt
-	end
+	stockMachine(machine, data)
 	data.Tokens -= cost
-	machine.BoxesRemaining = tier.BoxCount
-	machine.TriesRemaining = startTries
-	machine.MaxTries = startTries
+	machine.RefillCount = (machine.RefillCount or 0) + 1
 
 	ClawService.RespawnBoxes(player)
 	ShowroomService.PushState(player, data)
@@ -786,10 +778,10 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 	if crate then
 		sellValue, displayName = crate.SellValue, crate.Name
 	elseif fig and not item.Unopened then
-		local tierId = MachineConfig.NormalizeTierId(item.TierId)
-		local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
-		sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
-		displayName = tierPrefix .. fig.DisplayName
+		local variantId = MachineConfig.NormalizeVariantId(item.VariantId)
+		local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
+		sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, variantId)
+		displayName = variantPrefix .. fig.DisplayName
 	else
 		return { Ok = false, Error = "Unknown inventory item." }
 	end
@@ -846,31 +838,32 @@ local function applyMachineSwap(
 	data: DataService.PlayerData,
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId,
-	instant: boolean
+	variantId: MachineConfig.VariantId,
+	recovered: DataService.MachineState?,
+	debugRebuild: boolean?
 )
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-	-- The machine being replaced is the one the roster recover button can bring back
-	data.PreviousMachine = {
-		PoolId = data.CurrentMachine.PoolId,
-		SubRosterId = data.CurrentMachine.SubRosterId,
-		TierId = data.CurrentMachine.TierId,
-	}
-	local startTries = MachineConfig.GetBaseTries(tierId)
-	local chancePct = GameConfig.GetBonusTryChancePercent(data)
-	local bonusAmt = GameConfig.GetBonusTryAmount(data)
-	if chancePct > 0 and bonusAmt > 0 and rng:NextNumber(0, 100) < chancePct then
-		startTries += bonusAmt
+	if not debugRebuild then
+		data.PreviousMachine = data.CurrentMachine
 	end
-	data.CurrentMachine = {
-		PoolId = poolId,
-		SubRosterId = subRosterId,
-		TierId = tierId,
-		BoxesRemaining = tier.BoxCount,
-		TriesRemaining = startTries,
-		MaxTries = startTries,
-	}
-	data.PendingRoll = nil
+	if recovered then
+		data.CurrentMachine = recovered
+	else
+		data.CurrentMachine = {
+			PoolId = poolId,
+			SubRosterId = subRosterId,
+			VariantId = variantId,
+			BoxesRemaining = 0,
+			TriesRemaining = 0,
+			RefillCount = 0,
+		}
+		stockMachine(data.CurrentMachine, data)
+		if not debugRebuild then
+			data.PendingRoll = nil
+		end
+	end
+	local installed = data.CurrentMachine
+	ActiveDropToken[player] = (ActiveDropToken[player] or 0) + 1
+	SpawnedBoxes[player] = nil
 
 	local plot = PlotService.GetPlayerPlot(player)
 	if plot then
@@ -879,25 +872,42 @@ local function applyMachineSwap(
 			plot.Index,
 			poolId,
 			subRosterId,
-			tierId,
-			instant
+			variantId,
+			false
 		)
-		local swapDelay = if instant then 0 else 1.8
-		if swapDelay > 0 then
-			BusyPlayers[player] = os.clock() + 3.6
-			task.delay(swapDelay, function()
-				if player.Parent and PlotService.GetPlayerPlot(player) == plot then
-					PlotService.UpdateMachineShell(plot, poolId, subRosterId, tierId)
-					ClawService.RespawnBoxes(player)
-				end
-			end)
-		else
-			PlotService.UpdateMachineShell(plot, poolId, subRosterId, tierId)
-			ClawService.RespawnBoxes(player)
-		end
+		BusyPlayers[player] = os.clock() + 3.6
+		task.delay(1.8, function()
+			if player.Parent and data.CurrentMachine == installed and PlotService.GetPlayerPlot(player) == plot then
+				PlotService.UpdateMachineShell(plot, poolId, subRosterId, variantId)
+				ClawService.RespawnBoxes(player)
+			end
+		end)
 	end
 
 	ShowroomService.PushState(player, data)
+end
+
+-- Called by the Studio debug handler. Rebuild from the installed roster, even
+-- when the selected variant is already installed, so the shell and stock agree.
+function ClawService.DebugForceVariant(player: Player, data: DataService.PlayerData, value: any)
+	if not game:GetService("RunService"):IsStudio() then
+		return { Ok = false, Error = "Studio only." }
+	end
+	if not Remotes.isNonEmptyString(value, 32) or not MachineConfig.Variants[value] then
+		return { Ok = false, Error = "Unknown variant." }
+	end
+	if ActiveClawSessions[player] then
+		return { Ok = false, Error = "Exit the claw machine first." }
+	end
+	if (BusyPlayers[player] or 0) > os.clock() or not PlotService.GetPlayerPlot(player) then
+		return { Ok = false, Error = "Wait for your machine to be ready." }
+	end
+	local current = data.CurrentMachine
+	local variant = MachineConfig.Variants[value]
+	local name = MachineConfig.GetMachineDisplayName(current.PoolId, current.SubRosterId, variant.Id)
+	print(("[Studio] %d forced a rebuild of %s"):format(player.UserId, name))
+	applyMachineSwap(player, data, current.PoolId, current.SubRosterId, variant.Id, nil, true)
+	return { Ok = true, Message = "Rebuilding " .. name }
 end
 
 local function handleRerollMachine(player: Player)
@@ -912,23 +922,17 @@ local function handleRerollMachine(player: Player)
 		return r.RollWeight
 	end)
 
-	-- Weighted tier roll
-	local tiers: { MachineConfig.TierConfig } = {}
-	for _, tierId in MachineConfig.TierOrder do
-		local t = MachineConfig.Tiers[tierId]
-		if t then
-			table.insert(tiers, t)
-		end
-	end
-	local pickedTier = weightedPick(tiers, function(t)
-		return t.RollWeight
+	-- Variant odds are independent of the player's unlocked rosters.
+	local variantId = weightedPick(MachineConfig.VariantOrder, function(id)
+		return MachineConfig.Variants[id].RollWeight
 	end)
 
-	local constructCost = MachineConfig.GetConstructCost(picked.PoolId, picked.SubRosterId, pickedTier.Id)
+	local constructCost = MachineConfig.GetConstructCost(picked.PoolId, picked.SubRosterId, variantId)
+	local displayName = MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, variantId)
 	data.PendingRoll = {
 		PoolId = picked.PoolId,
 		SubRosterId = picked.SubRosterId,
-		TierId = pickedTier.Id,
+		VariantId = variantId,
 		ConstructCost = constructCost,
 	}
 
@@ -937,11 +941,8 @@ local function handleRerollMachine(player: Player)
 	return {
 		Ok = true,
 		PendingRoll = data.PendingRoll,
-		DisplayName = MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, pickedTier.Id),
-		Message = ("Rolled %s (%s to build)!"):format(
-			MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, pickedTier.Id),
-			Format.Cash(constructCost)
-		),
+		DisplayName = displayName,
+		Message = ("Rolled %s (%s to build)!"):format(displayName, Format.Cash(constructCost)),
 	}
 end
 
@@ -962,8 +963,8 @@ local function handleConstructMachine(player: Player)
 	end
 
 	data.Cash -= pending.ConstructCost
-	local name = MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.TierId)
-	applyMachineSwap(player, data, pending.PoolId, pending.SubRosterId, pending.TierId, false)
+	local name = MachineConfig.GetMachineDisplayName(pending.PoolId, pending.SubRosterId, pending.VariantId)
+	applyMachineSwap(player, data, pending.PoolId, pending.SubRosterId, pending.VariantId, nil)
 
 	return {
 		Ok = true,
@@ -1001,7 +1002,7 @@ local function handleDirectSelectMachine(player: Player, poolIdRaw: any, subRost
 
 	data.Cash -= cost
 	local name = MachineConfig.GetMachineDisplayName(poolId, subRosterId, "Normal")
-	applyMachineSwap(player, data, poolId, subRosterId, "Normal", false)
+	applyMachineSwap(player, data, poolId, subRosterId, "Normal", nil)
 
 	return {
 		Ok = true,
@@ -1009,14 +1010,14 @@ local function handleDirectSelectMachine(player: Player, poolIdRaw: any, subRost
 	}
 end
 
--- Rebuilds the machine that was replaced last, fully stocked. Costs tokens for now (see GameConfig.RecoverTokenCost).
+-- Recover the previous load without granting a free refill or consuming the pending roll.
 local function handleRecoverMachine(player: Player)
 	local data = DataService.GetData(player)
 	if not data then
 		return { Ok = false, Error = "Data not loaded." }
 	end
 	local previous = data.PreviousMachine
-	if not previous or not MachineConfig.IsValidMachine(previous.PoolId, previous.SubRosterId, previous.TierId) then
+	if not previous or not MachineConfig.IsValidMachine(previous.PoolId, previous.SubRosterId, previous.VariantId) then
 		return { Ok = false, Error = "No previous machine to recover yet!" }
 	end
 	local cost = GameConfig.RecoverTokenCost
@@ -1025,15 +1026,12 @@ local function handleRecoverMachine(player: Player)
 	end
 
 	data.Tokens -= cost
-	local pending = data.PendingRoll -- recovering is not building: keep the rolled hologram
-	applyMachineSwap(player, data, previous.PoolId, previous.SubRosterId, previous.TierId, false)
-	data.PendingRoll = pending
-	ShowroomService.PushState(player, data)
+	applyMachineSwap(player, data, previous.PoolId, previous.SubRosterId, previous.VariantId, previous)
 
 	return {
 		Ok = true,
 		Message = ("Recovering %s!"):format(
-			MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.TierId)
+			MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.VariantId)
 		),
 	}
 end

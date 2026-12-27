@@ -102,7 +102,7 @@ function FiguresController.Refresh()
 		end
 	end
 
-	local items: { { InstanceId: string, Fig: FigureConfig.FigureDefinition, TierId: MachineConfig.TierId } } = {}
+	local items: { { InstanceId: string, Fig: FigureConfig.FigureDefinition, VariantId: MachineConfig.VariantId, Level: number } } = {}
 	for instanceId, entry in data.Inventory or {} do
 		if type(entry) == "table" and not entry.Unopened and type(entry.FigureId) == "string" then
 			local fig = FigureConfig.GetById(entry.FigureId)
@@ -110,7 +110,8 @@ function FiguresController.Refresh()
 				table.insert(items, {
 					InstanceId = tostring(instanceId),
 					Fig = fig,
-					TierId = MachineConfig.NormalizeTierId(entry.TierId),
+					Level = entry.Level or 1,
+					VariantId = MachineConfig.NormalizeVariantId(entry.VariantId),
 				})
 			end
 		end
@@ -121,10 +122,10 @@ function FiguresController.Refresh()
 		if rA ~= rB then
 			return rA > rB
 		end
-		local tA = MachineConfig.Tiers[a.TierId].Order
-		local tB = MachineConfig.Tiers[b.TierId].Order
-		if tA ~= tB then
-			return tA > tB
+		local rankA = MachineConfig.Variants[a.VariantId].Order
+		local rankB = MachineConfig.Variants[b.VariantId].Order
+		if rankA ~= rankB then
+			return rankA > rankB
 		end
 		return a.Fig.DisplayName < b.Fig.DisplayName
 	end)
@@ -140,11 +141,11 @@ function FiguresController.Refresh()
 	view.Window.setTitle(("My Figures (%d)"):format(count))
 	view.Empty.Visible = count == 0
 	for idx, item in items do
-		local button = FiguresView.card(view.Grid, order + idx, item.Fig, item.TierId)
+		local button = FiguresView.card(view.Grid, order + idx, item.Fig, item.VariantId, item.Level)
 		wireAction(
 			button,
 			item.InstanceId,
-			MachineConfig.GetFigureSellValue(item.Fig.SellValue, item.TierId),
+			MachineConfig.GetFigureSellValue(item.Fig.SellValue, item.VariantId),
 			isInstancePlaced(data, item.InstanceId)
 		)
 	end

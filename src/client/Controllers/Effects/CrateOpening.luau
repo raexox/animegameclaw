@@ -74,7 +74,10 @@ function CrateOpening.bind(model: Model, slot: CFrame, color: Color3, reduced: b
 	end
 
 	local function rock(a: number, cycles: number, degrees: number)
-		local wave = math.sin(a * cycles * math.pi * 2) * math.sin(a * math.pi)
+		-- Speed up each swing by 25% without moving the three burst starts or the jump.
+		local phase = (math.clamp(a, 0, 1) * cycles) % 1
+		local burst = math.clamp(phase * 1.25 / 0.84, 0, 1)
+		local wave = 1.3 * math.sin(burst * math.pi * 2) * math.sin(burst * math.pi)
 		local angle = if reduced then 0 else math.rad(degrees) * wave
 		-- Rotate around the downhill edge. The opposite corners rise off the pad.
 		local edge = CFrame.new(center.X - math.sign(angle) * half.X, center.Y - half.Y, center.Z)
@@ -83,7 +86,8 @@ function CrateOpening.bind(model: Model, slot: CFrame, color: Color3, reduced: b
 
 	local function jump(a: number, cfg: { [string]: number }): Vector3
 		local lift = math.min(a / cfg.Release, 1)
-		local arc = 1 - (1 - lift) ^ 2
+		-- Launch briskly, then slow smoothly into the peak as the lid opens.
+		local arc = 1 - (1 - lift) ^ 3
 		local turn = ease((lift - 0.2) / 0.8)
 		local flight = math.clamp((a - cfg.Release) / (cfg.Impact - cfg.Release), 0, 1)
 		local height = cfg.Height * (if reduced then 0.6 else 1)

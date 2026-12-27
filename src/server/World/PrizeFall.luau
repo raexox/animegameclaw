@@ -21,7 +21,9 @@ function PrizeFall.simulate(
 	others: { Vector3 },
 	halfX: number,
 	halfZ: number,
-	rim: number
+	rim: number,
+	chute: Vector3,
+	pivotAboveBase: number
 ): Path
 	local points = { start }
 	local x, y, z = start.X, start.Y, start.Z
@@ -32,12 +34,16 @@ function PrizeFall.simulate(
 	for step = 1, 90 do
 		local nx = math.clamp(x + vx * DT, -halfX, halfX)
 		local nz = math.clamp(z + vz * DT, -halfZ, halfZ)
-		if nx > halfX - rim and nz < -halfZ + rim then
-			if x <= halfX - rim then
-				nx, vx = halfX - rim, 0
-			else
-				nz, vz = -halfZ + rim, 0
-			end
+		-- A slipping crate is upright when settled. Treat the chute as a solid
+		-- raised box and use the crate's half width when checking its footprint.
+		local clearance = rim + width * 0.5 + 0.04
+		local overlaps = math.abs(nx - chute.X) < clearance and math.abs(nz - chute.Z) < clearance
+		local rimFloor = chute.Y + pivotAboveBase
+		if overlaps and y < rimFloor - 0.001 then
+			local wasOutsideX = math.abs(x - chute.X) >= clearance
+			local wasOutsideZ = math.abs(z - chute.Z) >= clearance
+			if wasOutsideX then nx, vx = x, 0 end
+			if wasOutsideZ then nz, vz = z, 0 end
 		end
 		for _, p in others do
 			if math.abs(y - p.Y) < height - 0.001 then
@@ -52,6 +58,9 @@ function PrizeFall.simulate(
 		x, z = nx, nz
 		local floor = bed
 		local support: Vector3? = nil
+		if math.abs(x - chute.X) < clearance and math.abs(z - chute.Z) < clearance and y >= rimFloor - 0.001 then
+			floor = rimFloor
+		end
 		for _, p in others do
 			local top = p.Y + height
 			if top > floor and top <= y + 0.001 and math.abs(x - p.X) < width and math.abs(z - p.Z) < width then
@@ -80,7 +89,7 @@ function PrizeFall.simulate(
 					local sz = if sx == 0 then math.sign(dz) else 0
 					local nextX, nextZ = x + sx * EDGE_SPEED * DT, z + sz * EDGE_SPEED * DT
 					local free = math.abs(nextX) < halfX and math.abs(nextZ) < halfZ
-					if nextX > halfX - rim and nextZ < -halfZ + rim then
+					if math.abs(nextX - chute.X) < clearance and math.abs(nextZ - chute.Z) < clearance then
 						free = false
 					end
 					for _, p in others do

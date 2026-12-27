@@ -19,6 +19,43 @@ local ArtKit = {}
 local Templates: { [string]: MeshPart } = {}
 local Folder: Folder? = nil
 
+local categories = {
+	Pz = "Plaza", Plot = "Plots", Show = "Plots", Atm = "Plots", Elev = "Plots", Ladder = "Plots",
+	Fig = "Figures", Case = "DisplayCases", Capsule = "Crates", Cab = "Machines", Claw = "Claw",
+}
+
+local function meshFolder(root: Folder, name: string): Folder
+	local prefix = name:match("^([^_]+)") or name
+	local category = categories[prefix] or "Other"
+	local pirate = prefix == "Op" or name:match("^Pirate") ~= nil
+	if pirate then
+		category = if name:find("Case") or name:find("Showcase") then "DisplayCases"
+			elseif name:find("Chest") or name:find("Crate") then "Crates"
+			else "Machines"
+	end
+	local parent = root
+	for _, key in (if pirate then { "Rosters", "Pirates", category } else { category }) do
+		local child = parent:FindFirstChild(key)
+		if not child then
+			child = Instance.new("Folder")
+			child.Name = key
+			child.Parent = parent
+		end
+		assert(child:IsA("Folder"))
+		parent = child
+	end
+	return parent
+end
+
+-- Migrate older flat place files without moving hand-organized subfolders.
+function ArtKit.Organize(root: Folder)
+	for _, part in root:GetChildren() do
+		if part:IsA("MeshPart") then
+			part.Parent = meshFolder(root, part.Name)
+		end
+	end
+end
+
 local function loadAsset(asset: ArtConfig.ArtAsset, folder: Folder)
 	local model: Instance? = nil
 	for attempt = 1, 3 do
@@ -51,7 +88,7 @@ local function loadAsset(asset: ArtConfig.ArtAsset, folder: Folder)
 			d.Material = Enum.Material.SmoothPlastic
 			d.CFrame = CFrame.new()
 			d.PivotOffset = CFrame.new(centre[1], -centre[3], -centre[2])
-			d.Parent = folder
+			d.Parent = meshFolder(folder, d.Name)
 			Templates[d.Name] = d
 		end
 	end
@@ -66,7 +103,8 @@ function ArtKit.Load()
 	local folder: Folder = if saved and saved:IsA("Folder") then saved else Instance.new("Folder")
 	folder.Name = "ArtKit"
 	Folder = folder
-	for _, part in folder:GetChildren() do
+	ArtKit.Organize(folder)
+	for _, part in folder:GetDescendants() do
 		if part:IsA("MeshPart") then
 			Templates[part.Name] = part
 		end
@@ -97,7 +135,7 @@ function ArtKit.Load()
 	if pirateBody then
 		pirateBody.TextureID = "rbxassetid://103628199965800"
 	end
-	-- Keep a single shared body and release obsolete tier-specific templates.
+	-- Keep a single shared body and release obsolete variant-specific templates.
 	for _, name in { "Op_Crate", "Op_Crate_Gold", "Op_Crate_Diamond", "Op_Crate_Cosmic" } do
 		local old = Templates[name]
 		if old then
@@ -174,24 +212,24 @@ function ArtKit.Place(name: string, parent: Instance, cf: CFrame, opts: PlaceOpt
 	return part
 end
 
--- Simple placeholder ParticleEmitter aura for non-Normal machine tiers (replace/tune VFX freely).
-function ArtKit.ApplyTierAura(target: BasePart, tierId: string?, rate: number?): ParticleEmitter?
-	local existing = target:FindFirstChild("TierAura")
+-- Simple placeholder ParticleEmitter aura for non-Normal machine variants (replace/tune VFX freely).
+function ArtKit.ApplyVariantAura(target: BasePart, variantId: string?, rate: number?): ParticleEmitter?
+	local existing = target:FindFirstChild("VariantAura")
 	if existing then
 		existing:Destroy()
 	end
-	local normalized = MachineConfig.NormalizeTierId(tierId)
+	local normalized = MachineConfig.NormalizeVariantId(variantId)
 	if normalized == "Normal" then
 		return nil
 	end
-	local tier = MachineConfig.Tiers[normalized]
+	local variant = MachineConfig.Variants[normalized]
 	local att = Instance.new("Attachment")
-	att.Name = "TierAura"
+	att.Name = "VariantAura"
 	att.Parent = target
 
 	local emitter = Instance.new("ParticleEmitter")
-	emitter.Name = "TierAuraParticles"
-	emitter.Color = ColorSequence.new(tier.PrimaryColor, tier.AccentColor)
+	emitter.Name = "VariantAuraParticles"
+	emitter.Color = ColorSequence.new(variant.PrimaryColor, variant.AccentColor)
 	emitter.LightEmission = 0.65
 	emitter.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.2),
@@ -212,42 +250,42 @@ function ArtKit.ApplyTierAura(target: BasePart, tierId: string?, rate: number?):
 	return emitter
 end
 
--- Tints an untextured crate or capsule part to match its machine tier and attaches a placeholder tier aura.
+-- Tints an untextured crate or capsule part to match its machine variant and attaches a placeholder variant aura.
 -- Textured crates keep their body colors and receive the aura independently.
-function ArtKit.ApplyCrateTier(part: BasePart, tierId: string?, rate: number?)
-	local normalized = MachineConfig.NormalizeTierId(tierId)
-	part:SetAttribute("TierId", normalized)
+function ArtKit.ApplyCrateVariant(part: BasePart, variantId: string?, rate: number?)
+	local normalized = MachineConfig.NormalizeVariantId(variantId)
+	part:SetAttribute("VariantId", normalized)
 	if normalized == "Normal" then
 		return
 	end
-	local tier = MachineConfig.Tiers[normalized]
+	local variant = MachineConfig.Variants[normalized]
 	if not (part:IsA("MeshPart") and part.TextureID ~= "") then
-		part.Color = tier.PrimaryColor
+		part.Color = variant.PrimaryColor
 		part.Material = Enum.Material.Metal
 		part.Reflectance = 0.25
 	end
-	ArtKit.ApplyTierAura(part, normalized, rate or 8)
+	ArtKit.ApplyVariantAura(part, normalized, rate or 8)
 end
 
--- The textured body stays shared across tiers. A separately tinted trim uses the same pivot.
+-- The textured body stays shared across variants. A separately tinted trim uses the same pivot.
 function ArtKit.PlaceCrate(
 	baseCrateName: string,
-	tierId: string?,
+	variantId: string?,
 	parent: Instance,
 	cf: CFrame,
 	opts: PlaceOpts?,
 	auraRate: number?
 ): MeshPart?
-	local normalized = MachineConfig.NormalizeTierId(tierId)
+	local normalized = MachineConfig.NormalizeVariantId(variantId)
 	local part = ArtKit.Place(baseCrateName, parent, cf, opts)
 	if part then
-		ArtKit.ApplyCrateTier(part, normalized, auraRate or 8)
+		ArtKit.ApplyCrateVariant(part, normalized, auraRate or 8)
 		local config = ArtConfig.CrateTrims[baseCrateName]
 		if config then
-			local tier = MachineConfig.Tiers[normalized] or MachineConfig.Tiers.Normal
-			local color = if normalized == "Normal" then config.NormalColor else tier.PrimaryColor
+			local variant = MachineConfig.Variants[normalized] or MachineConfig.Variants.Normal
+			local color = if normalized == "Normal" then config.NormalColor else variant.PrimaryColor
 			local trim = ArtKit.Place(config.Mesh, part, cf, {
-				Name = "TierTrim",
+				Name = "VariantTrim",
 				Color = color,
 				Scale = if opts then opts.Scale else nil,
 				Material = Enum.Material.Metal,
@@ -270,27 +308,29 @@ end
 
 -- Only display pads need the hinged version. The claw and held item keep
 -- their two-piece mesh, and all three forms share the same texture.
-function ArtKit.PlaceDisplayCrate(name: string, tierId: MachineConfig.TierId, model: Model, cf: CFrame): MeshPart?
+function ArtKit.PlaceDisplayCrate(name: string, variantId: MachineConfig.VariantId, model: Model, cf: CFrame): MeshPart?
 	if name ~= "PirateCrateBody" or not (Templates.PirateChestBaseBody and Templates.PirateChestLidBody
 		and Templates.PirateChestBaseTrim and Templates.PirateChestLidTrim) then
-		return ArtKit.PlaceCrate(name, tierId, model, cf, { Name = "BoxBody" }, 10)
+		return ArtKit.PlaceCrate(name, variantId, model, cf, { Name = "BoxBody" }, 10)
 	end
 	local body = ArtKit.Place("PirateChestBaseBody", model, cf, { Name = "BoxBody" })
 	if not body then
 		return nil
 	end
-	ArtKit.ApplyTierAura(body, tierId, 10)
+	ArtKit.ApplyVariantAura(body, variantId, 10)
 	local lid = Instance.new("Model")
 	lid.Name = "BoxLid"
 	ArtKit.Place("PirateChestLidBody", lid, cf)
-	local color = if tierId == "Normal" then ArtConfig.CrateTrims[name].NormalColor else MachineConfig.Tiers[tierId].PrimaryColor
+	local color = if variantId == "Normal"
+		then ArtConfig.CrateTrims[name].NormalColor
+		else MachineConfig.Variants[variantId].PrimaryColor
 	for _, parent in { model, lid } do
 		local trim = ArtKit.Place(if parent == lid then "PirateChestLidTrim" else "PirateChestBaseTrim", parent, cf, {
-			Name = "TierTrim",
+			Name = "VariantTrim",
 			Color = color,
 			Material = Enum.Material.Metal,
 		})
-		if trim and tierId ~= "Normal" then
+		if trim and variantId ~= "Normal" then
 			trim.Reflectance = 0.25
 		end
 	end

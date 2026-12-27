@@ -1,17 +1,35 @@
 --!strict
 
 export type PoolId = "OldGen" | "BigThree" | "Isekai" | "SingleAnime"
-export type TierId = "Normal" | "Gold" | "Diamond" | "Cosmic"
+export type VariantId =
+	"Normal"
+	| "Gold"
+	| "Diamond"
+	| "Tide"
+	| "Curse"
+	| "Cowling"
+	| "Menacing"
+	| "Armored"
+	| "Hollow"
+	| "Super"
+	| "Spark"
+	| "Maou"
+	| "Rikudou"
+	| "Conqueror"
+	| "Umbra"
+	| "Omnipotent"
 
-export type TierConfig = {
-	Id: TierId,
+export type VariantConfig = {
+	Id: VariantId,
 	DisplayName: string,
 	Order: number,
 	RollWeight: number,
 	CostMultiplier: number,
 	BoxCount: number,
 	LuckMultiplier: number,
-	IncomeAuraMultiplier: number,
+	IncomeMultiplier: number,
+	RefillTokens: number,
+	VoltageBias: number,
 	PrimaryColor: Color3,
 	AccentColor: Color3,
 }
@@ -21,7 +39,7 @@ export type SubRosterConfig = {
 	DisplayName: string,
 	BaseConstructCost: number,
 	AccentColor: Color3,
-	CustomCost: { [TierId]: number }?,
+	CustomCost: { [VariantId]: number }?,
 }
 
 export type PoolConfig = {
@@ -31,69 +49,130 @@ export type PoolConfig = {
 	BaseConstructCost: number,
 	AccentColor: Color3,
 	SubRosters: { SubRosterConfig }?,
-	CustomCost: { [TierId]: number }?,
-}
-
-export type MachineRef = {
-	PoolId: PoolId,
-	SubRosterId: string?,
-	TierId: TierId,
+	CustomCost: { [VariantId]: number }?,
 }
 
 local MachineConfig = {}
 
-MachineConfig.TierOrder = { "Normal", "Gold", "Diamond", "Cosmic" } :: { TierId }
+MachineConfig.VariantOrder = {} :: { VariantId }
+MachineConfig.Variants = {} :: { [VariantId]: VariantConfig }
+local totalVariantWeight = 0
 
-MachineConfig.Tiers = {
-	Normal = {
-		Id = "Normal",
-		DisplayName = "Normal",
-		Order = 1,
-		RollWeight = 62,
-		CostMultiplier = 1.0,
-		BoxCount = 12,
-		LuckMultiplier = 1.0,
-		IncomeAuraMultiplier = 1.0,
-		PrimaryColor = Color3.fromRGB(240, 244, 250),
-		AccentColor = Color3.fromRGB(82, 165, 255),
-	},
-	Gold = {
-		Id = "Gold",
-		DisplayName = "Gold",
-		Order = 2,
-		RollWeight = 24,
-		CostMultiplier = 2.6,
-		BoxCount = 10,
-		LuckMultiplier = 1.5,
-		IncomeAuraMultiplier = 1.5,
-		PrimaryColor = Color3.fromRGB(255, 214, 70),
-		AccentColor = Color3.fromRGB(255, 162, 20),
-	},
-	Diamond = {
-		Id = "Diamond",
-		DisplayName = "Diamond",
-		Order = 3,
-		RollWeight = 11,
-		CostMultiplier = 6.5,
-		BoxCount = 8,
-		LuckMultiplier = 2.4,
-		IncomeAuraMultiplier = 2.5,
-		PrimaryColor = Color3.fromRGB(115, 232, 255),
-		AccentColor = Color3.fromRGB(48, 175, 255),
-	},
-	Cosmic = {
-		Id = "Cosmic",
-		DisplayName = "Cosmic",
-		Order = 4,
-		RollWeight = 3,
-		CostMultiplier = 16.0,
-		BoxCount = 6,
-		LuckMultiplier = 4.0,
-		IncomeAuraMultiplier = 4.5,
-		PrimaryColor = Color3.fromRGB(168, 92, 255),
-		AccentColor = Color3.fromRGB(255, 92, 198),
-	},
-} :: { [TierId]: TierConfig }
+type Balance = {
+	Weight: number,
+	Crates: number,
+	Income: number,
+	Cost: number,
+	Luck: number?,
+	Refill: number?,
+	Voltage: number?,
+}
+
+local function addVariant(id: VariantId, balance: Balance, primary: string, accent: string)
+	table.insert(MachineConfig.VariantOrder, id)
+	totalVariantWeight += balance.Weight
+	MachineConfig.Variants[id] = {
+		Id = id,
+		DisplayName = id,
+		Order = #MachineConfig.VariantOrder,
+		RollWeight = balance.Weight,
+		BoxCount = balance.Crates,
+		IncomeMultiplier = balance.Income,
+		CostMultiplier = balance.Cost,
+		-- Tide and above keep the previous maximum luck, refill price and claw difficulty.
+		LuckMultiplier = balance.Luck or 4,
+		RefillTokens = balance.Refill or 8,
+		VoltageBias = balance.Voltage or -2,
+		PrimaryColor = Color3.fromHex(primary),
+		AccentColor = Color3.fromHex(accent),
+	}
+end
+
+-- Commonest first. Weights total 10,000 across every roster. The last two values tint trim and aura.
+addVariant(
+	"Normal",
+	{ Weight = 2948, Crates = 12, Income = 1, Cost = 1, Luck = 1, Refill = 2, Voltage = 0 },
+	"#F0F4FA",
+	"#52A5FF"
+)
+addVariant(
+	"Gold",
+	{ Weight = 2700, Crates = 10, Income = 1.3, Cost = 5.2, Luck = 1.5, Refill = 3, Voltage = -1 },
+	"#FFD646",
+	"#FFA214"
+)
+addVariant(
+	"Diamond",
+	{ Weight = 1900, Crates = 8, Income = 1.6, Cost = 13, Luck = 2.4, Refill = 5 },
+	"#73E8FF",
+	"#30AFFF"
+)
+addVariant("Tide", { Weight = 700, Crates = 6, Income = 2, Cost = 32 }, "#299CFF", "#68FFF1")
+addVariant("Curse", { Weight = 500, Crates = 6, Income = 5, Cost = 48 }, "#536AFF", "#78C9FF")
+addVariant("Cowling", { Weight = 400, Crates = 6, Income = 8, Cost = 64 }, "#31E596", "#9CFFDD")
+addVariant("Menacing", { Weight = 300, Crates = 6, Income = 11, Cost = 80 }, "#B464F9", "#FA81FF")
+addVariant("Armored", { Weight = 225, Crates = 5, Income = 14, Cost = 100 }, "#8994A8", "#E4EDFF")
+addVariant("Hollow", { Weight = 140, Crates = 5, Income = 17, Cost = 128 }, "#FFF2DD", "#FF7154")
+addVariant("Super", { Weight = 80, Crates = 5, Income = 20, Cost = 160 }, "#FFF54E", "#FFF8B6")
+addVariant("Spark", { Weight = 50, Crates = 5, Income = 25, Cost = 200 }, "#FF505D", "#FFAE7C")
+addVariant("Maou", { Weight = 28, Crates = 4, Income = 35, Cost = 256 }, "#D479FF", "#90ECFF")
+addVariant("Rikudou", { Weight = 16, Crates = 4, Income = 40, Cost = 320 }, "#FF902F", "#FFE89C")
+addVariant("Conqueror", { Weight = 9, Crates = 4, Income = 50, Cost = 400 }, "#FF3275", "#FF99BD")
+addVariant("Umbra", { Weight = 3, Crates = 4, Income = 70, Cost = 560 }, "#886DDE", "#C7BCFF")
+addVariant("Omnipotent", { Weight = 1, Crates = 3, Income = 100, Cost = 800 }, "#FFFBC0", "#95FFFA")
+
+function MachineConfig.GetVariantChance(id: VariantId): number
+	return MachineConfig.Variants[id].RollWeight / totalVariantWeight
+end
+
+-- Match chances for extra chests decrease as special variants become rarer.
+local extraMatchPercent: { [VariantId]: number } = {
+	Tide = 30, Curse = 27, Cowling = 24, Menacing = 21, Armored = 18, Hollow = 15,
+	Super = 12, Spark = 10, Maou = 8, Rikudou = 6, Conqueror = 4, Umbra = 2, Omnipotent = 1,
+}
+
+function MachineConfig.GetExtraChestOdds(id: VariantId): { [VariantId]: number }
+	if id == "Normal" then
+		return { Normal = 100 }
+	elseif id == "Gold" then
+		return { Normal = 20, Gold = 80 }
+	elseif id == "Diamond" then
+		return { Normal = 25, Gold = 10, Diamond = 65 }
+	end
+	local match = extraMatchPercent[id]
+	local rest = 100 - match
+	return { Normal = rest * 0.60, Gold = rest * 0.25, Diamond = rest * 0.15, [id] = match }
+end
+
+-- Called by the server once per fresh load. Respawns reuse the remaining list.
+function MachineConfig.RollStock(id: VariantId, count: number, rng: Random): { VariantId }
+	local stock: { VariantId } = {}
+	if count <= 0 then
+		return stock
+	end
+	local guaranteed = rng:NextInteger(1, count)
+	local odds = MachineConfig.GetExtraChestOdds(id)
+	for i = 1, count do
+		local prize = id
+		if i ~= guaranteed then
+			local roll = rng:NextInteger(1, 10000)
+			for _, candidate in MachineConfig.VariantOrder do
+				roll -= math.round((odds[candidate] or 0) * 100)
+				if roll <= 0 then
+					prize = candidate
+					break
+				end
+			end
+		end
+		stock[i] = prize
+	end
+	return stock
+end
+
+function MachineConfig.GetRefillCost(id: VariantId, paidRefills: number?): number
+	local count = math.clamp(math.floor(paidRefills or 0), 0, 30)
+	return MachineConfig.Variants[id].RefillTokens * 2 ^ count
+end
 
 MachineConfig.PoolOrder = { "SingleAnime", "OldGen", "BigThree", "Isekai" } :: { PoolId }
 
@@ -180,7 +259,7 @@ MachineConfig.RosterUpgradeCostMultiplier = 4
 MachineConfig.StarterMachine = {
 	PoolId = MachineConfig.RosterProgression[1].PoolId,
 	SubRosterId = MachineConfig.RosterProgression[1].SubRosterId,
-	TierId = "Normal" :: TierId,
+	VariantId = "Normal" :: VariantId,
 }
 
 -- The roster the next upgrade unlocks and its price; nil when every roster is unlocked
@@ -210,39 +289,39 @@ function MachineConfig.GetMachineKey(poolId: PoolId, subRosterId: string?): stri
 	return poolId
 end
 
-function MachineConfig.GetMachineDisplayName(poolId: PoolId, subRosterId: string?, tierId: TierId?): string
+function MachineConfig.GetMachineDisplayName(poolId: PoolId, subRosterId: string?, variantId: VariantId?): string
 	local pool = MachineConfig.Pools[poolId]
 	local baseName = if pool then pool.DisplayName else tostring(poolId)
 	local sub = MachineConfig.GetSubRoster(poolId, subRosterId)
 	if sub then
 		baseName = sub.DisplayName
 	end
-	if tierId then
-		local tier = MachineConfig.Tiers[tierId]
-		if tier then
-			return tier.DisplayName .. " " .. baseName
+	if variantId then
+		local variant = MachineConfig.Variants[variantId]
+		if variant then
+			return variant.DisplayName .. " " .. baseName
 		end
 	end
 	return baseName
 end
 
-function MachineConfig.GetConstructCost(poolId: PoolId, subRosterId: string?, tierId: TierId): number
+function MachineConfig.GetConstructCost(poolId: PoolId, subRosterId: string?, variantId: VariantId): number
 	local pool = MachineConfig.Pools[poolId]
-	local tier = MachineConfig.Tiers[tierId]
-	if not pool or not tier then
+	local variant = MachineConfig.Variants[variantId]
+	if not pool or not variant then
 		return 100
 	end
 
 	local sub = MachineConfig.GetSubRoster(poolId, subRosterId)
-	if sub and sub.CustomCost and sub.CustomCost[tierId] then
-		return sub.CustomCost[tierId]
+	if sub and sub.CustomCost and sub.CustomCost[variantId] then
+		return sub.CustomCost[variantId]
 	end
-	if pool.CustomCost and pool.CustomCost[tierId] then
-		return pool.CustomCost[tierId]
+	if pool.CustomCost and pool.CustomCost[variantId] then
+		return pool.CustomCost[variantId]
 	end
 
 	local baseCost = if sub then sub.BaseConstructCost else pool.BaseConstructCost
-	return math.floor((baseCost * tier.CostMultiplier) + 0.5)
+	return math.floor((baseCost * variant.CostMultiplier) + 0.5)
 end
 
 function MachineConfig.GetAccentColor(poolId: PoolId, subRosterId: string?): Color3
@@ -257,10 +336,10 @@ function MachineConfig.GetAccentColor(poolId: PoolId, subRosterId: string?): Col
 	return Color3.fromRGB(255, 160, 60)
 end
 
-function MachineConfig.IsValidMachine(poolId: string, subRosterId: string?, tierId: string): boolean
+function MachineConfig.IsValidMachine(poolId: string, subRosterId: string?, variantId: string): boolean
 	local pool = (MachineConfig.Pools :: { [string]: PoolConfig })[poolId]
-	local tier = (MachineConfig.Tiers :: { [string]: TierConfig })[tierId]
-	if not pool or not tier then
+	local variant = (MachineConfig.Variants :: { [string]: VariantConfig })[variantId]
+	if not pool or not variant then
 		return false
 	end
 	if pool.SubRosters then
@@ -307,30 +386,29 @@ function MachineConfig.GetRosterGroups(): { RosterGroup }
 	return groups
 end
 
-function MachineConfig.NormalizeTierId(tierId: string?): TierId
-	if tierId and (MachineConfig.Tiers :: { [string]: TierConfig })[tierId] then
-		return tierId :: TierId
+function MachineConfig.NormalizeVariantId(variantId: string?): VariantId
+	if variantId and (MachineConfig.Variants :: { [string]: VariantConfig })[variantId] then
+		return variantId :: VariantId
 	end
 	return "Normal"
 end
 
-function MachineConfig.GetTierIncomeMultiplier(tierId: string?): number
-	local tier = MachineConfig.Tiers[MachineConfig.NormalizeTierId(tierId)]
-	return if tier then tier.IncomeAuraMultiplier else 1.0
+function MachineConfig.GetVariantIncomeMultiplier(variantId: string?): number
+	return MachineConfig.Variants[MachineConfig.NormalizeVariantId(variantId)].IncomeMultiplier
 end
 
-function MachineConfig.GetFigureIncome(baseIncomePerSec: number, tierId: string?): number
-	return math.floor((baseIncomePerSec * MachineConfig.GetTierIncomeMultiplier(tierId)) + 0.5)
+function MachineConfig.GetFigureIncome(baseIncomePerSec: number, variantId: string?): number
+	return math.floor((baseIncomePerSec * MachineConfig.GetVariantIncomeMultiplier(variantId)) + 0.5)
 end
 
-function MachineConfig.GetFigureSellValue(baseSellValue: number, tierId: string?): number
-	return math.floor((baseSellValue * MachineConfig.GetTierIncomeMultiplier(tierId)) + 0.5)
+function MachineConfig.GetFigureSellValue(baseSellValue: number, variantId: string?): number
+	return math.floor((baseSellValue * MachineConfig.GetVariantIncomeMultiplier(variantId)) + 0.5)
 end
 
--- Two spare tries beyond the crate count, before any bonus tries.
-function MachineConfig.GetBaseTries(tierId: TierId): number
-	local tier = MachineConfig.Tiers[tierId] or MachineConfig.Tiers.Normal
-	return tier.BoxCount + 2
+-- Variants above 50x income have one spare try. Others have two.
+function MachineConfig.GetBaseTries(variantId: VariantId): number
+	local variant = MachineConfig.Variants[variantId] or MachineConfig.Variants.Normal
+	return variant.BoxCount + (if variant.IncomeMultiplier > 50 then 1 else 2)
 end
 
 return MachineConfig

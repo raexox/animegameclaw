@@ -131,14 +131,13 @@ ArtConfig.Assets = {
 
 export type RosterArt = {
 	Cabinet: { string }, -- meshes with baked colour
-	Iron: string, -- light-grey mesh tinted per tier
-	IronColor: Color3, -- Normal tier; higher tiers use their own PrimaryColor
-	ChuteBox: string, -- clear pane mesh around the prize chute
+	Iron: string, -- light-grey mesh tinted per variant
+	IronColor: Color3, -- Normal variant; higher variants use their own PrimaryColor
 	Crate: string, -- the prize inside the claw machine
 	CrateHeight: number, -- studs
 	CrateRestY: number, -- crate pivot (claw hang point) above its base
 	Case: string, -- showroom display case once one of this roster's figures is placed in it
-	CaseIron: string, -- only the metal trim receives level and tier colours
+	CaseIron: string, -- only the metal trim receives level and variant colours
 	CaseIronColor: Color3?,
 	CaseGlass: string,
 	CaseLamp: string?,
@@ -157,7 +156,6 @@ ArtConfig.Rosters = {
 		Cabinet = { "Op_CabBody", "Op_CabFrame" },
 		Iron = "Op_CabIron",
 		IronColor = Color3.fromRGB(92, 130, 186),
-		ChuteBox = "Op_ChuteBox",
 		Crate = "PirateCrateBody",
 		CrateHeight = 1.25,
 		CrateRestY = 0.7,
@@ -175,7 +173,7 @@ ArtConfig.Rosters = {
 	},
 } :: { [string]: RosterArt }
 
--- Optional shared trim meshes use the crate's pivot and can be tinted for any tier.
+-- Optional shared trim meshes use the crate's pivot and can be tinted for any variant.
 ArtConfig.CrateTrims = {
 	PirateCrateBody = { Mesh = "PirateCrateTrim", NormalColor = Color3.fromRGB(69, 98, 143) },
 } :: { [string]: { Mesh: string, NormalColor: Color3 } }

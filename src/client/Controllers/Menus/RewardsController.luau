@@ -11,7 +11,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local RewardsView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("RewardsView"))
+local RewardsView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("RewardsView"))
 
 local RewardsController = {}
 

@@ -20,7 +20,15 @@ local LastCash: number? = nil
 local TOAST_LIMIT = 3
 local TOAST_ROW_HEIGHT = 56
 local TOAST_LIFETIME = 2.4
-type ToastEntry = { label: TextLabel, tween: Tween?, textFade: Tween?, strokeFade: Tween?, active: boolean }
+type ToastEntry = {
+	label: TextLabel,
+	tween: Tween?,
+	textFade: Tween?,
+	strokeFade: Tween?,
+	iconFade: Tween?,
+	iconStrokeFade: Tween?,
+	active: boolean,
+}
 local toasts: { ToastEntry } = {}
 local hudVisible = true
 
@@ -54,12 +62,27 @@ local function fadeToast(entry: ToastEntry, hide: boolean)
 	if entry.strokeFade then
 		entry.strokeFade:Cancel()
 	end
+	if entry.iconFade then
+		entry.iconFade:Cancel()
+	end
+	if entry.iconStrokeFade then
+		entry.iconStrokeFade:Cancel()
+	end
 	local transparency = if hide then 1 else 0
 	local stroke = entry.label:FindFirstChildOfClass("UIStroke")
+	local icon = entry.label:FindFirstChild("NoticeIcon") :: TextLabel?
+	local iconStroke = if icon then icon:FindFirstChildOfClass("UIStroke") else nil
 	if Theme.isReducedMotion() then
 		entry.label.TextTransparency = transparency
 		if stroke then
 			stroke.Transparency = transparency
+		end
+		if icon then
+			icon.TextTransparency = transparency
+			icon.BackgroundTransparency = transparency
+		end
+		if iconStroke then
+			iconStroke.Transparency = transparency
 		end
 		return
 	end
@@ -69,6 +92,17 @@ local function fadeToast(entry: ToastEntry, hide: boolean)
 	if stroke then
 		entry.strokeFade = TweenService:Create(stroke, info, { Transparency = transparency })
 		entry.strokeFade:Play()
+	end
+	if icon then
+		entry.iconFade = TweenService:Create(icon, info, {
+			TextTransparency = transparency,
+			BackgroundTransparency = transparency,
+		})
+		entry.iconFade:Play()
+	end
+	if iconStroke then
+		entry.iconStrokeFade = TweenService:Create(iconStroke, info, { Transparency = transparency })
+		entry.iconStrokeFade:Play()
 	end
 end
 
@@ -141,6 +175,15 @@ function HudController.ShowToast(text: string, color: Color3?)
 	label.Text = text
 	label.TextColor3 = if color then color:Lerp(Theme.Palette.white, 0.65) else Theme.Palette.white
 	label.TextTransparency = 1
+	local icon = label:FindFirstChild("NoticeIcon") :: TextLabel?
+	if icon then
+		icon.BackgroundTransparency = 1
+		icon.TextTransparency = 1
+		local iconStroke = icon:FindFirstChildOfClass("UIStroke")
+		if iconStroke then
+			iconStroke.Transparency = 1
+		end
+	end
 	local stroke = label:FindFirstChildOfClass("UIStroke")
 	if stroke then
 		stroke.Transparency = 1

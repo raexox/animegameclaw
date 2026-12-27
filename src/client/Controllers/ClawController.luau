@@ -18,7 +18,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local ClawView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ClawView"))
-local SoundJuiceController = require(script.Parent:WaitForChild("SoundJuiceController"))
+local SoundJuiceController = require(script.Parent:WaitForChild("Effects"):WaitForChild("SoundJuiceController"))
 
 local ClawController = {}
 
@@ -160,7 +160,7 @@ end
 
 -- Claw heights (hub y in cabinet space) follow the prize in the machine: capsules are short, crates are tall.
 -- The server publishes PrizeHeight and PrizeRestY (prize pivot above the bed) on the Boxes folder.
-local BED_Y = 4.25
+local BED_Y = ClawCfg.BedY
 local CAPSULE_HEIGHT = 1.55
 local CAPSULE_REST_Y = 0.7
 local PRIZE_HANG = 1.25 -- prize pivot below the hub when gripped
@@ -335,10 +335,6 @@ type AimVisuals = {
 	Dot: Frame,
 	Ticks: { Frame },
 	Guide: { Part },
-	Beacon: Part,
-	BeaconStroke: UIStroke,
-	Ping: Frame,
-	PingStroke: UIStroke,
 	Light: SpotLight?,
 }
 
@@ -350,7 +346,6 @@ local GUIDE_DOTS = 9
 local RING_R = ClawCfg.GrabRadius * 0.95
 local RETICLE_SIZE = RING_R * 2 + 1.2
 local SHADOW_SIZE = 2.4
-local BEACON_SIZE = 4.6
 local PX = 60 -- decal pixels per stud (MakeFloorDecal)
 
 local function destroyAimVisuals()
@@ -366,7 +361,7 @@ local function destroyAimVisuals()
 	WasLocked = false
 end
 
-local function ensureAimVisuals(plot: Model, baseCF: CFrame)
+local function ensureAimVisuals(plot: Model)
 	if AimFolder and AimFolder.Parent and Aim then
 		return
 	end
@@ -420,11 +415,6 @@ local function ensureAimVisuals(plot: Model, baseCF: CFrame)
 		guide[i] = g
 	end
 
-	local beacon, beaconGui = SoundJuiceController.MakeFloorDecal("ChuteBeacon", BEACON_SIZE, folder)
-	local _, beaconStroke = SoundJuiceController.Circle(beaconGui, 2.4 / BEACON_SIZE, COLOR_GOLD, 1, 8)
-	local ping, pingStroke = SoundJuiceController.Circle(beaconGui, 2.4 / BEACON_SIZE, COLOR_GOLD, 1, 4)
-	beacon.CFrame = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.3, CHUTE_LOCAL_Z)
-
 	-- Soft downlight from the claw so the drop spot reads in the dark cabinet
 	local light: SpotLight? = nil
 	local clawFolder = plot:FindFirstChild("ClawMachine")
@@ -452,10 +442,6 @@ local function ensureAimVisuals(plot: Model, baseCF: CFrame)
 		Dot = dot,
 		Ticks = ticks,
 		Guide = guide,
-		Beacon = beacon,
-		BeaconStroke = beaconStroke :: UIStroke,
-		Ping = ping,
-		PingStroke = pingStroke :: UIStroke,
 		Light = light,
 	}
 end
@@ -504,9 +490,9 @@ end
 
 local HIDDEN_CF = CFrame.new(0, -500, 0)
 
--- mode "aim": full reticle + drop guide; "drop": floor shadow only; "hidden": only the chute beacon
+-- mode "aim": full reticle + drop guide; "drop": floor shadow only; "hidden": no floor effects
 local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, headZ: number, headY: number, mode: string)
-	ensureAimVisuals(plot, baseCF)
+	ensureAimVisuals(plot)
 	local aim = Aim
 	if not aim then
 		return
@@ -583,16 +569,6 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 			g.CFrame = HIDDEN_CF
 		end
 	end
-
-	-- Chute beacon: breathing ring + repeating radar ping
-	aim.Beacon.CFrame = baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 0.3, CHUTE_LOCAL_Z)
-	local beaconTransparency = 0.15 + (math.sin(now * 4.2) * 0.5 + 0.5) * 0.3
-	aim.BeaconStroke.Transparency = 1 - (1 - beaconTransparency) * 0.75
-	local p = (now * 0.8) % 1
-	local ps = (2.4 + p * 1.9) / BEACON_SIZE
-	aim.Ping.Size = UDim2.fromScale(ps, ps)
-	local pingTransparency = 0.25 + p * 0.75
-	aim.PingStroke.Transparency = 1 - (1 - pingTransparency) * 0.75
 
 	if aim.Light and showAim then
 		aim.Light.Color = color
@@ -709,12 +685,12 @@ local function refreshClawHud()
 		return
 	end
 	local machine = data.CurrentMachine
-	view.MachineName.Text = MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId)
+	view.MachineName.Text = MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.VariantId)
 	local noun = if ArtConfig.GetRosterArt(machine.SubRosterId) then "CRATES" else "CAPSULES"
 	view.Capsules.Text = ("%d %s"):format(tonumber(machine.BoxesRemaining) or 0, noun)
 	view.Tries.Text = ("%d TRIES"):format(tonumber(machine.TriesRemaining) or 0)
 	view.Tutorial.Visible = data.TutorialGrabCompleted ~= true
-	view.Refill.setText(("REFILL %d"):format(GameConfig.GetRefillTokenCost(machine.TierId)))
+	view.Refill.setText(("REFILL %d"):format(MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)))
 end
 
 function ClawController.UpdateState(data: { [string]: any })
@@ -728,17 +704,17 @@ local function hideReveal()
 	end
 end
 
-local function _showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, tierIdRaw: string?)
+local function _showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, variantIdRaw: string?)
 	local view = View
 	if not view then
 		return
 	end
-	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
-	local tierPrefix = if tierId ~= "Normal" then MachineConfig.Tiers[tierId].DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
-	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, tierId)
+	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
+	local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, variantId)
+	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, variantId)
 	ClawView.setRarity(view, fig.Rarity)
-	view.RevealName.Text = tierPrefix .. fig.DisplayName
+	view.RevealName.Text = variantPrefix .. fig.DisplayName
 	view.RevealIncome.Text = Format.CashPerSec(income) .. "  \u{2022}  Sell " .. Format.Cash(sellValue)
 	view.RevealNew.Visible = isNew
 	view.Reveal.Visible = true
@@ -903,7 +879,7 @@ function ClawController.EnterClawMode()
 	}):Play()
 	ProngAngle, ProngVel, ProngTarget, ProngJitter = SPREAD_IDLE, 0, SPREAD_IDLE, 0
 	HeadY = getIdleHeadY()
-	ensureAimVisuals(plot, baseCF)
+	ensureAimVisuals(plot)
 end
 
 function ClawController.ExitClawMode()
@@ -927,6 +903,7 @@ function ClawController.ExitClawMode()
 
 	local plot = getPlotModel()
 	if plot then
+		updateJoystickVisual(plot, 0, 0, 1)
 		setCabinetGlassClear(plot, false)
 	end
 
@@ -963,66 +940,56 @@ local function collectBoxParts(part: BasePart): { BasePart }
 	return list
 end
 
-export type FallOpts = {
-	FallTime: number,
-	ArcTo: Vector3?, -- after landing, hop along an arc to this cabinet-local point (lucky bounce)
-	OnLand: (() -> ())?,
-}
-
--- Capsule drops from a world pose under gravity to a cabinet-local spot, tumbling, then hops or settles
-local function animateBoxFall(part: BasePart, baseCF: CFrame, fromCF: CFrame, land: Vector3, opts: FallOpts)
-	task.spawn(function()
-		local p0 = baseCF:PointToObjectSpace(fromCF.Position)
-		local rot = fromCF.Rotation
-		local axis = Vector3.new(math.random() - 0.5, 0.2, math.random() - 0.5)
-		axis = if axis.Magnitude > 0.01 then axis.Unit else Vector3.xAxis
-		local spinRate = 7 + math.random() * 5
-		local function pose(local3: Vector3, spinT: number)
-			local world = (baseCF * CFrame.new(local3)).Position
-			moveBoxPivot(part, CFrame.new(world) * CFrame.fromAxisAngle(axis, spinRate * spinT) * rot)
-		end
-
-		-- Free fall from rest (y ~ t^2) with the claw's drift carried sideways
-		local t0 = os.clock()
-		local fallT = opts.FallTime
-		while os.clock() - t0 < fallT do
-			if not part.Parent then
-				return
+-- Winning prizes stay upright through the narrow opening. A lucky catch
+-- glances off the lip first, then follows the same vertical drop into shadow.
+local function depositPrize(part: BasePart, baseCF: CFrame, fromCF: CFrame, rimHit: Vector3?, reduced: boolean)
+	local start = baseCF:ToObjectSpace(fromCF)
+	local mouth = Vector3.new(CHUTE_LOCAL_X, BED_Y + ClawCfg.ChuteHeight, CHUTE_LOCAL_Z)
+	local top = getPrizeAttr("PrizeHeight", CAPSULE_HEIGHT) - getPrizeAttr("PrizeRestY", CAPSULE_REST_Y)
+	local finish = Vector3.new(mouth.X, BED_Y - top - 0.08, mouth.Z)
+	local duration = if rimHit then ClawCfg.BounceDepositSeconds else ClawCfg.DepositSeconds
+	local began = os.clock()
+	local bounced = false
+	while part.Parent do
+		local t = math.min((os.clock() - began) / duration, 1)
+		local pos: Vector3
+		local tilt = 0
+		if rimHit and t < 0.38 then
+			local a = t / 0.38
+			pos = start.Position:Lerp(rimHit, a * a)
+			tilt = a * 0.12
+		elseif rimHit then
+			if not bounced then
+				bounced = true
+				SoundJuiceController.SpawnBurst(baseCF:PointToWorldSpace(rimHit), COLOR_GOLD, 5, 1.1, 0.14, 0.24, 1)
 			end
-			local t = os.clock() - t0
-			local a = t / fallT
-			pose(Vector3.new(lerp(p0.X, land.X, a), lerp(p0.Y, land.Y, a * a), lerp(p0.Z, land.Z, a)), t)
-			RunService.RenderStepped:Wait()
+			local a = (t - 0.38) / 0.62
+			local across = rimHit:Lerp(finish, easeOutCubic(math.min(1, a / 0.55)))
+			local y = lerp(rimHit.Y, finish.Y, a) + 4 * 1.12 * a * (1 - a)
+			pos = Vector3.new(across.X, y, across.Z)
+			tilt = 0.12 * (1 - a) * math.cos(a * math.pi * 2)
+		else
+			pos = start.Position:Lerp(finish, t * t)
 		end
-		if not part.Parent then
-			return
+		local rotation = start.Rotation:Lerp(CFrame.identity, math.min(1, t * 3))
+		if not reduced then rotation *= CFrame.Angles(0, 0, tilt) end
+		moveBoxPivot(part, baseCF * CFrame.new(pos) * rotation)
+		if t >= 1 then break end
+		RunService.RenderStepped:Wait()
+	end
+	if not part.Parent then return end
+	for _, piece in collectBoxParts(part) do
+		piece.LocalTransparencyModifier = 1
+	end
+	for _, child in part:GetDescendants() do
+		if child:IsA("ParticleEmitter") then
+			child.Enabled = false
+			child:Clear()
 		end
-		pose(land, fallT)
-		if opts.OnLand then
-			opts.OnLand()
-		end
-
-		local spinEnd = fallT
-		local arcTo = opts.ArcTo
-		if arcTo then
-			-- Lucky ricochet: one high hop into the chute, then sink out of sight
-			local hopT = 0.26
-			local apex = 1.3
-			t0 = os.clock()
-			while os.clock() - t0 < hopT do
-				if not part.Parent then
-					return
-				end
-				local a = (os.clock() - t0) / hopT
-				local y = lerp(land.Y, arcTo.Y, a) + 4 * apex * a * (1 - a)
-				pose(Vector3.new(lerp(land.X, arcTo.X, a), y, lerp(land.Z, arcTo.Z, a)), spinEnd + a * hopT * 1.6)
-				RunService.RenderStepped:Wait()
-			end
-			if part.Parent then
-				pose(arcTo, spinEnd + hopT * 1.6)
-			end
-		end
-	end)
+	end
+	local color = if rimHit then COLOR_GOLD else COLOR_LOCK
+	SoundJuiceController.SpawnBurst(baseCF:PointToWorldSpace(mouth), color, 8, 1.35, 0.16, 0.32, 1.7)
+	if not reduced then SoundJuiceController.ClawFovPulse(-3, 0.08, 0.26) end
 end
 
 type FallPath = { Points: { Vector3 }, Step: number, Impact: number }
@@ -1215,7 +1182,7 @@ local function animateClawDrop(
 		local prevX, prevZ = targetX, targetZ
 		local prevVX, prevVZ = 0, 0
 		local lastX, lastZ = targetX, targetZ
-		local chuteLocal = Vector3.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y - 1.6, CHUTE_LOCAL_Z)
+		local deposit: thread? = nil
 
 		runPhase(returnDuration, function(a, dt, elapsed)
 			local e = smoothstep(a)
@@ -1276,34 +1243,8 @@ local function animateClawDrop(
 				ProngJitter = 0
 				ProngTarget = SPREAD_OPEN
 				if chuteBounceWin then
-					-- Lucky bounce: hits the bed, ricochets into the chute with a gold pop
-					local lx = landLocalX or hx
-					local lz = landLocalZ or hz
-					animateBoxFall(grabbedPart, baseCF, holdCF, Vector3.new(lx, restY, lz), {
-						FallTime = 0.2,
-						ArcTo = chuteLocal,
-						OnLand = function()
-							local landPos = (baseCF * CFrame.new(lx, CABINET_FLOOR_Y - 0.1, lz)).Position
-							SoundJuiceController.SpawnRing(landPos, COLOR_GOLD, 0.6, 2.4, 0.3)
-							task.delay(0.24, function()
-								local chutePos = (baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y, CHUTE_LOCAL_Z)).Position
-								SoundJuiceController.SpawnRing(chutePos, COLOR_GOLD, 0.9, 4.4, 0.5)
-								SoundJuiceController.SpawnBurst(
-									chutePos + Vector3.new(0, 0.4, 0),
-									COLOR_GOLD,
-									16,
-									2.8,
-									0.26,
-									0.58,
-									3.0
-								)
-								SoundJuiceController.ClawFovPulse(-5, 0.09, 0.28)
-								if BaseCameraCF then
-									SoundJuiceController.ClawCameraShake(BaseCameraCF, 0.18, 0.24)
-								end
-							end)
-						end,
-					})
+					local rimHit = Vector3.new(landLocalX or hx, restY + ClawCfg.ChuteHeight, landLocalZ or hz)
+					deposit = task.spawn(depositPrize, grabbedPart, baseCF, holdCF, rimHit, reduced)
 				elseif fallPath then
 					local startTime = os.clock() - math.max(0, elapsed - slipFrac * returnDuration)
 					fallEnds = startTime + (#fallPath.Points - 1) * fallPath.Step
@@ -1318,29 +1259,17 @@ local function animateClawDrop(
 		-- Arrived at the chute still holding: claw opens and the prize drops in
 		if not released and grabbedPart.Parent then
 			ProngTarget = SPREAD_OPEN
-			local chutePos = (baseCF * CFrame.new(CHUTE_LOCAL_X, CABINET_FLOOR_Y, CHUTE_LOCAL_Z)).Position
-			animateBoxFall(grabbedPart, baseCF, carryCF or grabbedPart:GetPivot(), chuteLocal, {
-				FallTime = 0.28,
-				OnLand = function()
-					SoundJuiceController.SpawnRing(chutePos, COLOR_LOCK, 0.8, 4.0, 0.45)
-					SoundJuiceController.SpawnBurst(
-						chutePos + Vector3.new(0, 0.4, 0),
-						COLOR_LOCK,
-						14,
-						2.4,
-						0.24,
-						0.52,
-						2.6
-					)
-					SoundJuiceController.ClawFovPulse(-4, 0.08, 0.26)
-				end,
-			})
+			deposit = task.spawn(depositPrize, grabbedPart, baseCF, carryCF or grabbedPart:GetPivot(), nil, reduced)
 		end
 
 		ProngJitter = 0
 		SwayAngleX, SwayAngleZ, SwayVelX, SwayVelZ = 0, 0, 0, 0
 		AimX = math.clamp(lastX / BOX_AREA_HALF_X, -1, 1)
 		AimZ = math.clamp(lastZ / BOX_AREA_HALF_Z, -1, 1)
+		while deposit and coroutine.status(deposit) ~= "dead" and grabbedPart.Parent do
+			frame()
+			updateClawRigVisual(lastX, lastZ, carryY, 0, 0)
+		end
 		while os.clock() < fallEnds and grabbedPart.Parent do
 			RunService.RenderStepped:Wait()
 		end
@@ -1371,6 +1300,7 @@ local function triggerDrop()
 	end
 
 	IsDropping = true
+	HoldLeft, HoldRight, HoldUp, HoldDown = false, false, false, false
 	animateDropButtonPress(getPlotModel())
 	if View then
 		SoundJuiceController.PopScale(View.Drop.root)
@@ -1410,13 +1340,13 @@ local function triggerDrop()
 	)
 
 	if res.Hit and not slippedEarly and res.InstanceId then
-		local tierId = MachineConfig.NormalizeTierId(res.TierId)
-		local name = MachineConfig.GetMachineDisplayName(res.PoolId, res.SubRosterId, tierId)
+		local variantId = MachineConfig.NormalizeVariantId(res.VariantId)
+		local name = MachineConfig.GetMachineDisplayName(res.PoolId, res.SubRosterId, variantId)
 		local msg = if chuteBounceWin
 			then ("Lucky bounce! %s Crate added to hotbar!"):format(name)
 			else ("%s Crate added to hotbar! Place it on a display slot."):format(name)
 		if OnToast then
-			OnToast(msg, MachineConfig.Tiers[tierId].PrimaryColor)
+			OnToast(msg, MachineConfig.Variants[variantId].PrimaryColor)
 		end
 	elseif slippedEarly then
 		if OnToast then
@@ -1432,12 +1362,14 @@ local function triggerDrop()
 end
 
 local function triggerRefill()
-	if IsDropping then
+	local machine = LatestData and LatestData.CurrentMachine
+	if IsDropping or not machine then
 		return
 	end
+	local displayedCost = MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)
 	local refillRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.RefillMachine) :: RemoteFunction
 	local ok, res = pcall(function()
-		return refillRemote:InvokeServer()
+		return refillRemote:InvokeServer(displayedCost)
 	end)
 	if ok and type(res) == "table" and res.Ok then
 		if OnToast then
@@ -1483,16 +1415,16 @@ function ClawController.Start()
 	view.Reveal.Activated:Connect(hideReveal)
 	LocalPlayer.CharacterRemoving:Connect(ClawController.ExitClawMode)
 	bindHold(view.Up.hit, function(h)
-		HoldUp = h
+		HoldUp = h and not IsDropping
 	end)
 	bindHold(view.Down.hit, function(h)
-		HoldDown = h
+		HoldDown = h and not IsDropping
 	end)
 	bindHold(view.Left.hit, function(h)
-		HoldLeft = h
+		HoldLeft = h and not IsDropping
 	end)
 	bindHold(view.Right.hit, function(h)
-		HoldRight = h
+		HoldRight = h and not IsDropping
 	end)
 
 	-- ProximityPrompt trigger on the player's own claw machine
@@ -1526,6 +1458,7 @@ function ClawController.Start()
 		-- Keep the local player hidden only to themselves throughout claw mode (including during drops)
 		setLocalCharacterHidden(true)
 		if IsDropping then
+			updateJoystickVisual(getPlotModel(), 0, 0, dt)
 			return
 		end
 		local moveX = 0

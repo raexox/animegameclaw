@@ -1,7 +1,7 @@
 --!strict
 -- Syncs unopened, unplaced figure boxes in a player's inventory into Roblox Tools on their hotbar/Backpack.
 -- Holding a box tool shows just the box/crate model with a BillboardGui above it displaying:
---   1. Tier  2. Roster  3. Cost/Value
+--   1. Variant  2. Roster  3. Cost/Value
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,46 +36,25 @@ function BoxToolService.DelayTool(player: Player, instanceId: string, delaySecon
 	end)
 end
 
-local function makeBillboard(handle: BasePart, rosterName: string, costText: string, tierId: MachineConfig.TierId)
+local function makeBillboard(handle: BasePart, crate: CrateConfig.Crate, costText: string)
 	local cfg = BoxRevealConfig.Tool
-	local tier = MachineConfig.Tiers[tierId]
-	local lines = { ('<font color="#%s">%s</font>'):format(tier.PrimaryColor:ToHex(), tier.DisplayName:upper()) }
-	if cfg.ShowRoster then
-		table.insert(lines, rosterName)
-	end
-	if cfg.ShowCost then
-		table.insert(lines, ('<font color="#7BF5A6">Sell %s</font>'):format(costText))
-	end
-	if #lines == 0 then
-		return
-	end
-
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "BoxInfoBillboard"
 	gui.Adornee = handle
-	gui.Size = UDim2.fromScale(cfg.BillboardWidth, cfg.BillboardHeight)
 	gui.StudsOffset = Vector3.new(0, cfg.BillboardOffsetY, 0)
 	gui.MaxDistance = 45
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
+	gui:SetAttribute("VariantId", crate.VariantId)
+	if cfg.ShowRoster then
+		gui:SetAttribute("Roster", crate.RosterName)
+		gui:SetAttribute("RosterColor", MachineConfig.GetAccentColor(crate.PoolId, crate.SubRosterId))
+	end
+	if cfg.ShowCost then
+		gui:SetAttribute("Money", "Sell " .. costText)
+	end
+	gui:AddTag("ShowroomLabel")
 	gui.Parent = handle
-
-	local label = Instance.new("TextLabel")
-	label.Name = "InfoLabel"
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.FredokaOne
-	label.RichText = true
-	label.Text = table.concat(lines, "\n")
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextScaled = true
-	label.Parent = gui
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(16, 18, 30)
-	stroke.Thickness = 2.5
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Parent = label
 end
 
 local function weldTo(handle: BasePart, part: BasePart)
@@ -90,8 +69,8 @@ local function weldTo(handle: BasePart, part: BasePart)
 end
 
 local function buildBoxTool(crate: CrateConfig.Crate): Tool
-	local poolId, subRosterId, tierId = crate.PoolId, crate.SubRosterId, crate.TierId
-	local tier = MachineConfig.Tiers[tierId]
+	local poolId, subRosterId, variantId = crate.PoolId, crate.SubRosterId, crate.VariantId
+	local variant = MachineConfig.Variants[variantId]
 	local rosterName = crate.RosterName
 	local accent = MachineConfig.GetAccentColor(poolId, subRosterId)
 	local sellValue = crate.SellValue
@@ -107,17 +86,17 @@ local function buildBoxTool(crate: CrateConfig.Crate): Tool
 	tool:SetAttribute("CrateKey", crate.Key)
 	tool:SetAttribute("PoolId", poolId)
 	tool:SetAttribute("SubRosterId", subRosterId or "")
-	tool:SetAttribute("TierId", tierId)
+	tool:SetAttribute("VariantId", variantId)
 	tool:SetAttribute("RosterName", rosterName)
 	tool:SetAttribute("BoxCost", sellValue)
 
 	local art = ArtConfig.GetRosterArt(subRosterId)
 	local handle: BasePart? = nil
 	local boxTop: BasePart? = nil
-	local usedTieredCrate = false
+	local usedVariantCrate = false
 	if art and ArtKit.Has(art.Crate) then
-		handle = ArtKit.PlaceCrate(art.Crate, tierId, tool, CFrame.identity, { Name = "Handle", Scale = scale }, 8)
-		usedTieredCrate = handle ~= nil
+		handle = ArtKit.PlaceCrate(art.Crate, variantId, tool, CFrame.identity, { Name = "Handle", Scale = scale }, 8)
+		usedVariantCrate = handle ~= nil
 	end
 	if not handle then
 		local cap = ArtKit.Place("Capsule_Bottom", tool, CFrame.identity, { Name = "Handle" })
@@ -146,25 +125,25 @@ local function buildBoxTool(crate: CrateConfig.Crate): Tool
 	if h.Name ~= "Handle" then
 		h.Name = "Handle"
 	end
-	if art and not usedTieredCrate and scale ~= 1.0 then
+	if art and not usedVariantCrate and scale ~= 1.0 then
 		h.Size *= scale
 	end
-	if usedTieredCrate then
+	if usedVariantCrate then
 		-- The grip is in Handle space: the chest's rear face meets the palm.
 		tool.Grip = CFrame.new(0, -0.08, h.Size.Z / 2 + 0.03)
 	end
 	h.Anchored = false
 	h.CanCollide = false
 	h.Massless = true
-	if not usedTieredCrate then
-		ArtKit.ApplyCrateTier(h, tierId, 8)
+	if not usedVariantCrate then
+		ArtKit.ApplyCrateVariant(h, variantId, 8)
 	end
-	if boxTop and tierId ~= "Normal" then
-		boxTop.Color = tier.PrimaryColor
+	if boxTop and variantId ~= "Normal" then
+		boxTop.Color = variant.PrimaryColor
 		boxTop.Material = Enum.Material.Metal
 		boxTop.Reflectance = 0.25
 	end
-	makeBillboard(h, rosterName, costText, tierId)
+	makeBillboard(h, crate, costText)
 
 	return tool
 end

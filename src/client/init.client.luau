@@ -22,8 +22,8 @@ task.spawn(function()
 			end
 		end)
 	end
-	artKit.ChildAdded:Connect(preloadCrate)
-	for _, instance in artKit:GetChildren() do
+	artKit.DescendantAdded:Connect(preloadCrate)
+	for _, instance in artKit:GetDescendants() do
 		preloadCrate(instance)
 	end
 end)
@@ -34,22 +34,24 @@ local UIController =
 	require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI"):WaitForChild("FwjelaaUIController"))
 
 local Controllers = script:WaitForChild("Controllers")
+local Menus = Controllers:WaitForChild("Menus")
+local Effects = Controllers:WaitForChild("Effects")
 local HudController = require(Controllers:WaitForChild("HudController"))
 local FiguresController = require(Controllers:WaitForChild("FiguresController"))
-local MachinesController = require(Controllers:WaitForChild("MachinesController"))
-local InventoryController = require(Controllers:WaitForChild("InventoryController"))
-local ShopController = require(Controllers:WaitForChild("ShopController"))
-local RewardsController = require(Controllers:WaitForChild("RewardsController"))
-local UpgradesController = require(Controllers:WaitForChild("UpgradesController"))
-local SettingsController = require(Controllers:WaitForChild("SettingsController"))
+local MachinesController = require(Menus:WaitForChild("MachinesController"))
+local InventoryController = require(Menus:WaitForChild("InventoryController"))
+local ShopController = require(Menus:WaitForChild("ShopController"))
+local RewardsController = require(Menus:WaitForChild("RewardsController"))
+local UpgradesController = require(Menus:WaitForChild("UpgradesController"))
+local SettingsController = require(Menus:WaitForChild("SettingsController"))
 local ClawController = require(Controllers:WaitForChild("ClawController"))
 local ShowroomController = require(Controllers:WaitForChild("ShowroomController"))
-local ConstructionFxController = require(Controllers:WaitForChild("ConstructionFxController"))
-local HologramController = require(Controllers:WaitForChild("HologramController"))
-local MoneyFlowController = require(Controllers:WaitForChild("MoneyFlowController"))
-local IndexController = require(Controllers:WaitForChild("IndexController"))
-local SoundJuiceController = require(Controllers:WaitForChild("SoundJuiceController"))
-local BoxRevealController = require(Controllers:WaitForChild("BoxRevealController"))
+local ConstructionFxController = require(Effects:WaitForChild("ConstructionFxController"))
+local HologramController = require(Effects:WaitForChild("HologramController"))
+local MoneyFlowController = require(Effects:WaitForChild("MoneyFlowController"))
+local IndexController = require(Menus:WaitForChild("IndexController"))
+local SoundJuiceController = require(Effects:WaitForChild("SoundJuiceController"))
+local BoxRevealController = require(Effects:WaitForChild("BoxRevealController"))
 local DebugController = require(Controllers:WaitForChild("DebugController"))
 
 local LastIncomePerSec = 0
@@ -145,7 +147,7 @@ local function bootstrap()
 						tostring(result.PlotIndex),
 						Shared.Format.Cash(result.Data.Cash),
 						result.Data.Tokens,
-						Shared.MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.TierId)
+						Shared.MachineConfig.GetMachineDisplayName(machine.PoolId, machine.SubRosterId, machine.VariantId)
 					)
 				)
 				return

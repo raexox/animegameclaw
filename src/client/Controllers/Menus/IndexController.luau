@@ -10,7 +10,7 @@ local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
-local IndexView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("IndexView"))
+local IndexView = require(script.Parent.Parent.Parent:WaitForChild("Views"):WaitForChild("Menus"):WaitForChild("IndexView"))
 
 local IndexController = {}
 

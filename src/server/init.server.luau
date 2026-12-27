@@ -39,7 +39,7 @@ local function bootstrap()
 		local plot = PlotService.GetPlayerPlot(player)
 		if plot then
 			local machine = data.CurrentMachine
-			PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.TierId)
+			PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.VariantId)
 			ClawService.RespawnBoxes(player)
 			RemoteService.FireClient(Remotes.EventNames.PlotAssigned, player, plot.Index)
 		end
@@ -83,7 +83,9 @@ local function bootstrap()
 				local n = if type(valRaw) == "number" and valRaw == valRaw then math.floor(valRaw) else 0
 				local msg = "Applied."
 
-				if actionRaw == "SetCash" then
+				if actionRaw == "ForceVariant" then
+					return ClawService.DebugForceVariant(player, data, valRaw)
+				elseif actionRaw == "SetCash" then
 					data.Cash = math.max(0, n)
 					msg = ("Cash set to %d"):format(data.Cash)
 				elseif actionRaw == "SetCashAdd" then
@@ -108,13 +110,14 @@ local function bootstrap()
 					data.CurrentMachine.TriesRemaining = math.max(0, data.CurrentMachine.TriesRemaining + n)
 					msg = ("Tries is now %d"):format(data.CurrentMachine.TriesRemaining)
 				elseif actionRaw == "RefillBoxes" then
-					local tier = MachineConfig.Tiers[data.CurrentMachine.TierId] or MachineConfig.Tiers.Normal
-					data.CurrentMachine.BoxesRemaining = tier.BoxCount
-					local baseTries = MachineConfig.GetBaseTries(data.CurrentMachine.TierId)
+					local variant = MachineConfig.Variants[data.CurrentMachine.VariantId] or MachineConfig.Variants.Normal
+					data.CurrentMachine.BoxesRemaining = variant.BoxCount
+					data.CurrentMachine.BoxVariants = nil
+					local baseTries = MachineConfig.GetBaseTries(data.CurrentMachine.VariantId)
 					data.CurrentMachine.TriesRemaining = baseTries
 					data.CurrentMachine.MaxTries = baseTries
 					ClawService.RespawnBoxes(player)
-					msg = ("Refilled (%d boxes, %d tries)"):format(tier.BoxCount, baseTries)
+					msg = ("Refilled (%d boxes, %d tries)"):format(variant.BoxCount, baseTries)
 				elseif actionRaw == "ResetTutorial" then
 					data.TutorialGrabCompleted = false
 					msg = "Tutorial grab reset!"
@@ -133,7 +136,7 @@ local function bootstrap()
 					local plot = PlotService.GetPlayerPlot(player)
 					if plot then
 						local machine = data.CurrentMachine
-						PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.TierId)
+						PlotService.UpdateMachineShell(plot, machine.PoolId, machine.SubRosterId, machine.VariantId)
 						ClawService.RespawnBoxes(player)
 					end
 					msg = "All player data reset!"

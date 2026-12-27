@@ -11,7 +11,9 @@ local C = require(UI:WaitForChild("FwjelaaUIComponents"))
 export type Refs = {
 	Window: C.Window,
 	Title: TextLabel,
+	Variant: TextLabel,
 	Stats: TextLabel,
+	Extras: TextLabel,
 	Odds: TextLabel,
 	Reroll: C.Button,
 	Build: C.Button,
@@ -24,24 +26,33 @@ function MachinesView.build(name: string): Refs
 	local window = C.Window({ name = name, title = "Machines", theme = "rebirth", icon = "crown" })
 	C.SectionHeader("Your Machine", "rebirth", 1, window.body)
 
-	local card = C.Card({ size = UDim2.new(1, 0, 0, 196), featured = true, layoutOrder = 2, parent = window.body })
+	local card = C.Card({ size = UDim2.new(1, 0, 0, 252), featured = true, layoutOrder = 2, parent = window.body })
 	local title =
 		C.Text("title", "", { size = UDim2.new(1, 0, 0, 32), scaled = true, layoutOrder = 1, parent = card.content })
+	local variant =
+		C.Text("body", "", { size = UDim2.new(1, 0, 0, 20), scaled = true, layoutOrder = 2, parent = card.content })
 	local stats = C.Text("body", "", {
 		color = Theme.Palette.textMid,
 		size = UDim2.new(1, 0, 0, 24),
 		scaled = true,
-		layoutOrder = 2,
+		layoutOrder = 3,
+		parent = card.content,
+	})
+	local extras = C.Text("caption", "", {
+		color = Theme.Palette.textMid,
+		size = UDim2.new(1, 0, 0, 20),
+		scaled = true,
+		layoutOrder = 4,
 		parent = card.content,
 	})
 	local odds = C.Text("caption", "", {
 		color = Theme.Palette.textLow,
 		size = UDim2.new(1, 0, 0, 20),
 		scaled = true,
-		layoutOrder = 3,
+		layoutOrder = 5,
 		parent = card.content,
 	})
-	local row = C.Row({ height = 60, layoutOrder = 4, parent = card.content })
+	local row = C.Row({ height = 60, layoutOrder = 6, parent = card.content })
 	local reroll = C.Button({
 		text = "REROLL",
 		role = "info",
@@ -65,7 +76,9 @@ function MachinesView.build(name: string): Refs
 	return {
 		Window = window,
 		Title = title,
+		Variant = variant,
 		Stats = stats,
+		Extras = extras,
 		Odds = odds,
 		Reroll = reroll,
 		Build = build,

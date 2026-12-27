@@ -164,7 +164,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		160,
 		Color3.fromRGB(220, 240, 255),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- SingleAnime: Naruto ("Leaf Shinobi")
@@ -226,7 +226,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		185,
 		Color3.fromRGB(255, 204, 58),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- SingleAnime: OnePiece ("Pirates")
@@ -288,7 +288,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		140,
 		Color3.fromRGB(245, 245, 255),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- SingleAnime: FairyTail ("Mystic Guild")
@@ -350,7 +350,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		210,
 		Color3.fromRGB(255, 128, 232),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- OldGen
@@ -385,7 +385,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		230,
 		Color3.fromRGB(186, 124, 255),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- BigThree
@@ -411,7 +411,7 @@ local Roster: { FigureDefinition } = {
 		"Mythic",
 		290,
 		Color3.fromRGB(255, 92, 172),
-		"Cosmic"
+		"Starlight"
 	),
 
 	-- Isekai
@@ -420,7 +420,7 @@ local Roster: { FigureDefinition } = {
 	makeFigure("is_shield_hero", "Bastion Knight", "Isekai", nil, "Rare", 29, Color3.fromRGB(86, 214, 138), "Glow"),
 	makeFigure("is_shadow_mage", "Night Strategist", "Isekai", nil, "Epic", 66, Color3.fromRGB(152, 86, 255), "Flame"),
 	makeFigure("is_bone_lord", "Overlord Lich", "Isekai", nil, "Legendary", 150, Color3.fromRGB(218, 86, 255), "Bolt"),
-	makeFigure("is_time_saint", "Chrono Saint", "Isekai", nil, "Mythic", 360, Color3.fromRGB(255, 232, 128), "Cosmic"),
+	makeFigure("is_time_saint", "Chrono Saint", "Isekai", nil, "Mythic", 360, Color3.fromRGB(255, 232, 128), "Starlight"),
 }
 
 FigureConfig.All = Roster
@@ -455,12 +455,12 @@ end
 function FigureConfig.GetOddsTable(
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId,
+	variantId: MachineConfig.VariantId,
 	extraLuckMultiplier: number?
 ): { OddsEntry }
 	local roster = FigureConfig.GetRoster(poolId, subRosterId)
-	local tier = MachineConfig.Tiers[tierId]
-	local luck = (if tier then tier.LuckMultiplier else 1.0) * (extraLuckMultiplier or 1.0)
+	local variant = MachineConfig.Variants[variantId]
+	local luck = (if variant then variant.LuckMultiplier else 1.0) * (extraLuckMultiplier or 1.0)
 
 	local entries: { OddsEntry } = {}
 	local totalWeight = 0
@@ -491,10 +491,10 @@ end
 function FigureConfig.GetRarityOdds(
 	poolId: MachineConfig.PoolId,
 	subRosterId: string?,
-	tierId: MachineConfig.TierId
+	variantId: MachineConfig.VariantId
 ): { { Rarity: RarityConfig, Chance: number } }
 	local byRarity: { [string]: number } = {}
-	for _, entry in FigureConfig.GetOddsTable(poolId, subRosterId, tierId, 1.0) do
+	for _, entry in FigureConfig.GetOddsTable(poolId, subRosterId, variantId, 1.0) do
 		byRarity[entry.Figure.Rarity] = (byRarity[entry.Figure.Rarity] or 0) + entry.Chance
 	end
 	local list = {}

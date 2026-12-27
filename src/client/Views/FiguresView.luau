@@ -63,29 +63,31 @@ function FiguresView.card(
 	parent: Instance,
 	order: number,
 	fig: FigureConfig.FigureDefinition,
-	tierIdRaw: string?
+	variantIdRaw: string?,
+	level: number
 ): C.Button
 	local rarity = FigureConfig.Rarities[fig.Rarity]
-	local tierId = MachineConfig.NormalizeTierId(tierIdRaw)
-	local tier = MachineConfig.Tiers[tierId]
-	local tierPrefix = if tierId ~= "Normal" then tier.DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, tierId)
+	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
+	local variant = MachineConfig.Variants[variantId]
+	local variantPrefix = if variantId ~= "Normal" then variant.DisplayName .. " " else ""
+	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec * Shared.GameConfig.GetFigureLevelIncomeMultiplier(level), variantId)
 	local card = C.Card({
 		name = "Card_" .. order,
 		size = UDim2.fromOffset(CARD.X, CARD.Y),
-		featured = rarity.Order >= 4 or tierId ~= "Normal",
+		featured = rarity.Order >= 4 or variantId ~= "Normal",
 		layoutOrder = order,
 		parent = parent,
 	})
 	FiguresView.rarityPill(fig.Rarity, { layoutOrder = 1, parent = card.content })
-	C.Text("title", tierPrefix .. fig.DisplayName, {
-		color = if tierId ~= "Normal" then tier.PrimaryColor else nil,
+	C.Text("title", variantPrefix .. fig.DisplayName, {
+		color = if variantId ~= "Normal" then variant.PrimaryColor else nil,
 		size = UDim2.new(1, 0, 0, 56),
 		wrap = true,
 		layoutOrder = 2,
 		parent = card.content,
 	})
-	C.Text("small", Format.CashPerSec(income), {
+	C.Text("small", ("Lv %d | %s"):format(level, Format.CashPerSec(income)), {
+		scaled = true,
 		color = Theme.Roles.go.top,
 		size = UDim2.new(1, 0, 0, 22),
 		layoutOrder = 3,
@@ -102,17 +104,17 @@ end
 
 function FiguresView.crateCard(parent: Instance, order: number, stack: CrateConfig.Stack): C.Button
 	local crate = stack.Crate
-	local tier = MachineConfig.Tiers[crate.TierId]
+	local variant = MachineConfig.Variants[crate.VariantId]
 	local card = C.Card({
 		name = "Crate_" .. order,
 		size = UDim2.fromOffset(CARD.X, CARD.Y),
-		featured = crate.TierId ~= "Normal",
+		featured = crate.VariantId ~= "Normal",
 		layoutOrder = order,
 		parent = parent,
 	})
-	C.Pill(tier.DisplayName:upper(), { layoutOrder = 1, parent = card.content })
+	C.Pill(variant.DisplayName:upper(), { layoutOrder = 1, parent = card.content })
 	C.Text("title", crate.RosterName .. " Crate", {
-		color = tier.PrimaryColor,
+		color = variant.PrimaryColor,
 		size = UDim2.new(1, 0, 0, 56),
 		wrap = true,
 		layoutOrder = 2,

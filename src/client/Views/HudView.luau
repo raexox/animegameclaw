@@ -462,9 +462,9 @@ function HudView.build(): Refs
 	toastLayer.Parent = playerGui
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
-	toast.AnchorPoint = Vector2.new(0.5, 0)
-	toast.Position = UDim2.new(0.5, 0, 0, 138)
-	toast.Size = UDim2.new(1, -32, 0, 168)
+	toast.AnchorPoint = Vector2.new(1, 0)
+	toast.Position = UDim2.new(1, -12, 0, 76)
+	toast.Size = UDim2.fromOffset(300, 168)
 	local toastSize = Instance.new("UISizeConstraint")
 	toastSize.MaxSize = Vector2.new(420, 168)
 	toastSize.Parent = toast
@@ -480,6 +480,23 @@ function HudView.build(): Refs
 		parent = toast,
 	})
 	toastTemplate.TextWrapped = true
+	local toastPadding = Instance.new("UIPadding")
+	toastPadding.PaddingLeft = UDim.new(0, 34)
+	toastPadding.Parent = toastTemplate
+	local toastIcon = C.Text("button", "!", {
+		name = "NoticeIcon",
+		anchor = Vector2.new(0, 0.5),
+		position = UDim2.new(0, -34, 0.5, 0),
+		size = UDim2.fromOffset(26, 26),
+		scaled = true,
+		zIndex = 5,
+		parent = toastTemplate,
+	})
+	toastIcon.BackgroundColor3 = Color3.fromRGB(238, 38, 60)
+	toastIcon.TextColor3 = Theme.Palette.white
+	local circle = Instance.new("UICorner")
+	circle.CornerRadius = UDim.new(0.5, 0)
+	circle.Parent = toastIcon
 	toastTemplate.Visible = false
 
 	-- Grow the HUD together, capped by the space between the top row and wallet.
@@ -510,13 +527,42 @@ function HudView.build(): Refs
 		local halfLeftHeight = leftHeight * s / 2
 		local center = math.clamp(size.Y / 2, topEdge + halfLeftHeight, bottomEdge - halfLeftHeight)
 		left.Position = UDim2.fromOffset(18, center)
-		local toastTop = if top.Visible then math.max(138, topEdge + 6) else 138
+		-- Use the space between the navigation and the top-right system buttons.
+		local toastRight = 14 + 180 * s + 12
+		local rightGap = size.X / 2 - 360 * s - toastRight - 12
+		local toastWidth = math.clamp(rightGap, 0, 420)
+		local toastTop = 6
+		if top.Visible and toastWidth < 180 then
+			-- Narrow screens do not have enough room beside the navigation.
+			toastRight = 12
+			toastWidth = math.min(300, size.X * 0.45)
+			toastTop = topEdge + 6
+		end
 		local clawGui = playerGui:FindFirstChild("ClawanimeClawUI")
 		local tutorial = if clawGui then clawGui:FindFirstChild("ClawTutorial") else nil
-		if not top.Visible and tutorial and tutorial:IsA("GuiObject") and tutorial.Visible then
-			toastTop = math.max(toastTop, tutorial.Position.Y.Offset + tutorial.Size.Y.Offset + 4)
+		if not top.Visible then
+			-- Mirror the claw action button sizing so the stack ends just left of Exit and Refill.
+			local actionScale = math.clamp((size.X - 56 - 200) / (186 * 2), 0.1, 1)
+			toastRight = 16 + math.ceil(186 * actionScale) + 12
+			local titleRight = size.X / 2 + math.min(470, size.X - toastRight * 2) / 2
+			local available = size.X - toastRight - titleRight - 12
+			-- Leave extra clearance from Exit and Refill without crossing the title.
+			local shift = math.clamp(available - 160, 0, 40)
+			toastRight += shift
+			toastWidth = math.min(400, math.max(0, available - shift))
+			toastTop = 12
+			if toastWidth < 160 then
+				-- On small screens the title and actions leave too little room at the top.
+				toastRight = 12 + math.min(40, size.X * 0.04)
+				toastWidth = math.min(360, size.X * 0.48)
+				toastTop = 12 + math.ceil(69 * actionScale) * 2 + 24
+				if tutorial and tutorial:IsA("GuiObject") and tutorial.Visible then
+					toastTop = math.max(toastTop, tutorial.Position.Y.Offset + tutorial.Size.Y.Offset + 4)
+				end
+			end
 		end
-		toast.Position = UDim2.new(0.5, 0, 0, toastTop)
+		toast.Size = UDim2.fromOffset(math.max(1, toastWidth), 168)
+		toast.Position = UDim2.new(1, -toastRight, 0, toastTop)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)
 	top:GetPropertyChangedSignal("Visible"):Connect(rescale)

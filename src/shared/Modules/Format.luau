@@ -10,6 +10,9 @@ function Format.Number(amount: number): string
 	end
 	local sign = if amount < 0 then "-" else ""
 	local absVal = math.abs(amount)
+	if absVal >= 1e30 then
+		return string.format("%.2e", amount)
+	end
 	if absVal < 1000 then
 		return sign .. tostring(math.floor(absVal + 0.5))
 	end

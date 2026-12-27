@@ -75,10 +75,11 @@ local function playRevealSequence(payload: { [string]: any })
 	local caseIdx = tonumber(payload.CaseIndex) or 1
 	local figId = tostring(payload.FigureId or "")
 	local fig = FigureConfig.GetById(figId)
-	local tierId = MachineConfig.NormalizeTierId(if type(payload.TierId) == "string" then payload.TierId else nil)
+	local variantId =
+		MachineConfig.NormalizeVariantId(if type(payload.VariantId) == "string" then payload.VariantId else nil)
 	local rarityColor = BoxRevealConfig.Vfx.DefaultColor
-	if tierId ~= "Normal" then
-		rarityColor = MachineConfig.Tiers[tierId].PrimaryColor
+	if variantId ~= "Normal" then
+		rarityColor = MachineConfig.Variants[variantId].PrimaryColor
 	elseif BoxRevealConfig.Vfx.UseRarityColor and fig then
 		local rarity = FigureConfig.Rarities[fig.Rarity]
 		if rarity then
@@ -174,8 +175,31 @@ local function playRevealSequence(payload: { [string]: any })
 		return
 	end
 
-	local fullScale = math.clamp(tonumber(caseModel:GetAttribute("FullScale")) or caseModel:GetScale(), 0.2, 2.0)
-	local fullPivot = (caseModel:GetAttribute("SlotCF") :: CFrame?) or caseModel:GetPivot()
+	-- Animate a client-only copy. Scaling the replicated case while its parts are arriving
+	-- can leave those parts at inconsistent sizes when the animation scales back up.
+	local originalCase = caseModel
+	local fullScale = math.clamp(tonumber(originalCase:GetAttribute("FullScale")) or originalCase:GetScale(), 0.2, 2.0)
+	local fullPivot = (originalCase:GetAttribute("SlotCF") :: CFrame?) or originalCase:GetPivot()
+	local animatedCase = originalCase:Clone()
+	animatedCase.Name = "CaseRevealPreview"
+	animatedCase.Parent = Workspace
+	caseModel = animatedCase
+
+	local hiddenParts: { [BasePart]: number } = {}
+	local hiddenGuis: { [BillboardGui]: boolean } = {}
+	local function hideOriginal(descendant: Instance)
+		if descendant:IsA("BasePart") then
+			hiddenParts[descendant] = descendant.LocalTransparencyModifier
+			descendant.LocalTransparencyModifier = 1
+		elseif descendant:IsA("BillboardGui") then
+			hiddenGuis[descendant] = descendant.Enabled
+			descendant.Enabled = false
+		end
+	end
+	for _, descendant in originalCase:GetDescendants() do
+		hideOriginal(descendant)
+	end
+	local addedConnection = originalCase.DescendantAdded:Connect(hideOriginal)
 	local cr = BoxRevealConfig.CaseReveal
 	local startScale = math.max(0.02, fullScale * cr.StartScale)
 	local maxSafeScale = fullScale * 1.12
@@ -195,7 +219,7 @@ local function playRevealSequence(payload: { [string]: any })
 	local t0 = os.clock()
 	while true do
 		local elapsed = os.clock() - t0
-		if elapsed >= caseDur or not caseModel.Parent then
+		if elapsed >= caseDur or not caseModel.Parent or not originalCase.Parent then
 			break
 		end
 		local a = math.clamp(elapsed / caseDur, 0, 1)
@@ -207,7 +231,7 @@ local function playRevealSequence(payload: { [string]: any })
 		RunService.RenderStepped:Wait()
 	end
 
-	if caseModel.Parent then
+	if caseModel.Parent and originalCase.Parent then
 		caseModel:ScaleTo(fullScale)
 		caseModel:PivotTo(fullPivot)
 		for part in savedCollide do
@@ -217,6 +241,18 @@ local function playRevealSequence(payload: { [string]: any })
 		end
 		playSoundAt(fullPivot.Position + Vector3.new(0, 2.5, 0), BoxRevealConfig.Sounds.RevealComplete)
 	end
+	addedConnection:Disconnect()
+	for part, transparency in hiddenParts do
+		if part.Parent then
+			part.LocalTransparencyModifier = transparency
+		end
+	end
+	for gui, enabled in hiddenGuis do
+		if gui.Parent then
+			gui.Enabled = enabled
+		end
+	end
+	animatedCase:Destroy()
 end
 
 function BoxRevealController.Start()

@@ -14,9 +14,7 @@ local BoxRevealConfig = {
 		ToolScale = 0.85, -- visual scale multiplier for the held box model
 		ShowRoster = true,
 		ShowCost = true,
-		BillboardOffsetY = 1.65, -- studs above the held box
-		BillboardWidth = 3.8, -- studs
-		BillboardHeight = 1.65, -- studs
+		BillboardOffsetY = 1, -- studs from the handle to the bottom of the label
 		FallbackBoxSize = Vector3.new(1.5, 1.5, 1.5),
 		GripOffset = CFrame.new(0, 0.55, -0.75), -- R6: +Y = out past hand, -Z = up above hand
 	},
@@ -25,13 +23,13 @@ local BoxRevealConfig = {
 	Timing = {
 		OpenDelaySeconds = 2.5, -- wait time after placing the box before it starts shaking
 		ShakeDuration = 1.15,
-		JumpDuration = 1.2, -- share the original opening time between the rock and jump
+		JumpDuration = 0.9, -- quicker jump and release before the case appears
 		CaseRevealDuration = 0.9, -- tiny-to-full-size spinning ease-in of the display case
 	},
 
-	-- Gentle side-to-side rocking, measured in complete cycles per reveal.
+	-- Side-to-side rocking, measured in complete cycles per reveal.
 	Shake = {
-		RotationIntensityDeg = 5.5,
+		RotationIntensityDeg = 14,
 		Cycles = 3,
 	},
 
