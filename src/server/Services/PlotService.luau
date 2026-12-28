@@ -440,7 +440,7 @@ end
 local function billboard(adornee: BasePart, text: string, offsetY: number, color: Color3?): TextLabel
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "LabelGui"
-	gui.Size = UDim2.fromScale(7, 0.95 * #text:split("\n"))
+	gui.Size = UDim2.fromScale(7.7, 1.045 * #text:split("\n"))
 	-- Despite its name this offset turns with the adornee, and some of the template's buttons lie on their side
 	gui.StudsOffsetWorldSpace = adornee.CFrame:VectorToObjectSpace(Vector3.new(0, offsetY, 0))
 	gui.MaxDistance = 60
@@ -498,8 +498,8 @@ local function makeShowroomLabel(
 	return gui
 end
 
--- Glass case and figure standing on a pad
-local function buildCase(
+-- Build the same art for a showroom pad and a portable case.
+function PlotService.BuildCaseModel(
 	slotCF: CFrame,
 	figure: FigureConfig.FigureDefinition,
 	level: number,
@@ -562,6 +562,19 @@ local function buildCase(
 			caseGlass.Reflectance = 0.18
 		end
 	end
+	buildFigurePreview(model, figureCF, figure, level, variantId, caseBody ~= nil)
+	model.WorldPivot = slotCF
+	return model
+end
+
+local function buildCase(
+	slotCF: CFrame,
+	figure: FigureConfig.FigureDefinition,
+	level: number,
+	variantId: MachineConfig.VariantId,
+	data: DataService.PlayerData
+): Model
+	local model = PlotService.BuildCaseModel(slotCF, figure, level, variantId)
 	-- Invisible collider that also hosts the label (non-collidable so spawning/scaling never crushes players)
 	local collider = makePart({
 		Name = "Pedestal",
@@ -572,14 +585,10 @@ local function buildCase(
 		CanCollide = false,
 		Parent = model,
 	})
-	buildFigurePreview(model, figureCF, figure, level, variantId, caseBody ~= nil)
-	model.WorldPivot = slotCF
 	model:ScaleTo(CASE_SCALE)
 
 	local rate = math.floor(
-		figure.BaseIncomePerSec
-				* MachineConfig.GetVariantIncomeMultiplier(variantId)
-				* GameConfig.GetFigureLevelIncomeMultiplier(level)
+		GameConfig.GetBoostedFigureIncome(figure.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(variantId), level, data)
 			+ 0.5
 	)
 	local gui = makeShowroomLabel(
@@ -658,15 +667,18 @@ local function fillPad(
 	unopened: boolean?,
 	floorNumber: number?,
 	caseIndex: number?,
-	variantIdRaw: string?
+	variantIdRaw: string?,
+	data: DataService.PlayerData?
 )
 	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
 	local stateTag = if unopened then "box" else "open"
-	local key = if figure then ("%s|%d|%s|%s"):format(figure.Id, level, stateTag, variantId) else "empty|" .. level
+	local multiplier = if data then GameConfig.GetIncomeMultiplier(data) else 1
+	local key = if figure then ("%s|%d|%s|%s|%s"):format(figure.Id, level, stateTag, variantId, tostring(multiplier)) else "empty|" .. level
 	if pad.Key == key then
 		return
 	end
 	pad.Key = key
+	pad.Prompt:SetAttribute("PadState", if unopened then "Opening" elseif figure then "Occupied" else "Empty")
 	if pad.Content then
 		pad.Content:Destroy()
 		pad.Content = nil
@@ -676,7 +688,7 @@ local function fillPad(
 		local contentCF = if unopened then pad.SlotCF else pad.SlotCF * CFrame.Angles(0, math.pi, 0)
 		local content = if unopened
 			then buildClosedBoxOnPad(contentCF, figure, variantId)
-			else buildCase(contentCF, figure, level, variantId)
+			else buildCase(contentCF, figure, level, variantId, data :: DataService.PlayerData)
 		content:SetAttribute("FloorNumber", floorNumber or 1)
 		content:SetAttribute("CaseIndex", caseIndex or 1)
 		content:SetAttribute("IsUnopenedBox", unopened == true)
@@ -691,25 +703,19 @@ local function fillPad(
 			pad.Prompt.ObjectText = "Opening Crate"
 		else
 			local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
-			pad.Label.Text = "MANAGE\nLv." .. level
-			pad.Prompt.ActionText = "Manage Case"
+			pad.Label.Text = "PICK UP\nLv." .. level
+			pad.Prompt.ActionText = "Pick Up Case"
 			pad.Prompt.ObjectText = ("%s%s (Lv.%d)"):format(variantPrefix, figure.DisplayName, level)
 		end
 	else
-		pad.Label.Text = if level > 1 then "PLACE\nLv." .. level else "PLACE\nFIGURE"
-		pad.Prompt.ActionText = "Place Figure"
+		pad.Label.Text = "PLACE\nITEM"
+		pad.Prompt.ActionText = "Place Item"
 		pad.Prompt.ObjectText = "Empty Display"
 	end
 end
 
 -- Turns a template display_case part into a working pad: text and prompt on its displaycase_button
 local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, caseIndex: number): Pad
-	local placePrompt = makePrompt(plotModel, part, "PlaceCratePrompt", "Place Crate", "Display Case", {
-		FloorNumber = floorNumber,
-		CaseIndex = caseIndex,
-	})
-	-- The owner sees this prompt locally only while holding a crate.
-	placePrompt.Enabled = false
 	local button: BasePart = part
 	for _, d in part:GetDescendants() do
 		if d:IsA("BasePart") and d.Name == "displaycase_button" and d.Material == Enum.Material.Neon then
@@ -719,13 +725,18 @@ local function setupPad(plotModel: Model, part: BasePart, floorNumber: number, c
 	-- The button stands on the pad's +Z side and tilts up towards the walkway
 	local screen = BuildKit.screen(button, part.CFrame.ZVector + Vector3.yAxis * 0.3)
 	local label = BuildKit.surfaceText(screen, Enum.NormalId.Front, "", { StrokeThickness = 4, PixelsPerStud = 60 })
+	local prompt = makePrompt(plotModel, screen, "DisplayPadPrompt", "Place Item", "Empty Display", {
+		FloorNumber = floorNumber,
+		CaseIndex = caseIndex,
+	})
+	-- Reachable from both the walkway and the middle of the display.
+	prompt.MaxActivationDistance = 12
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.Enabled = false -- Only the owner enables the appropriate controls locally.
 	return {
 		SlotCF = part.CFrame * CFrame.new(0, part.Size.Y / 2, 0) * CFrame.Angles(0, math.pi, 0),
 		Label = label,
-		Prompt = makePrompt(plotModel, screen, "ManageCasePrompt", "Place Figure", "Empty Display", {
-			FloorNumber = floorNumber,
-			CaseIndex = caseIndex,
-		}),
+		Prompt = prompt,
 		Content = nil,
 		Key = nil,
 	}
@@ -1030,10 +1041,10 @@ local function setRosterButtons(plot: PlotRecord, data: DataService.PlayerData)
 	local previous = data.PreviousMachine
 	if previous then
 		local name = MachineConfig.GetMachineDisplayName(previous.PoolId, previous.SubRosterId, previous.VariantId)
-		plot.Labels.Recover.Text = ("RECOVER MACHINE\n%s\n%d prizes • %d tries\n%d Tokens"):format(
+		plot.Labels.Recover.Text = ("RECOVER MACHINE\n%s\n%d prizes • %d tries\n%d Tokens • R$ later"):format(
 			name, previous.BoxesRemaining, previous.TriesRemaining, GameConfig.RecoverTokenCost
 		)
-		plot.Prompts.Recover.ActionText = ("Recover for %d Tokens"):format(GameConfig.RecoverTokenCost)
+		plot.Prompts.Recover.ActionText = ("Recover for %d Tokens (R$ later)"):format(GameConfig.RecoverTokenCost)
 		plot.Prompts.Recover.ObjectText = name
 	else
 		plot.Labels.Recover.Text = "RECOVER MACHINE\nNo previous machine"
@@ -1072,7 +1083,8 @@ function PlotService.Sync(plot: PlotRecord, data: DataService.PlayerData, income
 				if item then item.Unopened == true else false,
 				floorNumber,
 				caseIndex,
-				if item then item.VariantId else nil
+				if item then item.VariantId else nil,
+				data
 			)
 		end
 	end
@@ -1135,7 +1147,7 @@ local function setOwner(plot: PlotRecord, player: Player?)
 	for _, d in plot.Model:GetDescendants() do
 		if d:IsA("ProximityPrompt") then
 			d:SetAttribute("OwnerUserId", userId)
-			d.Enabled = userId ~= nil and d.Name ~= "PlaceCratePrompt"
+			d.Enabled = userId ~= nil and d.Name ~= "DisplayPadPrompt"
 		elseif d:IsA("ClickDetector") then
 			d:SetAttribute("OwnerUserId", userId)
 		end
@@ -1279,7 +1291,7 @@ local function adoptPlot(model: Model): PlotRecord?
 		screenText("skipall_button", outward + up * 0.5, { PixelsPerStud = 80, StrokeThickness = 5 })
 	skipLabel.Text = "SKIP ALL"
 	local skipPrompt =
-		makePrompt(model, skipScreen, "SkipAllPrompt", "Skip All", ("%d Token"):format(GameConfig.SkipAllTokenCost))
+		makePrompt(model, skipScreen, "SkipAllPrompt", "Skip All", ("%d Token • R$ later"):format(GameConfig.SkipAllTokenCost))
 	skipPrompt.UIOffset = Vector2.new(0, -64)
 	skipPrompt.ClickablePrompt = true
 
@@ -1335,8 +1347,8 @@ local function adoptPlot(model: Model): PlotRecord?
 			MachineMiddle = middleLabel,
 			MachineOdds = oddsLabel,
 			Atm = atmLabel,
-			RosterUpgrade = billboard(parts.rosterupgrade_button, "\n\n", 3.4, Color3.fromRGB(150, 236, 255)),
-			Recover = billboard(parts.rosterrecover_button, "\n\n", 3.4, BuildKit.Palette.Gold),
+			RosterUpgrade = billboard(parts.rosterupgrade_button, "\n\n", 3.55, Color3.fromRGB(150, 236, 255)),
+			Recover = billboard(parts.rosterrecover_button, "\n\n", 3.55, BuildKit.Palette.Gold),
 		},
 		Prompts = {
 			SkipAll = skipPrompt,

@@ -60,10 +60,24 @@ local function addDoubleBorder(frame: Frame, radius: UDim, horizontalPadding: nu
 	C.corner(rim, radius)
 	C.outline(rim, 2, accent)
 	rim.Parent = frame
+	C.addHalftone(rim, accent, radius, 0.74, rim.ZIndex)
+	local label = frame:FindFirstChildOfClass("TextLabel")
+	if label then
+		label.ZIndex = rim.ZIndex + 1
+	end
 end
 
 local function pillLabel(pill: Frame): TextLabel
 	return pill:FindFirstChildOfClass("TextLabel") :: TextLabel
+end
+
+local function compactPill(pill: Frame, width: number)
+	pill.AutomaticSize = Enum.AutomaticSize.None
+	pill.Size = UDim2.fromOffset(width, 28)
+	local label = pillLabel(pill)
+	label.AutomaticSize = Enum.AutomaticSize.None
+	label.Size = UDim2.fromScale(1, 1)
+	label.TextScaled = true
 end
 
 local function padButton(parent: Instance, glyph: string, x: number, y: number): C.Button
@@ -120,6 +134,8 @@ function ClawView.build(): Refs
 	C.list(counts, Enum.FillDirection.Horizontal, 12)
 	local capsules = C.Pill("", { role = "info", layoutOrder = 1, parent = counts })
 	local tries = C.Pill("", { role = "premium", layoutOrder = 2, parent = counts })
+	compactPill(capsules, 112)
+	compactPill(tries, 100)
 	addDoubleBorder(capsules, Theme.Radius.pill, 24)
 	addDoubleBorder(tries, Theme.Radius.pill, 24)
 	local tutorial = C.Pill("\u{2605} FIRST GRAB GUARANTEED!", {
@@ -129,15 +145,22 @@ function ClawView.build(): Refs
 		parent = gui,
 	})
 	tutorial.Name = "ClawTutorial"
+	compactPill(tutorial, 280)
+	addDoubleBorder(tutorial, Theme.Radius.pill, 24)
 	local crowded = C.Text("body", "CROWDED  •  -2 VOLTAGE", {
 		anchor = Vector2.new(0.5, 0),
-		position = UDim2.new(0.5, 0, 0, 165),
+		position = UDim2.new(0.5, 0, 0, 114),
 		size = UDim2.fromOffset(250, 30),
 		color = Color3.fromRGB(255, 200, 90),
 		scaled = true,
 		parent = gui,
 	})
 	crowded.Visible = false
+	local function positionCrowded()
+		crowded.Position = UDim2.new(0.5, 0, 0, if tutorial.Visible then 155 else 114)
+	end
+	tutorial:GetPropertyChangedSignal("Visible"):Connect(positionCrowded)
+	positionCrowded()
 
 	-- Top-right actions: vibrant neon-rimmed glass buttons with halftones
 	local exit = C.NeonButton({

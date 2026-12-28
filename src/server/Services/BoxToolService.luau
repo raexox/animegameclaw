@@ -1,7 +1,5 @@
 --!strict
--- Syncs unopened, unplaced figure boxes in a player's inventory into Roblox Tools on their hotbar/Backpack.
--- Holding a box tool shows just the box/crate model with a BillboardGui above it displaying:
---   1. Variant  2. Roster  3. Cost/Value
+-- Mirror unplaced items into the Roblox Backpack. Crates stack, upgraded cases keep their own IDs.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,10 +8,13 @@ local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local ArtConfig = Shared.ArtConfig
 local BoxRevealConfig = Shared.BoxRevealConfig
 local CrateConfig = Shared.CrateConfig
+local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local MachineConfig = Shared.MachineConfig
 
 local DataService = require(script.Parent:WaitForChild("DataService"))
+local PlotService = require(script.Parent:WaitForChild("PlotService"))
+local RemoteService = require(script.Parent:WaitForChild("RemoteService"))
 local ShowroomService = require(script.Parent:WaitForChild("ShowroomService"))
 local ArtKit = require(script.Parent.Parent:WaitForChild("World"):WaitForChild("ArtKit"))
 
@@ -60,8 +61,9 @@ end
 local function weldTo(handle: BasePart, part: BasePart)
 	part.Anchored = false
 	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
 	part.Massless = true
-	part.CFrame = handle.CFrame
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = handle
 	weld.Part1 = part
@@ -108,6 +110,7 @@ local function buildBoxTool(crate: CrateConfig.Crate): Tool
 				if scale ~= 1.0 then
 					top.Size *= scale
 				end
+				top.CFrame = cap.CFrame
 				weldTo(cap, top)
 			end
 		else
@@ -148,6 +151,47 @@ local function buildBoxTool(crate: CrateConfig.Crate): Tool
 	return tool
 end
 
+local function buildCaseTool(item: DataService.InventoryItem, figure: FigureConfig.FigureDefinition): Tool
+	local level = item.Level or 1
+	local variantId = MachineConfig.NormalizeVariantId(item.VariantId)
+	local prefix = if variantId == "Normal" then "" else MachineConfig.Variants[variantId].DisplayName .. " "
+	local tool = Instance.new("Tool")
+	tool.Name = prefix .. figure.DisplayName .. " Case"
+	tool.ToolTip = ("%s  •  Lv. %d"):format(tool.Name, level)
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool:SetAttribute("IsDisplayCase", true)
+	tool:SetAttribute("InstanceId", item.InstanceId)
+	tool:SetAttribute("FigureId", figure.Id)
+	tool:SetAttribute("VariantId", variantId)
+	tool:SetAttribute("Level", level)
+	tool:SetAttribute("RosterName", MachineConfig.GetMachineDisplayName(figure.PoolId, figure.SubRosterId))
+
+	local model = PlotService.BuildCaseModel(CFrame.identity, figure, level, variantId)
+	model:ScaleTo(2.8 / model:GetExtentsSize().Y)
+	local center, size = model:GetBoundingBox()
+	model:PivotTo(CFrame.new(-center.Position) * model:GetPivot())
+	model.Parent = tool
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.one * 0.2
+	handle.Transparency = 1
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.Massless = true
+	handle.Parent = tool
+	tool.Grip = CFrame.new(0, -0.2, size.Z / 2 + 0.05)
+	for _, child in model:GetDescendants() do
+		if child:IsA("BasePart") then
+			weldTo(handle, child)
+		elseif child:IsA("Light") or child:IsA("ParticleEmitter") then
+			child:Destroy()
+		end
+	end
+	return tool
+end
+
 function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if not backpack then
@@ -156,6 +200,17 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 	local char = player.Character
 
 	local stacks = CrateConfig.Stacks(data, PendingToolIds)
+	local cases: { [string]: DataService.InventoryItem } = {}
+	for id, item in data.Inventory do
+		if not item.Unopened and item.FigureId then
+			cases[id] = item
+		end
+	end
+	for _, floor in data.PlacedFigures do
+		for _, id in floor do
+			cases[id] = nil
+		end
+	end
 	local function updateTool(tool: Tool, stack: CrateConfig.Stack)
 		tool:SetAttribute("InstanceId", stack.Id)
 		tool:SetAttribute("Count", stack.Count)
@@ -173,6 +228,16 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 					else
 						child:Destroy()
 					end
+				elseif child:IsA("Tool") and child:GetAttribute("IsDisplayCase") then
+					local id = child:GetAttribute("InstanceId")
+					local item = cases[id]
+					if item and child:GetAttribute("Level") == (item.Level or 1)
+						and child:GetAttribute("VariantId") == MachineConfig.NormalizeVariantId(item.VariantId)
+						and child:GetAttribute("FigureId") == item.FigureId then
+						cases[id] = nil
+					else
+						child:Destroy()
+					end
 				end
 			end
 		end
@@ -182,6 +247,12 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 			local tool = buildBoxTool(stack.Crate)
 			updateTool(tool, stack)
 			tool.Parent = backpack
+		end
+	end
+	for _, item in cases do
+		local figure = FigureConfig.GetById(item.FigureId :: string)
+		if figure then
+			buildCaseTool(item, figure).Parent = backpack
 		end
 	end
 end
@@ -210,25 +281,55 @@ function BoxToolService.EquipBox(player: Player, instanceId: string)
 	end
 end
 
+local function toggleTool(player: Player, tool: any)
+	if typeof(tool) ~= "Instance" or not tool:IsA("Tool") then return end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not backpack or not char or not hum or hum.Health <= 0 then return end
+	if tool.Parent == char then
+		hum:UnequipTools()
+	elseif tool.Parent == backpack then
+		-- Only a server-created Tool in this player's current Backpack is eligible.
+		if tool:GetAttribute("IsDisplayCase") or tool:GetAttribute("IsFigureBox") then
+			local data = DataService.GetData(player)
+			local id = tool:GetAttribute("InstanceId")
+			if not data or not data.Inventory[id] then return end
+			for _, placed in data.PlacedFigures do
+				for _, placedId in placed do
+					if placedId == id then return end
+				end
+			end
+		end
+		hum:EquipTool(tool)
+	end
+end
+
 function BoxToolService.Start()
 	if Started then
 		return
 	end
 	Started = true
+	RemoteService.OnEvent(Shared.Remotes.EventNames.EquipTool, toggleTool, 0.5, 8)
 
 	ShowroomService.OnStatePushed(function(player: Player, data: DataService.PlayerData)
 		BoxToolService.SyncPlayer(player, data)
 	end)
 
 	local function hookPlayer(player: Player)
-		player.CharacterAdded:Connect(function()
+		local function refresh()
 			task.defer(function()
 				local data = DataService.GetData(player)
 				if data then
 					BoxToolService.SyncPlayer(player, data)
 				end
 			end)
+		end
+		player.CharacterAdded:Connect(refresh)
+		player.ChildAdded:Connect(function(child)
+			if child:IsA("Backpack") then refresh() end
 		end)
+		if player.Character then refresh() end
 	end
 	Players.PlayerAdded:Connect(hookPlayer)
 	for _, p in Players:GetPlayers() do

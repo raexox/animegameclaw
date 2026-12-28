@@ -35,6 +35,20 @@ local variants: { [string]: Style } = {
 	Omnipotent = flow({ "#FF4E94", "#FFAD35", "#FFF974", "#3AFFBD", "#42DFFF", "#8870FF", "#FA70FF", "#FFFFFF" }, -12, 2.6),
 }
 
+-- Glints run left to right across each named row. Edit colors, timing and width here.
+-- Width is the half-width of the bright band (between 0 and 0.5), and
+-- Transparency ranges from 0 (bright) to 1 (invisible). Remove a row or layer to disable it.
+local glints = {
+	Variant = {
+		{ Color = Color3.fromHex("#FFFFFF"), Seconds = 0.95, Delay = 0.65, Angle = 18, Width = 0.08, Transparency = 0.1 },
+		{ Color = Color3.fromHex("#87EFFF"), Seconds = 1.3, Delay = 1.2, Angle = -16, Width = 0.06, Transparency = 0.22 },
+	},
+	Roster = {
+		{ Color = Color3.fromHex("#FFE4A8"), Seconds = 1.2, Delay = 1.15, Angle = 15, Width = 0.07, Transparency = 0.22 },
+		{ Color = Color3.fromHex("#FFFFFF"), Seconds = 1.0, Delay = 1.8, Angle = -14, Width = 0.05, Transparency = 0.18 },
+	},
+}
+
 local rosters: { [string]: Style } = {
 	["Pirates"] = gradient("#FF5650", "#FFDA79", "#FF8F38", -15, 2.35),
 	["Star Sphere Saga"] = gradient("#FF792E", "#FFF780", "#FF4C2B", 150, 1.55),
@@ -46,4 +60,4 @@ local rosters: { [string]: Style } = {
 	["Single Anime"] = gradient("#FFA348", "#FFF5CF", "#FF7070", 0, 2.7),
 }
 
-return { Variants = variants, Rosters = rosters }
+return { Variants = variants, Rosters = rosters, Glints = glints }

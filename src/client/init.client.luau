@@ -37,6 +37,7 @@ local Controllers = script:WaitForChild("Controllers")
 local Menus = Controllers:WaitForChild("Menus")
 local Effects = Controllers:WaitForChild("Effects")
 local HudController = require(Controllers:WaitForChild("HudController"))
+local BackpackController = require(Controllers:WaitForChild("BackpackController"))
 local FiguresController = require(Controllers:WaitForChild("FiguresController"))
 local MachinesController = require(Menus:WaitForChild("MachinesController"))
 local InventoryController = require(Menus:WaitForChild("InventoryController"))
@@ -53,6 +54,7 @@ local IndexController = require(Menus:WaitForChild("IndexController"))
 local SoundJuiceController = require(Effects:WaitForChild("SoundJuiceController"))
 local BoxRevealController = require(Effects:WaitForChild("BoxRevealController"))
 local DebugController = require(Controllers:WaitForChild("DebugController"))
+local OfflineController = require(Controllers:WaitForChild("OfflineController"))
 
 local LastIncomePerSec = 0
 
@@ -69,11 +71,14 @@ local function applyState(data: { [string]: any }, incomePerSec: number?)
 	InventoryController.UpdateState(data)
 	RewardsController.UpdateState(data)
 	UpgradesController.UpdateState(data)
+	OfflineController.UpdateState(data)
 end
 
 local function bootstrap()
 	-- Start UI controllers
 	HudController.Start()
+	BackpackController.Start(HudController.SetBottomVisible)
+	OfflineController.Start(HudController.ShowToast)
 	FiguresController.Start()
 	ClawController.Start()
 	ShowroomController.Start()
@@ -105,6 +110,7 @@ local function bootstrap()
 	ShowroomController.SetOnToast(HudController.ShowToast)
 	MachinesController.SetOnToast(HudController.ShowToast)
 	ClawController.SetOnModeChanged(function(inClawMode: boolean)
+		BackpackController.SetVisible(not inClawMode)
 		HudController.SetBottomVisible(not inClawMode)
 	end)
 

@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local OfflineEarnings = require(ReplicatedStorage.Shared.Modules.OfflineEarnings)
 local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 
@@ -27,6 +28,7 @@ export type MachineState = {
 	VariantId: MachineConfig.VariantId,
 	BoxesRemaining: number,
 	BoxVariants: { MachineConfig.VariantId }?, -- initialized at first spawn for older machines
+	BoxPoses: { { number } }?, -- cabinet-relative crate pivots, aligned with BoxVariants
 	RefillCount: number?,
 	TriesRemaining: number,
 	MaxTries: number?, -- base tries + any spontaneous bonus tries rolled on spawn
@@ -57,6 +59,7 @@ export type PlayerData = {
 	Upgrades: { [string]: number },
 	Playtime: { Day: number, Seconds: number, Claimed: { [string]: boolean } },
 	LastSavedAt: number,
+	PendingOffline: { Amount: number, Seconds: number, Credited: number? }?,
 }
 
 type SessionLock = {
@@ -219,6 +222,13 @@ local Migrations: { [number]: (data: any) -> () } = {
 		end
 		data.Cash = (tonumber(data.Cash) or 0) + refund
 		data.CaseLevels = nil
+	end,
+	-- Older offline rewards were credited on join even when their popup remained open.
+	[6] = function(data)
+		local pending = data.PendingOffline
+		if type(pending) == "table" and pending.Credited == nil then
+			pending.Credited = tonumber(pending.Amount) or 0
+		end
 	end,
 }
 
@@ -384,6 +394,7 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					then "Your save uses a newer game version. Please rejoin an updated server."
 					else "Could not load your saved data right now. Please rejoin."
 		end
+		OfflineEarnings.Apply(data, now)
 		MockStorage[key] = {
 			Data = cloneTable(data),
 			SessionLock = {
@@ -449,7 +460,7 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					return nil
 				end
 
-				data.LastSavedAt = now
+				OfflineEarnings.Apply(data, now)
 				loadedData = data
 
 				local userIds = mergeUserIds(keyInfo, userId)
@@ -517,7 +528,7 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 	return false, nil, "Could not load your saved data right now."
 end
 
-local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boolean
+local function writeProfileUnlocked(profile: ActiveProfile, releaseLock: boolean): boolean
 	if profile.LostLock then
 		return false
 	end
@@ -632,6 +643,22 @@ local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boole
 	return false
 end
 
+-- Serialize snapshots for a profile so an older autosave cannot overwrite a
+-- completed claim or a later leave save.
+local writing: { [ActiveProfile]: boolean } = {}
+local revisions: { [ActiveProfile]: number } = {}
+local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boolean
+	while writing[profile] do task.wait() end
+	writing[profile] = true
+	local revision = revisions[profile] or 0
+	local ok, result = pcall(writeProfileUnlocked, profile, releaseLock)
+	if (revisions[profile] or 0) ~= revision then profile.Dirty = true end
+	writing[profile] = nil
+	if releaseLock then revisions[profile] = nil end
+	if not ok then warn("[DataService] Save error:", result) return false end
+	return result
+end
+
 function DataService.GetData(player: Player): PlayerData?
 	local profile = Profiles[player]
 	if not profile then
@@ -648,6 +675,7 @@ function DataService.MarkDirty(player: Player)
 	local profile = Profiles[player]
 	if profile then
 		profile.Dirty = true
+		revisions[profile] = (revisions[profile] or 0) + 1
 	end
 end
 

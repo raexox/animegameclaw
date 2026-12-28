@@ -4,7 +4,7 @@ local Format = {}
 
 local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc" }
 
-function Format.Number(amount: number): string
+function Format.Number(amount: number, money: boolean?): string
 	if amount ~= amount then
 		return "0"
 	end
@@ -22,6 +22,14 @@ function Format.Number(amount: number): string
 		absVal /= 1000
 		tier += 1
 	end
+	if money then
+		-- Carry a rounded 1000.00 into the next suffix.
+		if absVal >= 999.995 and tier < #SUFFIXES then
+			absVal /= 1000
+			tier += 1
+		end
+		return string.format("%s%.2f%s", sign, absVal, SUFFIXES[tier])
+	end
 
 	if absVal >= 100 then
 		return string.format("%s%.0f%s", sign, absVal, SUFFIXES[tier])
@@ -33,11 +41,11 @@ function Format.Number(amount: number): string
 end
 
 function Format.Cash(amount: number): string
-	return "$" .. Format.Number(amount)
+	return "$" .. Format.Number(amount, true)
 end
 
 function Format.CashPerSec(amount: number): string
-	return "$" .. Format.Number(amount) .. "/s"
+	return "$" .. Format.Number(amount, true) .. "/s"
 end
 
 function Format.Tokens(amount: number): string

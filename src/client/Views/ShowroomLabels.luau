@@ -16,14 +16,14 @@ local Labels = {}
 local white = Color3.new(1, 1, 1)
 -- The whole label has a fixed footprint in the world. Layout units below are
 -- fractions of a row, including the border and the space for the cash icon.
-local ROW_STUDS = 0.93
+local ROW_STUDS = 1.023
 local CASE_LABEL_SCALE = 1.08
 local CRATE_LABEL_SCALE = 0.88
 local FONT_HEIGHT = 0.91
 local OUTLINE_RATIO = 0.135
 local ICON_GAP = 0.21
 local ROOF_GAP_STUDS = 0.4
-type Motion = { tweens: { Tween }, bands: { UIGradient }, sweep: UIGradient, playing: boolean }
+type Motion = { tweens: { Tween }, bands: { UIGradient }, sweeps: { UIGradient }, playing: boolean }
 local active: { [BillboardGui]: Motion } = {}
 local roofs: { [BillboardGui]: Vector2 } = {}
 
@@ -75,6 +75,7 @@ end
 local function render(gui: BillboardGui): Motion
 	local tweens: { Tween } = {}
 	local bands: { UIGradient } = {}
+	local sweeps: { UIGradient } = {}
 	local variant = MachineConfig.Variants[MachineConfig.NormalizeVariantId(gui:GetAttribute("VariantId"))]
 	local roster = gui:GetAttribute("Roster")
 	local figure = gui:GetAttribute("Figure")
@@ -147,9 +148,10 @@ local function render(gui: BillboardGui): Motion
 	end
 
 	local title = row("Variant", variant.DisplayName, variant.AccentColor, variant.PrimaryColor, Gradients.Variants[variant.Id])
+	local glintRows: { [string]: TextLabel } = { Variant = title }
 	if roster then
 		local accent = gui:GetAttribute("RosterColor") :: Color3
-		row("Roster", roster, accent, Color3.fromRGB(255, 232, 141), Gradients.Rosters[roster])
+		glintRows.Roster = row("Roster", roster, accent, Color3.fromRGB(255, 232, 141), Gradients.Rosters[roster])
 	end
 	if figure then
 		row("Figure", figure, white, Color3.fromRGB(212, 229, 255))
@@ -159,31 +161,40 @@ local function render(gui: BillboardGui): Motion
 		addCashIcon(row("Money", money, Color3.fromRGB(117, 255, 185), Color3.fromRGB(21, 233, 121)))
 	end
 
-	-- A second copy of the glyphs masks the shine to the variant lettering.
-	local shine = title:Clone()
-	shine.Name = "Glint"
-	shine:ClearAllChildren()
-	shine.ZIndex = title.ZIndex + 1
-	local sweep = Instance.new("UIGradient")
-	sweep.Rotation = 18
-	sweep.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.42, 1),
-		NumberSequenceKeypoint.new(0.5, 0.14),
-		NumberSequenceKeypoint.new(0.58, 1),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	sweep.Offset = Vector2.new(-1, 0)
-	sweep.Parent = shine
-	shine.Parent = stack
-	local glint = TweenInfo.new(1.15, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false, 2.45)
-	table.insert(tweens, TweenService:Create(sweep, glint, { Offset = Vector2.new(1, 0) }))
+	-- Each overlay uses the original glyphs as a mask, keeping the outline readable.
+	for name, styles in Gradients.Glints do
+		local label = glintRows[name]
+		if not label then continue end
+		for _, style in styles do
+			local shine = label:Clone()
+			shine.Name = "Glint"
+			shine:ClearAllChildren()
+			shine.TextColor3 = style.Color
+			shine.ZIndex = label.ZIndex + 1
+			local sweep = Instance.new("UIGradient")
+			sweep.Rotation = style.Angle
+			local halfWidth = math.clamp(style.Width, 0.001, 0.499)
+			sweep.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5 - halfWidth, 1),
+				NumberSequenceKeypoint.new(0.5, math.clamp(style.Transparency, 0, 1)),
+				NumberSequenceKeypoint.new(0.5 + halfWidth, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			sweep.Offset = Vector2.new(-1, 0)
+			sweep.Parent = shine
+			shine.Parent = stack
+			table.insert(sweeps, sweep)
+			local timing = TweenInfo.new(style.Seconds, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false, style.Delay)
+			table.insert(tweens, TweenService:Create(sweep, timing, { Offset = Vector2.new(1, 0) }))
+		end
+	end
 	local scale = if figure then CASE_LABEL_SCALE elseif gui.Name == "HologramLabel" then 1 else CRATE_LABEL_SCALE
 	local rowStuds = ROW_STUDS * scale
 	gui.Size = UDim2.fromScale(width * rowStuds, count * rowStuds)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	stack.Parent = gui
-	return { tweens = tweens, bands = bands, sweep = sweep, playing = false }
+	return { tweens = tweens, bands = bands, sweeps = sweeps, playing = false }
 end
 
 function Labels.start()
@@ -233,7 +244,7 @@ function Labels.start()
 					end
 					if not visible then
 						for _, band in motion.bands do band.Offset = Vector2.zero end
-						motion.sweep.Offset = Vector2.new(-1, 0)
+						for _, sweep in motion.sweeps do sweep.Offset = Vector2.new(-1, 0) end
 					end
 				end
 			end

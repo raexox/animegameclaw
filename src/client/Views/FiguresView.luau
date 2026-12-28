@@ -64,13 +64,14 @@ function FiguresView.card(
 	order: number,
 	fig: FigureConfig.FigureDefinition,
 	variantIdRaw: string?,
-	level: number
+	level: number,
+	data: { [string]: any }
 ): C.Button
 	local rarity = FigureConfig.Rarities[fig.Rarity]
 	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
 	local variant = MachineConfig.Variants[variantId]
 	local variantPrefix = if variantId ~= "Normal" then variant.DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec * Shared.GameConfig.GetFigureLevelIncomeMultiplier(level), variantId)
+	local income = Shared.GameConfig.GetBoostedFigureIncome(fig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(variantId), level, data)
 	local card = C.Card({
 		name = "Card_" .. order,
 		size = UDim2.fromOffset(CARD.X, CARD.Y),

@@ -13,6 +13,7 @@ Remotes.EventNames = {
 	ConstructionFx = "ConstructionFx",
 	PlotAssigned = "PlotAssigned",
 	BoxRevealFx = "BoxRevealFx",
+	EquipTool = "EquipTool",
 }
 
 Remotes.FunctionNames = {
@@ -26,12 +27,14 @@ Remotes.FunctionNames = {
 	RecoverMachine = "RecoverMachine",
 	UpgradeRoster = "UpgradeRoster",
 	PlaceFigure = "PlaceFigure",
+	EquipBest = "EquipBest",
 	SkipAll = "SkipAll",
 	RemoveFigure = "RemoveFigure",
 	UpgradeDisplayCase = "UpgradeDisplayCase",
 	UseElevator = "UseElevator",
 	SellFigure = "SellFigure",
 	WithdrawBank = "WithdrawBank",
+	ResolveOfflineEarnings = "ResolveOfflineEarnings",
 	BuyUpgrade = "BuyUpgrade",
 	ClaimPlaytimeReward = "ClaimPlaytimeReward",
 	TeleportHome = "TeleportHome",

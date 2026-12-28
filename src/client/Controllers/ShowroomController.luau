@@ -19,6 +19,7 @@ local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local Controller = require(UI:WaitForChild("FwjelaaUIController"))
 local ShowroomLabels = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShowroomLabels"))
 local ShowroomView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ShowroomView"))
+local HudController = require(script.Parent:WaitForChild("HudController"))
 
 local ShowroomController = {}
 
@@ -31,29 +32,50 @@ local Case: ShowroomView.CaseRefs? = nil
 local Elevator: ShowroomView.ElevatorRefs? = nil
 local ActiveFloor = 1
 local ActiveCase = 1
+local withdrawing = false
 
-local function heldCrate(): Tool?
+local function heldItem(): Tool?
 	local char = LocalPlayer.Character
 	local held = if char then char:FindFirstChildOfClass("Tool") else nil
-	return if held and held:GetAttribute("IsFigureBox") == true then held else nil
+	return if held and (held:GetAttribute("IsFigureBox") or held:GetAttribute("IsDisplayCase")) then held else nil
 end
 
-local function updatePlacePrompt(prompt: ProximityPrompt)
-	if prompt.Name == "PlaceCratePrompt" then
-		prompt.Enabled = prompt:GetAttribute("OwnerUserId") == LocalPlayer.UserId and heldCrate() ~= nil
-	end
+local function placedAt(floorNumber: number, caseIndex: number): string?
+	local floor = LatestData and LatestData.PlacedFigures[tostring(floorNumber)]
+	return floor and floor[tostring(caseIndex)]
 end
 
-local function updatePlacePrompts()
-	local plots = workspace:FindFirstChild("Plots")
-	if not plots then
-		return
-	end
-	for _, item in plots:GetDescendants() do
-		if item:IsA("ProximityPrompt") then
-			updatePlacePrompt(item)
+local function watchPad(item: Instance)
+	if not item:IsA("ProximityPrompt") or item.Name ~= "DisplayPadPrompt" then return end
+	local prompt = item
+	local manage: ProximityPrompt? = nil
+	local function update()
+		local state = prompt:GetAttribute("PadState")
+		local owned = prompt:GetAttribute("OwnerUserId") == LocalPlayer.UserId
+		local occupied = owned and state == "Occupied"
+		prompt.Enabled = owned and (state == "Occupied" or state == "Empty")
+		prompt.UIOffset = if occupied then Vector2.new(0, -40) else Vector2.zero
+		if occupied and not manage then
+			local secondary = prompt:Clone()
+			secondary.Name = "ManageCasePrompt"
+			secondary.KeyboardKeyCode = Enum.KeyCode.F
+			secondary.GamepadKeyCode = Enum.KeyCode.ButtonY
+			secondary.ActionText = "Manage Case"
+			secondary.ObjectText = ""
+			secondary.UIOffset = Vector2.new(0, 40)
+			secondary.Parent = prompt.Parent
+			manage = secondary
+		elseif not occupied and manage then
+			manage:Destroy()
+			manage = nil
 		end
 	end
+	prompt:GetAttributeChangedSignal("OwnerUserId"):Connect(update)
+	prompt:GetAttributeChangedSignal("PadState"):Connect(update)
+	prompt.Destroying:Connect(function()
+		if manage then manage:Destroy() end
+	end)
+	update()
 end
 
 function ShowroomController.SetOnToast(cb: (text: string, color: Color3?) -> ())
@@ -121,9 +143,7 @@ local function refreshCase()
 		local variantId = MachineConfig.NormalizeVariantId(placedEntry.VariantId)
 		local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
 		local rate = math.floor(
-			placedFig.BaseIncomePerSec
-					* MachineConfig.GetVariantIncomeMultiplier(variantId)
-					* GameConfig.GetFigureLevelIncomeMultiplier(level)
+			GameConfig.GetBoostedFigureIncome(placedFig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(variantId), level, data)
 				+ 0.5
 		)
 		view.Name.Text = variantPrefix .. placedFig.DisplayName
@@ -198,7 +218,8 @@ local function refreshCase()
 					"Could not place item.",
 					ActiveFloor,
 					ActiveCase,
-					id
+					id,
+					placedId
 				)
 			then
 				button.setEnabled(true)
@@ -214,7 +235,7 @@ local function refreshCase()
 	end
 	view.Empty.Visible = #spare == 0 and order == 0
 	for i, item in spare do
-		local button = ShowroomView.pickerRow(view.Picker, order + i, item.Fig, item.VariantId, item.Level)
+		local button = ShowroomView.pickerRow(view.Picker, order + i, item.Fig, item.VariantId, item.Level, data)
 		wirePlace(button, item.Id, order + i == 1)
 	end
 end
@@ -291,49 +312,23 @@ function ShowroomController.Start()
 	end)
 
 	case.Remove.setCallback(function()
-		call(Remotes.FunctionNames.RemoveFigure, "Removed!", "Remove failed.", ActiveFloor, ActiveCase)
+		local id = placedAt(ActiveFloor, ActiveCase)
+		if id and call(Remotes.FunctionNames.RemoveFigure, "Case picked up!", "Pickup failed.", ActiveFloor, ActiveCase, id) then
+			Controller.close(CASE)
+		end
 	end)
 	case.Upgrade.setCallback(function()
-		local floor = LatestData and LatestData.PlacedFigures[tostring(ActiveFloor)]
-		local id = floor and floor[tostring(ActiveCase)]
+		local id = placedAt(ActiveFloor, ActiveCase)
 		if id then
 			call(Remotes.FunctionNames.UpgradeDisplayCase, "Upgraded!", "Upgrade failed.", ActiveFloor, ActiveCase, id)
 		end
 	end)
 
-	local function watchCharacter(char: Model)
-		local function watchTool(child: Instance)
-			if child:IsA("Tool") then
-				child:GetAttributeChangedSignal("IsFigureBox"):Connect(updatePlacePrompts)
-				updatePlacePrompts()
-			end
-		end
-		char.ChildAdded:Connect(function(child)
-			watchTool(child)
-		end)
-		char.ChildRemoved:Connect(function(child)
-			if child:IsA("Tool") then
-				task.defer(updatePlacePrompts)
-			end
-		end)
-		for _, child in char:GetChildren() do
-			watchTool(child)
-		end
-		updatePlacePrompts()
+	workspace.DescendantAdded:Connect(watchPad)
+	local plots = workspace:FindFirstChild("Plots")
+	if plots then
+		for _, item in plots:GetDescendants() do watchPad(item) end
 	end
-	LocalPlayer.CharacterAdded:Connect(watchCharacter)
-	if LocalPlayer.Character then
-		watchCharacter(LocalPlayer.Character)
-	end
-	workspace.DescendantAdded:Connect(function(item)
-		if item:IsA("ProximityPrompt") and item.Name == "PlaceCratePrompt" then
-			item:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
-				updatePlacePrompt(item)
-			end)
-			task.defer(updatePlacePrompt, item)
-		end
-	end)
-	updatePlacePrompts()
 
 	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 		if player ~= LocalPlayer then
@@ -341,34 +336,41 @@ function ShowroomController.Start()
 		end
 		-- Any player can extract THEIR OWN money from any player's ATM
 		if prompt.Name == "AtmPrompt" then
-			call(Remotes.FunctionNames.WithdrawBank, "Withdrew cash!", "ATM is empty.")
+			if withdrawing then return end
+			withdrawing = true
+			local screen = prompt.Parent
+			HudController.HoldCashUpdates()
+			local ok, result = Remotes.Invoke(Remotes.FunctionNames.WithdrawBank)
+			HudController.ReleaseCashUpdates(if ok and screen and screen:IsA("BasePart") then screen else nil)
+			withdrawing = false
+			if not ok then
+				toast(if result and result.Error then tostring(result.Error) else "Withdrawal failed. Try again.", false)
+			end
 			return
 		end
 		if prompt:GetAttribute("OwnerUserId") ~= LocalPlayer.UserId then
 			return
 		end
 		local f, c = prompt:GetAttribute("FloorNumber"), prompt:GetAttribute("CaseIndex")
-		if prompt.Name == "ManageCasePrompt" or prompt.Name == "PlaceCratePrompt" then
+		if prompt.Name == "ManageCasePrompt" or prompt.Name == "DisplayPadPrompt" then
 			local floorNum = tonumber(f) or 1
 			local caseIdx = tonumber(c) or 1
-			-- If holding an unopened box Tool, place it directly onto this display slot
-			local held = heldCrate()
-			if held and held:GetAttribute("IsFigureBox") == true then
-				local instId = held:GetAttribute("InstanceId")
-				if type(instId) == "string" and instId ~= "" then
-					call(
-						Remotes.FunctionNames.PlaceFigure,
-						"Crate placed! Opening soon...",
-						"Could not place crate.",
-						floorNum,
-						caseIdx,
-						instId
-					)
+			if prompt.Name == "DisplayPadPrompt" then
+				local state = prompt:GetAttribute("PadState")
+				if state == "Occupied" then
+					local id = placedAt(floorNum, caseIdx)
+					if id then
+						call(Remotes.FunctionNames.RemoveFigure, "Case picked up!", "Pickup failed.", floorNum, caseIdx, id)
+					end
 					return
 				end
-			end
-			if prompt.Name == "PlaceCratePrompt" then
-				return
+				if state ~= "Empty" then return end
+				local held = heldItem()
+				if held then
+					call(Remotes.FunctionNames.PlaceFigure, "Placed!", "Could not place item.",
+						floorNum, caseIdx, held:GetAttribute("InstanceId"))
+					return
+				end
 			end
 			ActiveFloor = floorNum
 			ActiveCase = caseIdx

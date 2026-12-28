@@ -61,9 +61,9 @@ function ShowroomView.buildCase(name: string): CaseRefs
 		parent = card.content,
 	})
 	local remove = C.Button({
-		text = "REMOVE",
+		text = "PICK UP",
 		role = "danger",
-		size = UDim2.fromOffset(190, 56),
+		size = UDim2.new(0.32, -5, 0, 56),
 		anchor = Vector2.new(0, 1),
 		position = UDim2.fromScale(0, 1),
 		parent = card.content,
@@ -72,7 +72,7 @@ function ShowroomView.buildCase(name: string): CaseRefs
 		text = "UPGRADE",
 		role = "go",
 		icon = "boost",
-		size = UDim2.fromOffset(330, 56),
+		size = UDim2.new(0.68, -5, 0, 56),
 		anchor = Vector2.new(1, 1),
 		position = UDim2.fromScale(1, 1),
 		parent = card.content,
@@ -114,12 +114,13 @@ function ShowroomView.pickerRow(
 	order: number,
 	fig: FigureConfig.FigureDefinition,
 	variantIdRaw: string?,
-	level: number
+	level: number,
+	data: { [string]: any }
 ): C.Button
 	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
 	local variant = MachineConfig.Variants[variantId]
 	local variantPrefix = if variantId ~= "Normal" then variant.DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec * Shared.GameConfig.GetFigureLevelIncomeMultiplier(level), variantId)
+	local income = Shared.GameConfig.GetBoostedFigureIncome(fig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(variantId), level, data)
 	local card = C.Card({
 		name = "Pick_" .. order,
 		size = UDim2.new(1, 0, 0, 84),

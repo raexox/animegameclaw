@@ -87,6 +87,27 @@ local function getRestCF(baseCF: CFrame, localX: number, localZ: number, art: Ar
 		* CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.35, 0.35))
 end
 
+local function encodePose(cf: CFrame): { number }
+	return { cf:GetComponents() }
+end
+
+local function decodePose(value: any): CFrame?
+	if type(value) ~= "table" or #value ~= 12 then return nil end
+	for i = 1, 12 do
+		local n = value[i]
+		if type(n) ~= "number" or n ~= n or math.abs(n) > 100 then return nil end
+	end
+	if math.abs(value[1]) > BOX_AREA_HALF_X + 0.1 or math.abs(value[3]) > BOX_AREA_HALF_Z + 0.1
+		or value[2] < BED_Y - 1 or value[2] > BED_Y + 30 then return nil end
+	local cf = CFrame.new(table.unpack(value))
+	local right, up, back = cf.RightVector, cf.UpVector, -cf.LookVector
+	if math.abs(right.Magnitude - 1) > 0.01 or math.abs(up.Magnitude - 1) > 0.01
+		or math.abs(back.Magnitude - 1) > 0.01 or math.abs(right:Dot(up)) > 0.01
+		or math.abs(right:Dot(back)) > 0.01 or math.abs(up:Dot(back)) > 0.01
+		or right:Cross(up):Dot(back) < 0.99 then return nil end
+	return cf
+end
+
 -- Distance from a bed spot to the nearest other prize; -1 when the spot is inside the chute corner
 local function getClearance(x: number, z: number, list: { SpawnedBox }, skip: SpawnedBox?, isCrate: boolean): number
 	-- Crates can face any direction, so include their diagonal and a small gap.
@@ -330,13 +351,16 @@ function ClawService.RespawnBoxes(player: Player)
 		end
 	end
 	machine.BoxesRemaining = #stock
+	local savedPoses = machine.BoxPoses
+	local poses: { { number } } = {}
 	for i, prizeVariant in stock do
 		local localX = 0
 		local localZ = 0
+		local saved = if savedPoses then decodePose(savedPoses[i]) else nil
 		local roomiest = -1
 		-- Space boxes cleanly inside the glass and away from the deposit chute corner. A crowded machine
 		-- settles for the roomiest spot found.
-		for _ = 1, 60 do
+		for _ = 1, if saved then 0 else 60 do
 			local candX = rng:NextNumber(-BOX_AREA_HALF_X, BOX_AREA_HALF_X)
 			local candZ = rng:NextNumber(-BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
 			local nearest = getClearance(candX, candZ, list, nil, art ~= nil)
@@ -348,20 +372,27 @@ function ClawService.RespawnBoxes(player: Player)
 			end
 		end
 
-		local worldCF = getRestCF(baseCF, localX, localZ, art)
+		local worldCF = if saved then baseCF * saved else getRestCF(baseCF, localX, localZ, art)
+		local pose = baseCF:ToObjectSpace(worldCF)
+		localX, localZ = pose.Position.X, pose.Position.Z
+		poses[i] = encodePose(pose)
 		local boxId = "Box_" .. tostring(i) .. "_" .. HttpService:GenerateGUID(false):sub(1, 6)
 		local part = makeBoxPart(boxesFolder, boxId, worldCF, accent, art, prizeVariant)
 		table.insert(list, {
 			Id = boxId,
 			VariantId = prizeVariant,
 			LocalX = localX,
-			LocalY = BED_Y + (if art then art.CrateRestY else CAPSULE_REST_Y),
+			LocalY = pose.Position.Y,
 			LocalZ = localZ,
 			Part = part,
 		})
 	end
 
 	SpawnedBoxes[player] = list
+	machine.BoxPoses = poses
+	local stackWidth = if art and list[1] then math.max(list[1].Part.Size.X, list[1].Part.Size.Z) else BOX_SIZE.X
+	updateStackAccess(list, stackWidth, BED_Y + (if art then art.CrateRestY else CAPSULE_REST_Y))
+	DataService.MarkDirty(player)
 end
 
 local function rollHiddenVoltage(player: Player, variantId: MachineConfig.VariantId): number
@@ -406,18 +437,6 @@ local function gradeGrab(distanceSq: number): string
 		return "Good"
 	end
 	return "Ordinary"
-end
-
-local function isCrowded(target: SpawnedBox, boxes: { SpawnedBox }): boolean
-	for _, other in boxes do
-		if
-			other ~= target
-			and (target.LocalX - other.LocalX) ^ 2 + (target.LocalZ - other.LocalZ) ^ 2 <= ClawCfg.CrowdedDistance ^ 2
-		then
-			return true
-		end
-	end
-	return false
 end
 
 local function computeVoltageDropChance(voltage: number, quality: string?): number
@@ -545,8 +564,10 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		if ActiveDropToken[player] ~= dropToken or SpawnedBoxes[player] ~= boxes then
 			return { Ok = false, Error = "The machine changed during the grab." }
 		end
-		if grabbedBox and isCrowded(grabbedBox, boxes) then
-			voltage -= ClawCfg.CrowdedVoltagePenalty
+		if grabbedBox then
+			local parts = {}
+			for _, box in boxes do table.insert(parts, box.Part) end
+			voltage -= Shared.Crowding.Penalty(grabbedBox.Part, parts, plot.MachineCF, targetX, targetZ, ClawCfg.CrowdedDistance)
 		end
 		local forcedSlip = voltage < 1
 		local dropChance = if forcedSlip then 1 else computeVoltageDropChance(voltage, grabQuality)
@@ -619,6 +640,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			fallPath = path
 			local landed = path.Points[#path.Points]
 			grabbedBox.LocalX, grabbedBox.LocalY, grabbedBox.LocalZ = landed.X, landed.Y, landed.Z
+			if machine.BoxPoses then
+				machine.BoxPoses[closestIdx] = encodePose(CFrame.new(landed))
+			end
 			local settleDelay = 1.45 + returnDuration * slipFraction + (#path.Points - 1) * path.Step
 			BusyPlayers[player] = math.max(now + animCooldown, now + settleDelay)
 			local targetCF = baseCF * CFrame.new(landed)
@@ -644,6 +668,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			end
 			local stock = machine.BoxVariants :: { MachineConfig.VariantId }
 			table.remove(stock, closestIdx)
+			if machine.BoxPoses then table.remove(machine.BoxPoses, closestIdx) end
 			machine.BoxesRemaining = #stock
 			table.remove(boxes, closestIdx)
 			updateStackAccess(boxes, width, bed)
@@ -711,6 +736,7 @@ local function stockMachine(machine: DataService.MachineState, data: DataService
 		tries += bonus
 	end
 	machine.BoxVariants = MachineConfig.RollStock(machine.VariantId, variant.BoxCount, stockRng)
+	machine.BoxPoses = nil
 	machine.BoxesRemaining = variant.BoxCount
 	machine.TriesRemaining = tries
 	machine.MaxTries = tries

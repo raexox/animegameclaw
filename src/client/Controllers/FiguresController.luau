@@ -141,7 +141,7 @@ function FiguresController.Refresh()
 	view.Window.setTitle(("My Figures (%d)"):format(count))
 	view.Empty.Visible = count == 0
 	for idx, item in items do
-		local button = FiguresView.card(view.Grid, order + idx, item.Fig, item.VariantId, item.Level)
+		local button = FiguresView.card(view.Grid, order + idx, item.Fig, item.VariantId, item.Level, data)
 		wireAction(
 			button,
 			item.InstanceId,

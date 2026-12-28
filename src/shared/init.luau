@@ -11,6 +11,7 @@ local Remotes = require(Modules:WaitForChild("Remotes"))
 local Format = require(Modules:WaitForChild("Format"))
 local ArtConfig = require(Modules:WaitForChild("ArtConfig"))
 local BoxRevealConfig = require(Modules:WaitForChild("BoxRevealConfig"))
+local Crowding = require(Modules:WaitForChild("Crowding"))
 
 local Shared = {
 	Config = Config,
@@ -22,6 +23,7 @@ local Shared = {
 	Format = Format,
 	ArtConfig = ArtConfig,
 	BoxRevealConfig = BoxRevealConfig,
+	Crowding = Crowding,
 }
 
 return Shared

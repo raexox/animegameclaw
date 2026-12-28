@@ -464,9 +464,9 @@ function HudView.build(): Refs
 	toast.Name = "Toast"
 	toast.AnchorPoint = Vector2.new(1, 0)
 	toast.Position = UDim2.new(1, -12, 0, 76)
-	toast.Size = UDim2.fromOffset(300, 168)
+	toast.Size = UDim2.fromOffset(300, 180)
 	local toastSize = Instance.new("UISizeConstraint")
-	toastSize.MaxSize = Vector2.new(420, 168)
+	toastSize.MaxSize = Vector2.new(420, 180)
 	toastSize.Parent = toast
 	toast.BackgroundTransparency = 1
 	toast.ClipsDescendants = false -- messages fade before reaching the edge of the virtual stack
@@ -474,19 +474,32 @@ function HudView.build(): Refs
 	local toastTemplate = C.Text("button", "", {
 		name = "ToastTemplate",
 		anchor = Vector2.new(0.5, 0),
-		size = UDim2.new(1, -12, 0, 52),
+		size = UDim2.new(1, -12, 0, 56),
 		scaled = true,
 		zIndex = 4,
 		parent = toast,
 	})
 	toastTemplate.TextWrapped = true
+	toastTemplate.BackgroundColor3 = Color3.fromRGB(17, 22, 39)
+	toastTemplate.BackgroundTransparency = 1
+	local toastCorner = Instance.new("UICorner")
+	toastCorner.CornerRadius = UDim.new(0, 12)
+	toastCorner.Parent = toastTemplate
+	local textLimit = toastTemplate:FindFirstChildOfClass("UITextSizeConstraint")
+	if textLimit then
+		textLimit.MaxTextSize = 27
+		textLimit.MinTextSize = 8
+	end
 	local toastPadding = Instance.new("UIPadding")
-	toastPadding.PaddingLeft = UDim.new(0, 34)
+	toastPadding.PaddingLeft = UDim.new(0, 44)
+	toastPadding.PaddingRight = UDim.new(0, 10)
+	toastPadding.PaddingTop = UDim.new(0, 5)
+	toastPadding.PaddingBottom = UDim.new(0, 5)
 	toastPadding.Parent = toastTemplate
 	local toastIcon = C.Text("button", "!", {
 		name = "NoticeIcon",
 		anchor = Vector2.new(0, 0.5),
-		position = UDim2.new(0, -34, 0.5, 0),
+		position = UDim2.new(0, -38, 0.5, 0),
 		size = UDim2.fromOffset(26, 26),
 		scaled = true,
 		zIndex = 5,
@@ -561,7 +574,7 @@ function HudView.build(): Refs
 				end
 			end
 		end
-		toast.Size = UDim2.fromOffset(math.max(1, toastWidth), 168)
+		toast.Size = UDim2.fromOffset(math.max(1, toastWidth), 180)
 		toast.Position = UDim2.new(1, -toastRight, 0, toastTop)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(rescale)

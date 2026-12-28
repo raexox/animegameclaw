@@ -35,7 +35,7 @@ export type PlaytimeReward = {
 local GameConfig = {
 	GameName = "Clawanime",
 	Version = "0.1.0",
-	DataSchemaVersion = 5,
+	DataSchemaVersion = 6,
 
 	-- Server / Plaza layout
 	MaxPlots = 8,
@@ -44,6 +44,8 @@ local GameConfig = {
 	-- Economy baselines
 	StartingCash = 0,
 	StartingTokens = 5,
+	OfflineMaxSeconds = 24 * 60 * 60,
+	OfflineDoubleTokenCost = 5,
 	SkipAllTokenCost = 1, -- temporary price per batch during testing
 
 	-- Ten seconds of starting income for level 2, then +16% per step.
@@ -283,6 +285,14 @@ end
 function GameConfig.GetIncomeMultiplier(data: { [string]: any }): number
 	local def = GameConfig.GetUpgrade("Income") :: UpgradeDef
 	return 1 + GameConfig.GetUpgradeLevel(data, "Income") * def.PerLevel
+end
+
+function GameConfig.GetFigureBaseIncome(baseIncome: number, variantMultiplier: number, level: number): number
+	return baseIncome * variantMultiplier * GameConfig.GetFigureLevelIncomeMultiplier(level)
+end
+
+function GameConfig.GetBoostedFigureIncome(baseIncome: number, variantMultiplier: number, level: number, data: { [string]: any }): number
+	return GameConfig.GetFigureBaseIncome(baseIncome, variantMultiplier, level) * GameConfig.GetIncomeMultiplier(data)
 end
 
 -- Playtime rewards reset on this key (UTC day number)

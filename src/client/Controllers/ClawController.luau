@@ -446,11 +446,11 @@ local function ensureAimVisuals(plot: Model)
 	}
 end
 
-local function getAimTarget(plot: Model, baseCF: CFrame, headX: number, headZ: number): (boolean, boolean)
+local function getAimTarget(plot: Model, baseCF: CFrame, headX: number, headZ: number): (boolean, number)
 	local clawFolder = plot:FindFirstChild("ClawMachine")
 	local boxesFolder = if clawFolder then clawFolder:FindFirstChild("Boxes") else nil
 	if not boxesFolder then
-		return false, false
+		return false, 0
 	end
 	local targetX = math.clamp(headX, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
 	local targetZ = math.clamp(headZ, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
@@ -468,18 +468,13 @@ local function getAimTarget(plot: Model, baseCF: CFrame, headX: number, headZ: n
 		end
 	end
 	if not nearest then
-		return false, false
+		return false, 0
 	end
-	local pos = baseCF:PointToObjectSpace(nearest:GetPivot().Position)
+	local parts = {}
 	for _, child in boxesFolder:GetChildren() do
-		if child ~= nearest and child:IsA("BasePart") then
-			local other = baseCF:PointToObjectSpace(child:GetPivot().Position)
-			if (pos.X - other.X) ^ 2 + (pos.Z - other.Z) ^ 2 <= ClawCfg.CrowdedDistance ^ 2 then
-				return true, true
-			end
-		end
+		if child:IsA("BasePart") then table.insert(parts, child) end
 	end
-	return true, false
+	return true, Shared.Crowding.Penalty(nearest, parts, baseCF, targetX, targetZ, ClawCfg.CrowdedDistance)
 end
 
 local function setClawLightColor(color: Color3)
@@ -504,12 +499,13 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 	-- Decals sit just above the prize bed (bed top is local y 4.25)
 	local floorY = CABINET_FLOOR_Y - 0.66
 	local showAim = mode == "aim"
-	local locked, crowded = false, false
+	local locked, penalty = false, 0
 	if showAim then
-		locked, crowded = getAimTarget(plot, baseCF, headX, headZ)
+		locked, penalty = getAimTarget(plot, baseCF, headX, headZ)
 	end
 	if View then
-		View.Crowded.Visible = crowded
+		View.Crowded.Visible = penalty > 0
+		View.Crowded.Text = ("CROWDED  •  -%d VOLTAGE"):format(penalty)
 	end
 	if locked and not WasLocked then
 		SoundJuiceController.SpawnRing(
@@ -522,7 +518,7 @@ local function updateAimVisuals(plot: Model, baseCF: CFrame, headX: number, head
 	end
 	WasLocked = locked
 	LockBlend += ((if locked then 1 else 0) - LockBlend) * math.min(1, dt * 14)
-	local color = COLOR_AIM:Lerp(if crowded then COLOR_GOLD else COLOR_LOCK, LockBlend)
+	local color = COLOR_AIM:Lerp(if penalty > 0 then COLOR_GOLD else COLOR_LOCK, LockBlend)
 
 	-- Shadow grows smaller and darker as the claw nears the bed
 	local height = math.max(0, headY - CABINET_FLOOR_Y)
@@ -690,7 +686,7 @@ local function refreshClawHud()
 	view.Capsules.Text = ("%d %s"):format(tonumber(machine.BoxesRemaining) or 0, noun)
 	view.Tries.Text = ("%d TRIES"):format(tonumber(machine.TriesRemaining) or 0)
 	view.Tutorial.Visible = data.TutorialGrabCompleted ~= true
-	view.Refill.setText(("REFILL %d"):format(MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)))
+	view.Refill.setText(("REFILL %d  R$ LATER"):format(MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)))
 end
 
 function ClawController.UpdateState(data: { [string]: any })
@@ -711,7 +707,7 @@ local function _showReveal(fig: FigureConfig.FigureDefinition, isNew: boolean, v
 	end
 	local variantId = MachineConfig.NormalizeVariantId(variantIdRaw)
 	local variantPrefix = if variantId ~= "Normal" then MachineConfig.Variants[variantId].DisplayName .. " " else ""
-	local income = MachineConfig.GetFigureIncome(fig.BaseIncomePerSec, variantId)
+	local income = GameConfig.GetBoostedFigureIncome(fig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(variantId), 1, LatestData or {})
 	local sellValue = MachineConfig.GetFigureSellValue(fig.SellValue, variantId)
 	ClawView.setRarity(view, fig.Rarity)
 	view.RevealName.Text = variantPrefix .. fig.DisplayName

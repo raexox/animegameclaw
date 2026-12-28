@@ -57,9 +57,8 @@ function ShowroomService.ComputeIncomePerSec(data: DataService.PlayerData): numb
 				local fig = FigureConfig.GetById(item.FigureId)
 				if fig then
 					local level = item.Level or 1
-					local mult = GameConfig.GetFigureLevelIncomeMultiplier(level)
 					local variantMult = MachineConfig.GetVariantIncomeMultiplier(item.VariantId)
-					total += fig.BaseIncomePerSec * variantMult * mult
+					total += GameConfig.GetFigureBaseIncome(fig.BaseIncomePerSec, variantMult, level)
 				end
 			end
 		end
@@ -88,6 +87,67 @@ local pushState = ShowroomService.PushState
 local function isOpenPad(data: DataService.PlayerData, floorRaw: any, caseRaw: any): boolean
 	return Remotes.isPositiveInt(floorRaw, GameConfig.GetFloorCount(data))
 		and Remotes.isPositiveInt(caseRaw, GameConfig.GetPadsOnFloor(data, floorRaw))
+end
+
+local function canReachPad(player: Player, floorNumber: number, caseIndex: number): boolean
+	local plot = PlotService.GetPlayerPlot(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not plot or plot.Owner ~= player or not root or not root:IsA("BasePart") or not humanoid or humanoid.Health <= 0 then
+		return false
+	end
+	local floor = plot.Floors[floorNumber]
+	local pad = floor and floor.Pads[caseIndex]
+	local prompt = pad and pad.Prompt
+	local screen = prompt and prompt.Parent
+	return prompt ~= nil and screen ~= nil and screen:IsA("BasePart")
+		and (root.Position - screen.Position).Magnitude <= prompt.MaxActivationDistance
+end
+
+-- Sort once at full precision. A crate in the middle of its reveal keeps its pad.
+local function handleEquipBest(player: Player)
+	local data = DataService.GetData(player)
+	local plot = PlotService.GetPlayerPlot(player)
+	if not data or not plot or plot.Owner ~= player then
+		return { Ok = false, Error = "Your plot is not ready yet." }
+	end
+	local ranked: { { id: string, rate: number } } = {}
+	for id, item in data.Inventory do
+		if item.Unopened or not item.FigureId then continue end
+		local fig = FigureConfig.GetById(item.FigureId)
+		if fig then
+			local rate = GameConfig.GetBoostedFigureIncome(
+				fig.BaseIncomePerSec, MachineConfig.GetVariantIncomeMultiplier(item.VariantId), item.Level or 1, data
+			)
+			table.insert(ranked, { id = id, rate = rate })
+		end
+	end
+	table.sort(ranked, function(a, b)
+		if a.rate == b.rate then return a.id < b.id end
+		return a.rate > b.rate
+	end)
+	local nextIndex = 1
+	local changed = false
+	for floorNumber = 1, GameConfig.GetFloorCount(data) do
+		local floorKey = tostring(floorNumber)
+		ensureFloorTables(data, floorKey)
+		local placed = data.PlacedFigures[floorKey]
+		for slot = 1, GameConfig.GetPadsOnFloor(data, floorNumber) do
+			local key = tostring(slot)
+			local current = data.Inventory[placed[key] or ""]
+			if current and current.Unopened then continue end
+			local best = ranked[nextIndex]
+			local id = if best then best.id else nil
+			if placed[key] ~= id then
+				placed[key] = id
+				changed = true
+			end
+			if best then nextIndex += 1 end
+		end
+	end
+	if changed then pushState(player, data) end
+	return { Ok = true, Placed = nextIndex - 1 }
 end
 
 local crateRandom = Random.new()
@@ -137,7 +197,7 @@ local function scheduleOpening(player: Player, item: DataService.InventoryItem)
 	end)
 end
 
-local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, instanceIdRaw: any)
+local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, instanceIdRaw: any, expectedId: any)
 	local data = DataService.GetData(player)
 	if not data then
 		return { Ok = false, Error = "Data not loaded." }
@@ -151,6 +211,9 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 
 	local floorNum = floorRaw :: number
 	local caseIdx = caseRaw :: number
+	if not canReachPad(player, floorNum, caseIdx) then
+		return { Ok = false, Error = "Move closer to your display." }
+	end
 	local instanceId = instanceIdRaw :: string
 	local floorKey = tostring(floorNum)
 	local caseKey = tostring(caseIdx)
@@ -161,34 +224,23 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 		return { Ok = false, Error = "You don't own this figure." }
 	end
 
+	if data.PlacedFigures[floorKey][caseKey] ~= expectedId then
+		return { Ok = false, Error = "The item on this pad changed." }
+	end
 	local occupying = data.Inventory[data.PlacedFigures[floorKey][caseKey] or ""]
 	if occupying and occupying.Unopened then
 		return { Ok = false, Error = "This crate is still opening." }
 	end
-	if item.Unopened then
-		for _, floor in data.PlacedFigures do
-			for _, id in floor do
-				if id == instanceId then
-					return { Ok = false, Error = "This crate is already opening." }
-				end
+	for _, floor in data.PlacedFigures do
+		for _, id in floor do
+			if id == instanceId then
+				return { Ok = false, Error = "That item is already on display." }
 			end
 		end
 	end
 	local fig = if item.Unopened then startOpening(item) else FigureConfig.GetById(item.FigureId or "")
 	if not fig then
 		return { Ok = false, Error = "Unknown crate or figure." }
-	end
-
-	-- Remove from any other case if currently placed elsewhere
-	for fKey, floorPlaced in data.PlacedFigures do
-		for cKey, placedId in floorPlaced do
-			if placedId == instanceId then
-				floorPlaced[cKey] = nil
-				if fKey == floorKey and cKey == caseKey then
-					break
-				end
-			end
-		end
 	end
 
 	data.PlacedFigures[floorKey][caseKey] = instanceId
@@ -285,7 +337,39 @@ local function handleSkipAll(player: Player)
 	return { Ok = true, Message = ("Skipped %d crate%s!"):format(#waiting, if #waiting == 1 then "" else "s") }
 end
 
-local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
+local resolvingOffline: { [Player]: boolean } = {}
+local function handleOffline(player: Player, choice: any)
+	local data = DataService.GetData(player)
+	if not data or resolvingOffline[player] then return { Ok = false, Error = "Please try again." } end
+	local pending = data.PendingOffline
+	if not pending or type(pending.Amount) ~= "number" or pending.Amount <= 0 then
+		return { Ok = false, Error = "No offline earnings to claim." }
+	end
+	if choice ~= "collect" and choice ~= "double" then return { Ok = false, Error = "Invalid choice." } end
+	local cost = if choice == "double" then GameConfig.OfflineDoubleTokenCost else 0
+	if data.Tokens < cost then return { Ok = false, Error = "Not enough tokens." } end
+	local credited = math.clamp(tonumber(pending.Credited) or 0, 0, pending.Amount)
+	local grant = pending.Amount - credited + (if choice == "double" then pending.Amount else 0)
+	resolvingOffline[player] = true
+	data.PendingOffline = nil
+	data.Tokens -= cost
+	data.Cash += grant
+	data.TotalCashEarned += grant
+	DataService.MarkDirty(player)
+	local saved = DataService.SaveNow(player)
+	if not saved then
+		data.PendingOffline = pending
+		data.Tokens += cost
+		data.Cash -= grant
+		data.TotalCashEarned -= grant
+		DataService.MarkDirty(player)
+	end
+	resolvingOffline[player] = nil
+	pushState(player, data)
+	return if saved then { Ok = true } else { Ok = false, Error = "Could not save your choice. Please retry." }
+end
+
+local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any, expectedId: any)
 	local data = DataService.GetData(player)
 	if not data then
 		return { Ok = false, Error = "Data not loaded." }
@@ -294,24 +378,25 @@ local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any)
 		return { Ok = false, Error = "Invalid display pad." }
 	end
 
-	local floorKey = tostring(floorRaw :: number)
-	local caseKey = tostring(caseRaw :: number)
-	ensureFloorTables(data, floorKey)
-
-	if not data.PlacedFigures[floorKey][caseKey] then
-		return { Ok = false, Error = "This display case is already empty." }
+	if not canReachPad(player, floorRaw, caseRaw) then
+		return { Ok = false, Error = "Move closer to your display." }
 	end
-
-	local item = data.Inventory[data.PlacedFigures[floorKey][caseKey]]
-	if item and item.Unopened then
+	local floor = data.PlacedFigures[tostring(floorRaw)]
+	local key = tostring(caseRaw)
+	local id = floor and floor[key]
+	local item = id and data.Inventory[id]
+	if not item or not item.FigureId or id ~= expectedId then
+		return { Ok = false, Error = "This display case changed." }
+	end
+	if item.Unopened then
 		return { Ok = false, Error = "This crate is still opening." }
 	end
-	data.PlacedFigures[floorKey][caseKey] = nil
+	floor[key] = nil
 	pushState(player, data)
 
 	return {
 		Ok = true,
-		Message = "Returned figure to inventory.",
+		Message = "Case picked up!",
 	}
 end
 
@@ -409,7 +494,6 @@ local function handleWithdrawBank(player: Player)
 	return {
 		Ok = true,
 		Withdrawn = amount,
-		Message = ("Withdrew %s from your ATM!"):format(Format.Cash(amount)),
 	}
 end
 
@@ -432,7 +516,9 @@ function ShowroomService.Start()
 	end)
 
 	RemoteService.OnFunction(Remotes.FunctionNames.SkipAll, handleSkipAll, 0.5, 1)
+	RemoteService.OnFunction(Remotes.FunctionNames.ResolveOfflineEarnings, handleOffline, 1, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.PlaceFigure, handlePlaceFigure, 0.5, 6)
+	RemoteService.OnFunction(Remotes.FunctionNames.EquipBest, handleEquipBest, 1, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.RemoveFigure, handleRemoveFigure, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.UpgradeDisplayCase, handleUpgradeDisplayCase, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.UseElevator, handleUseElevator, 0.5, 5)

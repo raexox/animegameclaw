@@ -113,6 +113,7 @@ local function bootstrap()
 					local variant = MachineConfig.Variants[data.CurrentMachine.VariantId] or MachineConfig.Variants.Normal
 					data.CurrentMachine.BoxesRemaining = variant.BoxCount
 					data.CurrentMachine.BoxVariants = nil
+					data.CurrentMachine.BoxPoses = nil
 					local baseTries = MachineConfig.GetBaseTries(data.CurrentMachine.VariantId)
 					data.CurrentMachine.TriesRemaining = baseTries
 					data.CurrentMachine.MaxTries = baseTries
