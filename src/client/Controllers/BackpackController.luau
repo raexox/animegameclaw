@@ -4,13 +4,15 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local Input = game:GetService("UserInputService")
-local Remotes = require(ReplicatedStorage:WaitForChild("Shared")).Remotes
+local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
+local Remotes = Shared.Remotes
 local Windows = require(ReplicatedStorage.Shared.FwjelaaUI.FwjelaaUIController)
 local View = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("BackpackView"))
 local player = Players.LocalPlayer
 local Backpack = {}
 local refs: View.Refs
-local items: { Tool } = {}
+-- False marks an empty hotbar slot while keeping later slots at their chosen number.
+local items: { Tool | boolean } = {}
 local quick: { [Tool]: View.Cell } = {}
 local results: { [Tool]: View.Cell } = {}
 local watchers: { [Tool]: { RBXScriptConnection } } = {}
@@ -25,6 +27,8 @@ local setHudInteractive: (boolean) -> ()
 local equip: RemoteEvent
 local hovered: GuiObject? = nil
 local equipped: Tool? = nil
+local carriedTotal: number? = nil
+local render: () -> ()
 
 type Press = {
 	input: InputObject,
@@ -81,7 +85,28 @@ local function drop(tool: Tool, pos: Vector2, refresh: () -> ())
 		-- Dropping a shortcut anywhere in storage frees a hotbar slot.
 		if overGrid and from <= assigned then break end
 		local other = items[index]
-		if other and other ~= tool then
+		if other == false and from > assigned then
+			items[index] = tool
+			table.remove(items, from)
+			refresh()
+			return
+		end
+		if other == false and from <= assigned then
+			items[index], items[from] = tool, false
+			refresh()
+			return
+		end
+		if index > assigned and from > assigned and index <= capacity then
+			table.remove(items, from)
+			while assigned < index do
+				assigned += 1
+				table.insert(items, assigned, false)
+			end
+			items[index] = tool
+			refresh()
+			return
+		end
+		if typeof(other) == "Instance" and other:IsA("Tool") and other ~= tool then
 			items[from], items[index] = other, tool
 			if from > assigned and other == equipped then toggleItem(other) end
 			refresh()
@@ -101,6 +126,44 @@ local function drop(tool: Tool, pos: Vector2, refresh: () -> ())
 		return
 	end
 	refresh()
+end
+
+local function transfer(tool: Tool)
+	local from = table.find(items, tool)
+	if not from then return end
+	if from <= assigned then
+		items[from] = false
+		table.insert(items, tool)
+		while assigned > 0 and items[assigned] == false do
+			table.remove(items, assigned)
+			assigned -= 1
+		end
+		if tool == equipped then toggleItem(tool) end
+	else
+		local free: number? = nil
+		for slot = 1, assigned do
+			if items[slot] == false then
+				free = slot
+				break
+			end
+		end
+		if free then
+			table.remove(items, from)
+			items[free] = tool
+		elseif assigned < capacity then
+			table.remove(items, from)
+			assigned += 1
+			table.insert(items, assigned, tool)
+		else
+			return
+		end
+	end
+	hideTip(nil)
+	render()
+end
+
+local function shiftDown(): boolean
+	return Input:IsKeyDown(Enum.KeyCode.LeftShift) or Input:IsKeyDown(Enum.KeyCode.RightShift)
 end
 
 local function makeCell(tool: Tool, parent: Instance): View.Cell
@@ -124,6 +187,10 @@ local function makeCell(tool: Tool, parent: Instance): View.Cell
 	root.Activated:Connect(function(input)
 		-- When Storage is open the pointer handler distinguishes a tap from a drag.
 		if open and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			return
+		end
+		if not open and input.UserInputType == Enum.UserInputType.MouseButton1 and shiftDown() then
+			transfer(tool)
 			return
 		end
 		toggleItem(tool)
@@ -152,7 +219,7 @@ local function discardUnused(cache: { [Tool]: View.Cell }, keep: { [Tool]: boole
 	end
 end
 
-local function render()
+render = function()
 	local layout = View.layout(refs, if open then 10 else assigned, Input.PreferredInput == Enum.PreferredInput.Touch)
 	capacity = layout.Capacity
 	assigned = math.min(assigned, capacity)
@@ -163,7 +230,7 @@ local function render()
 	local height = grid.AbsoluteSize.Y
 	local inBar: { [Tool]: boolean } = {}
 	local onScreen: { [Tool]: boolean } = {}
-	local stored, found = 0, 0
+	local stored, total, found = 0, 0, 0
 	-- A newly equipped overflow item takes the last shortcut. All other shortcuts stay put.
 	local char = player.Character
 	local held = char and char:FindFirstChildOfClass("Tool")
@@ -172,16 +239,28 @@ local function render()
 	if index and index > assigned then
 		assigned = math.min(assigned + 1, capacity)
 		items[assigned], items[index] = items[index], items[assigned]
-		if not open then layout = View.layout(refs, assigned, Input.PreferredInput == Enum.PreferredInput.Touch) end
 	end
-	View.emptySlots(refs, layout, assigned, open)
+	if not open then
+		local visibleCount = 0
+		for slot = 1, assigned do
+			if items[slot] ~= false then visibleCount += 1 end
+		end
+		layout = View.layout(refs, visibleCount, Input.PreferredInput == Enum.PreferredInput.Touch)
+	end
+	View.emptySlots(refs, layout, assigned, open, items)
+	local visibleIndex = 0
 	for i, tool in items do
+		if tool == false then continue end
+		tool = tool :: Tool
+		total += tool:GetAttribute("Count") or 1
 		if i <= assigned then
+			visibleIndex += 1
 			inBar[tool] = true
 			local cell = quick[tool] or makeCell(tool, refs.Bar)
 			quick[tool] = cell
 			cell.Root:SetAttribute("ShortcutIndex", i)
-			cell.Root.Position = UDim2.fromOffset((i - 1) * layout.Step, 0)
+			local displayIndex = if open then i else visibleIndex
+			cell.Root.Position = UDim2.fromOffset((displayIndex - 1) * layout.Step, 0)
 			View.paint(cell, layout.Size, i, open, true)
 			continue
 		end
@@ -200,7 +279,7 @@ local function render()
 	end
 	discardUnused(quick, inBar)
 	discardUnused(results, onScreen)
-	refs.Storage.Text = ("Storage: %d"):format(stored)
+	refs.Storage.Text = ("Storage: %d  (%d/%d total)"):format(stored, carriedTotal or total, Shared.GameConfig.InventoryLimit)
 	grid.CanvasSize = UDim2.fromOffset(0, math.ceil(found / layout.Columns) * layout.Step + layout.Pad)
 	refs.Empty.Visible = found == 0
 	refs.Empty.Text = if filtered then "No matching items" else "Your storage is empty"
@@ -218,6 +297,14 @@ local function scheduleRender()
 		nextRender = false
 		render()
 	end)
+end
+
+function Backpack.UpdateState(data: { [string]: any })
+	local count = Shared.GameConfig.GetCarriedItemCount(data)
+	if count ~= carriedTotal then
+		carriedTotal = count
+		scheduleRender()
+	end
 end
 
 local function setOpen(value: boolean)
@@ -284,6 +371,8 @@ local function reconcile()
 	end
 	for i = #items, 1, -1 do
 		local tool = items[i]
+		if tool == false then continue end
+		tool = tool :: Tool
 		if owned[tool] then continue end
 		for _, connection in watchers[tool] do connection:Disconnect() end
 		watchers[tool] = nil
@@ -291,6 +380,51 @@ local function reconcile()
 		table.remove(items, i)
 	end
 	render()
+end
+
+-- Preserve the types already in the hotbar when a mode change rebuilds Tools.
+function Backpack.SetStacking(enabled: boolean): boolean
+	local preferred: { [string]: number } = {}
+	for i = 1, assigned do
+		local tool = items[i]
+		if typeof(tool) == "Instance" and tool:IsA("Tool") then
+			local key = tool:GetAttribute("ItemKey")
+			if type(key) == "string" and not preferred[key] then preferred[key] = i end
+		end
+	end
+	local ok, response = Remotes.Invoke(Remotes.FunctionNames.SetItemStacking, enabled)
+	if not ok then return false end
+	local deadline = os.clock() + 5
+	repeat
+		task.wait(0.1)
+		reconcile()
+		local count = 0
+		local ready = true
+		for _, entry in items do
+			if typeof(entry) ~= "Instance" or not entry:IsA("Tool") then continue end
+			if entry:GetAttribute("IsFigureBox") or entry:GetAttribute("IsDisplayCase") then
+				count += 1
+				if entry:GetAttribute("Stacked") ~= enabled then ready = false end
+			end
+		end
+		if ready and count == response.ToolCount then break end
+	until os.clock() >= deadline
+	local ordered: { Tool } = {}
+	for _, tool in items do
+		if typeof(tool) == "Instance" and tool:IsA("Tool") then table.insert(ordered, tool) end
+	end
+	table.sort(ordered, function(a, b)
+		local aPriority = preferred[a:GetAttribute("ItemKey")] or math.huge
+		local bPriority = preferred[b:GetAttribute("ItemKey")] or math.huge
+		if aPriority ~= bPriority then return aPriority < bPriority end
+		local aValue, bValue = a:GetAttribute("SellValue") or 0, b:GetAttribute("SellValue") or 0
+		if aValue ~= bValue then return aValue > bValue end
+		return tostring(a:GetAttribute("InstanceId") or a.Name) < tostring(b:GetAttribute("InstanceId") or b.Name)
+	end)
+	items = ordered :: any
+	assigned = math.min(#items, capacity)
+	render()
+	return true
 end
 
 local function observeTools()
@@ -340,9 +474,16 @@ local function bindPointer(playerGui: PlayerGui)
 			if not target:IsDescendantOf(refs.Gui) then return end
 			local index = target:GetAttribute("ShortcutIndex")
 			if index or target == refs.Dismiss then
+				local tool = if index then items[index] else nil
+				if index and (typeof(tool) ~= "Instance" or not tool:IsA("Tool")) then return end
+				if input.UserInputType == Enum.UserInputType.MouseButton1 and shiftDown()
+					and typeof(tool) == "Instance" and tool:IsA("Tool") then
+					transfer(tool)
+					return
+				end
 				press = {
 					input = input, start = pos, startTime = os.clock(),
-					tool = if index then items[index] else nil,
+					tool = if typeof(tool) == "Instance" and tool:IsA("Tool") then tool else nil,
 					source = if index then target else nil,
 					ghost = nil,
 				}
@@ -428,7 +569,28 @@ local function bindControls()
 	bind("GamepadClose", { key.ButtonB }, function() setOpen(false) end)
 	for i, code in { key.One, key.Two, key.Three, key.Four, key.Five, key.Six, key.Seven, key.Eight, key.Nine, key.Zero } do
 		bind("Slot" .. i, { code }, function()
-			if i <= assigned then toggleItem(items[i]) end
+			local index = hovered and hovered.Parent == refs.Grid and hovered:GetAttribute("ShortcutIndex")
+			local item = index and items[index]
+			if open and typeof(item) == "Instance" and item:IsA("Tool") and not press then
+				if i > capacity then return end
+				if i <= assigned then
+					local displaced = items[i]
+					items[i], items[index] = item, displaced
+					if displaced == equipped then toggleItem(equipped) end
+				else
+					table.remove(items, index)
+					while assigned < i do
+						assigned += 1
+						table.insert(items, assigned, false)
+					end
+					items[i] = item
+				end
+				hideTip(nil)
+				render()
+			else
+				local tool = if i <= assigned then items[i] else nil
+				if typeof(tool) == "Instance" and tool:IsA("Tool") then toggleItem(tool) end
+			end
 		end)
 	end
 	local function cycle(step: number)
@@ -437,7 +599,15 @@ local function bindControls()
 		local char = player.Character
 		local held = char and char:FindFirstChildOfClass("Tool")
 		local i = held and table.find(items, held)
-		toggleItem(items[if i then (i - 1 + step) % count + 1 elseif step > 0 then 1 else count])
+		local slot = if i then i else if step > 0 then 0 else 1
+		for _ = 1, count do
+			slot = (slot - 1 + step) % count + 1
+			local tool = items[slot]
+			if typeof(tool) == "Instance" and tool:IsA("Tool") then
+				toggleItem(tool)
+				break
+			end
+		end
 	end
 	bind("Previous", { key.ButtonL1 }, function() cycle(-1) end)
 	bind("Next", { key.ButtonR1 }, function() cycle(1) end)

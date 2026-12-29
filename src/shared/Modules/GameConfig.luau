@@ -40,6 +40,7 @@ local GameConfig = {
 	-- Server / Plaza layout
 	MaxPlots = 8,
 	CasesPerFloor = 12, -- pads on the plot template; floor 1 has them all, ExpandBase adds the rest one by one
+	InventoryLimit = 250,
 
 	-- Economy baselines
 	StartingCash = 0,
@@ -200,6 +201,19 @@ local GameConfig = {
 		{ Id = "TokensMega", ProductId = 0, Tokens = 320, Label = "320 Tokens" },
 	} :: { TokenPack },
 }
+
+-- Count individual carried items, including every copy in a stack.
+function GameConfig.GetCarriedItemCount(data: { [string]: any }): number
+	local placed: { [string]: boolean } = {}
+	for _, floor in data.PlacedFigures or {} do
+		for _, id in floor do placed[id] = true end
+	end
+	local count = 0
+	for id in data.Inventory or {} do
+		if not placed[id] then count += 1 end
+	end
+	return count
+end
 
 function GameConfig.GetFigureUpgradeCost(baseIncome: number, variantMultiplier: number, level: number): number
 	return math.ceil(baseIncome * variantMultiplier * 10 * GameConfig.FigureCostGrowth ^ (level - 1))

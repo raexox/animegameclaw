@@ -173,6 +173,10 @@ function View.build(playerGui: PlayerGui)
 	storage.TextXAlignment = Enum.TextXAlignment.Left
 	storage.Position = UDim2.fromOffset(13, 0)
 	storage.Size = UDim2.new(0.5, -14, 0, HEADER)
+	storage.TextScaled = true
+	local storageTextSize = Instance.new("UITextSizeConstraint")
+	storageTextSize.MaxTextSize = 15
+	storageTextSize.Parent = storage
 	local search = Instance.new("TextBox")
 	search.Name = "Search"
 	search.ClearTextOnFocus = false
@@ -320,7 +324,8 @@ function View.paint(cell: Cell, size: number, index: number?, open: boolean, vis
 	local fontSize = math.clamp(math.round(size * 0.22), 12, 18)
 	cell.Key.TextSize = fontSize
 	cell.Count.TextSize = fontSize
-	cell.Count.Text = if tool:GetAttribute("IsFigureBox") then "x" .. tostring(tool:GetAttribute("Count") or 1) else ""
+	local count = tool:GetAttribute("Count") or 1
+	cell.Count.Text = if tool:GetAttribute("IsFigureBox") or count > 1 then "x" .. tostring(count) else ""
 	local offset = if index then fontSize - 2 else 1
 	cell.Title.Position = UDim2.fromOffset(offset, 0)
 	cell.Title.Size = UDim2.new(1, -offset - 2, 0.205, 0)
@@ -379,11 +384,11 @@ function View.layout(refs: Refs, count: number, touch: boolean)
 	return { Size = size, Step = step, Capacity = capacity, Columns = columns, Pad = PAD }
 end
 
-function View.emptySlots(refs: Refs, layout: typeof(View.layout(nil :: any, 0, false)), assigned: number, open: boolean)
+function View.emptySlots(refs: Refs, layout: typeof(View.layout(nil :: any, 0, false)), assigned: number, open: boolean, items: { Tool | boolean })
 	for i = 1, 10 do
 		local name = "EmptySlot" .. i
 		local slot = refs.Bar:FindFirstChild(name) :: Frame?
-		if not open or i <= assigned or i > layout.Capacity then
+		if not open or (i <= assigned and items[i] ~= false) or i > layout.Capacity then
 			if slot then slot.Visible = false end
 			continue
 		end
@@ -396,6 +401,7 @@ function View.emptySlots(refs: Refs, layout: typeof(View.layout(nil :: any, 0, f
 			number.Size = UDim2.fromOffset(18, 22)
 		end
 		slot.Size = UDim2.fromOffset(layout.Size, layout.Size)
+		slot:SetAttribute("ShortcutIndex", i)
 		slot.Position = UDim2.fromOffset((i - 1) * layout.Step, 0)
 		slot.Visible = true
 	end

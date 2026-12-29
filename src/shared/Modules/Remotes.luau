@@ -28,6 +28,7 @@ Remotes.FunctionNames = {
 	UpgradeRoster = "UpgradeRoster",
 	PlaceFigure = "PlaceFigure",
 	EquipBest = "EquipBest",
+	SetItemStacking = "SetItemStacking",
 	SkipAll = "SkipAll",
 	RemoveFigure = "RemoveFigure",
 	UpgradeDisplayCase = "UpgradeDisplayCase",

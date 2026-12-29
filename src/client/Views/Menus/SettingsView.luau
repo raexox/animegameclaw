@@ -17,7 +17,7 @@ export type RowSpec = {
 
 local SettingsView = {}
 
-function SettingsView.build(name: string, rows: { RowSpec }): C.Window
+function SettingsView.build(name: string, rows: { RowSpec }): (C.Window, { [string]: C.Toggle })
 	local window = C.Window({
 		name = name,
 		title = "Settings",
@@ -25,8 +25,9 @@ function SettingsView.build(name: string, rows: { RowSpec }): C.Window
 		icon = "settings",
 		size = Vector2.new(620, 420),
 	})
+	local toggles: { [string]: C.Toggle } = {}
 	for i, row in rows do
-		C.SettingRow({
+		local control = C.SettingRow({
 			label = row.Label,
 			description = row.Description,
 			icon = row.Icon,
@@ -35,8 +36,9 @@ function SettingsView.build(name: string, rows: { RowSpec }): C.Window
 			parent = window.body,
 			onChanged = row.OnChanged,
 		})
+		toggles[row.Label] = control.toggle
 	end
-	return window
+	return window, toggles
 end
 
 return SettingsView

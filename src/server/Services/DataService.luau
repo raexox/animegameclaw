@@ -48,6 +48,7 @@ export type PlayerData = {
 	Tokens: number,
 	TotalCashEarned: number,
 	TutorialGrabCompleted: boolean,
+	StackItems: boolean,
 	Inventory: { [string]: InventoryItem },
 	PlacedFigures: { [string]: { [string]: string } },
 	PendingRoll: PendingRoll?,
@@ -124,6 +125,7 @@ local function createDefaultData(): PlayerData
 		Tokens = GameConfig.StartingTokens,
 		TotalCashEarned = 0,
 		TutorialGrabCompleted = false,
+		StackItems = true,
 		Inventory = {},
 		PlacedFigures = {
 			["1"] = {},
@@ -243,6 +245,7 @@ local function sanitizeNumber(value: any, fallback: number, minVal: number?): nu
 end
 
 local function sanitizePlayerData(data: PlayerData)
+	if type(data.StackItems) ~= "boolean" then data.StackItems = true end
 	data.Cash = sanitizeNumber(data.Cash, GameConfig.StartingCash, 0)
 	data.BankCash = sanitizeNumber(data.BankCash, 0, 0)
 	data.Tokens = math.floor(sanitizeNumber(data.Tokens, GameConfig.StartingTokens, 0))

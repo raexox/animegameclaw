@@ -458,6 +458,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	if not data or not plot then
 		return { Ok = false, Error = "Plot not ready." }
 	end
+	if GameConfig.GetCarriedItemCount(data) >= GameConfig.InventoryLimit then
+		return { Ok = false, Error = "Storage is full (250 items). Place or sell items first." }
+	end
 
 	local now = os.clock()
 	local busyUntil = BusyPlayers[player]

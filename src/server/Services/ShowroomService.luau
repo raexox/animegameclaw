@@ -391,6 +391,9 @@ local function handleRemoveFigure(player: Player, floorRaw: any, caseRaw: any, e
 	if item.Unopened then
 		return { Ok = false, Error = "This crate is still opening." }
 	end
+	if GameConfig.GetCarriedItemCount(data) >= GameConfig.InventoryLimit then
+		return { Ok = false, Error = "Storage is full (250 items). Place or sell items first." }
+	end
 	floor[key] = nil
 	pushState(player, data)
 
@@ -519,6 +522,26 @@ function ShowroomService.Start()
 	RemoteService.OnFunction(Remotes.FunctionNames.ResolveOfflineEarnings, handleOffline, 1, 2)
 	RemoteService.OnFunction(Remotes.FunctionNames.PlaceFigure, handlePlaceFigure, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.EquipBest, handleEquipBest, 1, 2)
+	RemoteService.OnFunction(Remotes.FunctionNames.SetItemStacking, function(player: Player, enabled: any)
+		if type(enabled) ~= "boolean" then return { Ok = false, Error = "Invalid setting." } end
+		local data = DataService.GetData(player)
+		if not data then return { Ok = false, Error = "Data not loaded." } end
+		if data.StackItems ~= enabled then
+			data.StackItems = enabled
+			pushState(player, data)
+		end
+		local count = 0
+		for _, container in { player:FindFirstChildOfClass("Backpack"), player.Character } do
+			if container then
+				for _, tool in container:GetChildren() do
+					if tool:IsA("Tool") and (tool:GetAttribute("IsFigureBox") or tool:GetAttribute("IsDisplayCase")) then
+						count += 1
+					end
+				end
+			end
+		end
+		return { Ok = true, ToolCount = count }
+	end, 1, 3)
 	RemoteService.OnFunction(Remotes.FunctionNames.RemoveFigure, handleRemoveFigure, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.UpgradeDisplayCase, handleUpgradeDisplayCase, 0.5, 6)
 	RemoteService.OnFunction(Remotes.FunctionNames.UseElevator, handleUseElevator, 0.5, 5)

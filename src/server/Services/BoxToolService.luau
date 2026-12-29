@@ -91,6 +91,7 @@ local function buildBoxTool(crate: CrateConfig.Crate): Tool
 	tool:SetAttribute("VariantId", variantId)
 	tool:SetAttribute("RosterName", rosterName)
 	tool:SetAttribute("BoxCost", sellValue)
+	tool:SetAttribute("SellValue", sellValue)
 
 	local art = ArtConfig.GetRosterArt(subRosterId)
 	local handle: BasePart? = nil
@@ -165,6 +166,7 @@ local function buildCaseTool(item: DataService.InventoryItem, figure: FigureConf
 	tool:SetAttribute("FigureId", figure.Id)
 	tool:SetAttribute("VariantId", variantId)
 	tool:SetAttribute("Level", level)
+	tool:SetAttribute("SellValue", MachineConfig.GetFigureSellValue(figure.SellValue, variantId))
 	tool:SetAttribute("RosterName", MachineConfig.GetMachineDisplayName(figure.PoolId, figure.SubRosterId))
 
 	local model = PlotService.BuildCaseModel(CFrame.identity, figure, level, variantId)
@@ -199,42 +201,62 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 	end
 	local char = player.Character
 
-	local stacks = CrateConfig.Stacks(data, PendingToolIds)
-	local cases: { [string]: DataService.InventoryItem } = {}
-	for id, item in data.Inventory do
-		if not item.Unopened and item.FigureId then
-			cases[id] = item
-		end
-	end
+	local placed: { [string]: boolean } = {}
 	for _, floor in data.PlacedFigures do
 		for _, id in floor do
-			cases[id] = nil
+			placed[id] = true
 		end
 	end
-	local function updateTool(tool: Tool, stack: CrateConfig.Stack)
-		tool:SetAttribute("InstanceId", stack.Id)
-		tool:SetAttribute("Count", stack.Count)
-		tool.Name = stack.Crate.Name .. (if stack.Count > 1 then " x" .. stack.Count else "")
+	type Group = {
+		Id: string, Item: DataService.InventoryItem, Count: number,
+		Crate: CrateConfig.Crate?, Figure: FigureConfig.FigureDefinition?,
+		ItemKey: string,
+	}
+	local groups: { [string]: Group } = {}
+	for id, item in data.Inventory do
+		if placed[id] or PendingToolIds[id] then continue end
+		local crate = CrateConfig.Get(item)
+		local figure = if not item.Unopened and item.FigureId then FigureConfig.GetById(item.FigureId) else nil
+		if not crate and not figure then continue end
+		local itemKey = if crate then "crate:" .. crate.Key
+			else ("case:%s:%s:%d"):format((figure :: FigureConfig.FigureDefinition).Id,
+				MachineConfig.NormalizeVariantId(item.VariantId), item.Level or 1)
+		local key: string
+		if data.StackItems == false then
+			key = "item:" .. id
+		else
+			key = itemKey
+		end
+		local group = groups[key]
+		if not group then
+			groups[key] = { Id = id, Item = item, Count = 1, Crate = crate, Figure = figure, ItemKey = itemKey }
+		else
+			group.Count += 1
+			if (item.ObtainedAt or 0) < (group.Item.ObtainedAt or 0)
+				or ((item.ObtainedAt or 0) == (group.Item.ObtainedAt or 0) and id < group.Id) then
+				group.Id, group.Item = id, item
+			end
+		end
+	end
+	local function updateTool(tool: Tool, key: string, group: Group)
+		tool:SetAttribute("StackKey", key)
+		tool:SetAttribute("ItemKey", group.ItemKey)
+		tool:SetAttribute("Stacked", data.StackItems ~= false)
+		tool:SetAttribute("InstanceId", group.Id)
+		tool:SetAttribute("Count", group.Count)
+		if group.Crate then
+			tool.Name = group.Crate.Name .. (if group.Count > 1 then " x" .. group.Count else "")
+		end
 	end
 	for _, container in { backpack, char } do
 		if container then
 			for _, child in container:GetChildren() do
-				if child:IsA("Tool") and child:GetAttribute("IsFigureBox") then
-					local key = child:GetAttribute("CrateKey")
-					local stack = stacks[key]
-					if stack and not stack.Placed then
-						updateTool(child, stack)
-						stacks[key] = nil
-					else
-						child:Destroy()
-					end
-				elseif child:IsA("Tool") and child:GetAttribute("IsDisplayCase") then
-					local id = child:GetAttribute("InstanceId")
-					local item = cases[id]
-					if item and child:GetAttribute("Level") == (item.Level or 1)
-						and child:GetAttribute("VariantId") == MachineConfig.NormalizeVariantId(item.VariantId)
-						and child:GetAttribute("FigureId") == item.FigureId then
-						cases[id] = nil
+				if child:IsA("Tool") and (child:GetAttribute("IsFigureBox") or child:GetAttribute("IsDisplayCase")) then
+					local key = child:GetAttribute("StackKey")
+					local group = key and groups[key]
+					if group then
+						updateTool(child, key, group)
+						groups[key] = nil
 					else
 						child:Destroy()
 					end
@@ -242,17 +264,12 @@ function BoxToolService.SyncPlayer(player: Player, data: DataService.PlayerData)
 			end
 		end
 	end
-	for _, stack in stacks do
-		if not stack.Placed then
-			local tool = buildBoxTool(stack.Crate)
-			updateTool(tool, stack)
+	for key, group in groups do
+		local tool = if group.Crate then buildBoxTool(group.Crate)
+			elseif group.Figure then buildCaseTool(group.Item, group.Figure) else nil
+		if tool then
+			updateTool(tool, key, group)
 			tool.Parent = backpack
-		end
-	end
-	for _, item in cases do
-		local figure = FigureConfig.GetById(item.FigureId :: string)
-		if figure then
-			buildCaseTool(item, figure).Parent = backpack
 		end
 	end
 end
