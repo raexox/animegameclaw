@@ -67,41 +67,29 @@ local function label(parent: Instance, name: string, size: number): TextLabel
 	return l
 end
 
--- White silhouettes stay crisp at every size and need no uploaded icon sheet.
-local function glyph(parent: GuiButton, kind: string)
-	local root = frame(parent, "Icon", 1)
-	root.Size = UDim2.fromScale(0.7, 0.7)
-	root.Position = UDim2.fromScale(0.15, 0.15)
-	local function shape(x: number, y: number, w: number, h: number, radius: number, hollow: boolean?)
-		local f = frame(root, "Shape", if hollow then 1 else 0)
-		f.Position = UDim2.fromScale(x, y)
-		f.Size = UDim2.fromScale(w, h)
-		f.BackgroundColor3 = WHITE
-		round(f, radius)
-		if hollow then outline(f, 2.5, WHITE) end
-		return f
-	end
-	if kind == "All Items" then
-		for i = 0, 3 do
-			shape(0.05 + i % 2 * 0.49, 0.05 + math.floor(i / 2) * 0.49, 0.41, 0.41, 4)
-		end
-	elseif kind == "Display Cases" then
-		shape(0.15, 0.07, 0.7, 0.74, 4, true)
-		shape(0.39, 0.21, 0.22, 0.22, 20)
-		shape(0.31, 0.48, 0.38, 0.22, 6)
-		shape(0.06, 0.84, 0.88, 0.13, 3)
-	elseif kind == "Crates" then
-		shape(0.07, 0.14, 0.86, 0.76, 4, true)
-		shape(0.07, 0.38, 0.86, 0.08, 1)
-		shape(0.41, 0.32, 0.18, 0.23, 2)
-		shape(0.2, 0.14, 0.08, 0.76, 1)
-		shape(0.72, 0.14, 0.08, 0.76, 1)
-	else
-		shape(0.36, 0.06, 0.28, 0.2, 5, true)
-		shape(0.15, 0.2, 0.7, 0.72, 6, true)
-		shape(0.26, 0.56, 0.48, 0.23, 3)
-		shape(0.34, 0.35, 0.32, 0.07, 3)
-	end
+local FILTER_ICONS = {
+	["All Items"] = { image = "rbxassetid://106421959968363", scale = 1.5, offsetX = 0.04 },
+	["Display Cases"] = { image = "rbxassetid://129561593742752", scale = 1.1, offsetX = 0 },
+	["Crates"] = { image = "rbxassetid://80338480833038", scale = 1.7, offsetX = 0.04 },
+	["Storage"] = { image = "rbxassetid://110681133054258", scale = 1.2, offsetX = 0 },
+}
+
+local function filterIcon(parent: GuiButton, name: string)
+	local spec = FILTER_ICONS[name]
+	local background = frame(parent, "IconBackground", 1)
+	background.Size = UDim2.fromScale(0.8, 0.8)
+	background.Position = UDim2.fromScale(0.1, 0.1)
+	background.ClipsDescendants = true
+	round(background, 5)
+	local image = Instance.new("ImageLabel")
+	image.Name = "Icon"
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.Position = UDim2.fromScale(0.5 + spec.offsetX, 0.5)
+	image.Size = UDim2.fromScale(spec.scale, spec.scale)
+	image.BackgroundTransparency = 1
+	image.Image = spec.image
+	image.ScaleType = Enum.ScaleType.Fit
+	image.Parent = background
 end
 
 -- A static, tightly framed preview. Copy only visual geometry, in the handle's local
@@ -172,10 +160,9 @@ function View.build(playerGui: PlayerGui)
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	local dismiss = button(gui, "Dismiss")
+	local dismiss = frame(gui, "Dismiss", 1)
 	dismiss.Size = UDim2.fromScale(1, 1)
-	dismiss.BackgroundTransparency = 1
-	dismiss.Selectable = false
+	dismiss.InputSink = Enum.InputSink.All
 	dismiss.Visible = false
 	local panel = frame(gui, "Inventory", 0.24)
 	panel.Visible = false
@@ -235,11 +222,15 @@ function View.build(playerGui: PlayerGui)
 	bar.ZIndex = 3
 	local toggle = button(gui, "Backpack")
 	toggle.ZIndex = 3
-	glyph(toggle, "Bag")
+	toggle.BackgroundColor3 = PANEL
+	toggle.BackgroundTransparency = 0.24
+	filterIcon(toggle, "Storage")
 	local tabs: {TextButton} = {}
 	for _, name in { "All Items", "Display Cases", "Crates" } do
 		local tab = button(panel, name)
-		glyph(tab, name)
+		tab.BackgroundColor3 = PANEL
+		tab.BackgroundTransparency = 0.24
+		filterIcon(tab, name)
 		local stroke = outline(tab, 3, WHITE)
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		table.insert(tabs, tab)
@@ -386,6 +377,28 @@ function View.layout(refs: Refs, count: number, touch: boolean)
 		tab.Size = UDim2.fromOffset(tabSize, tabSize)
 	end
 	return { Size = size, Step = step, Capacity = capacity, Columns = columns, Pad = PAD }
+end
+
+function View.emptySlots(refs: Refs, layout: typeof(View.layout(nil :: any, 0, false)), assigned: number, open: boolean)
+	for i = 1, 10 do
+		local name = "EmptySlot" .. i
+		local slot = refs.Bar:FindFirstChild(name) :: Frame?
+		if not open or i <= assigned or i > layout.Capacity then
+			if slot then slot.Visible = false end
+			continue
+		end
+		if not slot then
+			slot = frame(refs.Bar, name, 0.48)
+			round(slot, 8)
+			local number = label(slot, "Number", 13)
+			number.Text = tostring(i % 10)
+			number.TextTransparency = 0.35
+			number.Size = UDim2.fromOffset(18, 22)
+		end
+		slot.Size = UDim2.fromOffset(layout.Size, layout.Size)
+		slot.Position = UDim2.fromOffset((i - 1) * layout.Step, 0)
+		slot.Visible = true
+	end
 end
 
 return View

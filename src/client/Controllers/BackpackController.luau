@@ -17,15 +17,32 @@ local watchers: { [Tool]: { RBXScriptConnection } } = {}
 local nextRender = false
 local activeTab = 1
 local capacity = 10
+-- The first assigned entries are shortcuts. Spare slots may stay empty even with items in storage.
+local assigned = 0
 local open = false
 local busy = false
-local onVisibility: (boolean) -> ()
+local setHudInteractive: (boolean) -> ()
 local equip: RemoteEvent
 local hovered: GuiObject? = nil
 local equipped: Tool? = nil
 
-local function canDrag(): boolean
-	return open and Input.PreferredInput == Enum.PreferredInput.KeyboardAndMouse and not Input.TouchEnabled
+type Press = {
+	input: InputObject,
+	start: Vector2,
+	startTime: number,
+	tool: Tool?,
+	source: GuiObject?,
+	ghost: View.Cell?,
+}
+local press: Press? = nil
+
+local function cancelPress()
+	local current = press
+	press = nil
+	if current and current.ghost then
+		current.ghost.Root:Destroy()
+		refs.Grid.ScrollingEnabled = true
+	end
 end
 
 local function tooltip(target: GuiObject, name: string)
@@ -46,72 +63,51 @@ local function toggleItem(tool: Tool?)
 	end
 end
 
--- Dragging only swaps local shortcuts. Inventory, ownership, and equipping stay on the server.
-local function bindDrag(cell: View.Cell, refresh: () -> ())
-	local root, tool = cell.Root, cell.Tool
-	local drag = Instance.new("UIDragDetector")
-	drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-	drag.Enabled = canDrag()
-	drag.Parent = root
-	local start = Vector2.zero
-	local ghost: View.Cell? = nil
-	local function cancel()
-		if ghost then
-			ghost.Root:Destroy()
-			ghost = nil
-		end
-	end
-	root.Destroying:Connect(cancel)
-	drag:GetPropertyChangedSignal("Enabled"):Connect(cancel)
-	drag.DragStart:Connect(function(pos)
-		start = pos
-		hideTip(nil)
-	end)
-	drag.DragContinue:Connect(function(pos)
-		if not ghost and (pos - start).Magnitude >= 6 then
-			local copy = View.cell(refs.Gui, tool)
-			View.paint(copy, root.AbsoluteSize.X, nil, true, true)
-			copy.Root.AnchorPoint = Vector2.new(0.5, 0.5)
-			copy.Root.Selectable = false
-			copy.Root.ZIndex = 10
-			ghost = copy
-		end
-		if ghost then ghost.Root.Position = UDim2.fromOffset(pos.X, pos.Y) end
-	end)
-	drag.DragEnd:Connect(function(pos)
-		if not drag.Enabled or not open then return end
-		if not ghost and (pos - start).Magnitude < 6 then
-			toggleItem(tool)
-			return
-		end
-		cancel()
-		local playerGui = refs.Gui.Parent :: PlayerGui
-		for _, target in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
-			local index = target:GetAttribute("ShortcutIndex")
-			if not index or not target:IsDescendantOf(refs.Gui) then continue end
-			local from = table.find(items, tool)
-			local other = items[index]
-			if from and other and other ~= tool then
-				items[from], items[index] = other, tool
-				if (index > capacity and tool == equipped) or (from > capacity and other == equipped) then
-					toggleItem(equipped)
-				end
-				refresh()
-			end
-			return
-		end
-	end)
-	root.Activated:Connect(function(input)
-		if not drag.Enabled or input.UserInputType ~= Enum.UserInputType.MouseButton1 then
-			toggleItem(tool)
-		end
-	end)
+local function contains(target: GuiObject, pos: Vector2): boolean
+	local offset = pos - target.AbsolutePosition
+	return offset.X >= 0 and offset.Y >= 0 and offset.X < target.AbsoluteSize.X and offset.Y < target.AbsoluteSize.Y
 end
 
-local function makeCell(tool: Tool, parent: Instance, refresh: () -> ()): View.Cell
+local function drop(tool: Tool, pos: Vector2, refresh: () -> ())
+	local from = table.find(items, tool)
+	if not from then return end
+	local overGrid = contains(refs.Panel, pos)
+	local overBar = contains(refs.Bar, pos)
+	if not overGrid and not overBar then return end
+	local playerGui = refs.Gui.Parent :: PlayerGui
+	for _, target in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
+		local index = target:GetAttribute("ShortcutIndex")
+		if not index or not target:IsDescendantOf(refs.Gui) then continue end
+		-- Dropping a shortcut anywhere in storage frees a hotbar slot.
+		if overGrid and from <= assigned then break end
+		local other = items[index]
+		if other and other ~= tool then
+			items[from], items[index] = other, tool
+			if from > assigned and other == equipped then toggleItem(other) end
+			refresh()
+		end
+		return
+	end
+	if overGrid and from <= assigned then
+		table.remove(items, from)
+		table.insert(items, tool)
+		assigned -= 1
+		if tool == equipped then toggleItem(tool) end
+	elseif overBar and from > assigned and assigned < capacity then
+		table.remove(items, from)
+		assigned += 1
+		table.insert(items, assigned, tool)
+	else
+		return
+	end
+	refresh()
+end
+
+local function makeCell(tool: Tool, parent: Instance): View.Cell
 	local cell = View.cell(parent, tool)
 	local root = cell.Root
 	local function enter()
+		if press then return end
 		cell.Hovered = true
 		View.highlight(cell)
 		tooltip(root, if tool:GetAttribute("IsDisplayCase") then tool.ToolTip else tool.Name)
@@ -125,14 +121,14 @@ local function makeCell(tool: Tool, parent: Instance, refresh: () -> ()): View.C
 	root.MouseLeave:Connect(leave)
 	root.SelectionGained:Connect(enter)
 	root.SelectionLost:Connect(leave)
-	bindDrag(cell, refresh)
+	root.Activated:Connect(function(input)
+		-- When Storage is open the pointer handler distinguishes a tap from a drag.
+		if open and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			return
+		end
+		toggleItem(tool)
+	end)
 	return cell
-end
-
-local function setShortcut(cell: View.Cell, index: number)
-	cell.Root:SetAttribute("ShortcutIndex", index)
-	local drag = cell.Root:FindFirstChildOfClass("UIDragDetector")
-	if drag then drag.Enabled = canDrag() end
 end
 
 local function matches(tool: Tool, query: string): boolean
@@ -157,8 +153,9 @@ local function discardUnused(cache: { [Tool]: View.Cell }, keep: { [Tool]: boole
 end
 
 local function render()
-	local layout = View.layout(refs, #items, Input.PreferredInput == Enum.PreferredInput.Touch)
+	local layout = View.layout(refs, if open then 10 else assigned, Input.PreferredInput == Enum.PreferredInput.Touch)
 	capacity = layout.Capacity
+	assigned = math.min(assigned, capacity)
 	local query = string.lower(refs.Search.Text):match("^%s*(.-)%s*$") or ""
 	local filtered = activeTab ~= 1 or query ~= ""
 	local grid = refs.Grid
@@ -166,51 +163,51 @@ local function render()
 	local height = grid.AbsoluteSize.Y
 	local inBar: { [Tool]: boolean } = {}
 	local onScreen: { [Tool]: boolean } = {}
-	local total, found = 0, 0
+	local stored, found = 0, 0
 	-- A newly equipped overflow item takes the last shortcut. All other shortcuts stay put.
 	local char = player.Character
 	local held = char and char:FindFirstChildOfClass("Tool")
 	local index = held and held ~= equipped and table.find(items, held)
 	equipped = held
-	if index and index > capacity then
-		items[capacity], items[index] = items[index], items[capacity]
+	if index and index > assigned then
+		assigned = math.min(assigned + 1, capacity)
+		items[assigned], items[index] = items[index], items[assigned]
+		if not open then layout = View.layout(refs, assigned, Input.PreferredInput == Enum.PreferredInput.Touch) end
 	end
+	View.emptySlots(refs, layout, assigned, open)
 	for i, tool in items do
-		total += tool:GetAttribute("Count") or 1
-		if i <= capacity then
+		if i <= assigned then
 			inBar[tool] = true
-			local cell = quick[tool] or makeCell(tool, refs.Bar, render)
+			local cell = quick[tool] or makeCell(tool, refs.Bar)
 			quick[tool] = cell
-			setShortcut(cell, i)
+			cell.Root:SetAttribute("ShortcutIndex", i)
 			cell.Root.Position = UDim2.fromOffset((i - 1) * layout.Step, 0)
 			View.paint(cell, layout.Size, i, open, true)
+			continue
 		end
-		-- With no filter the grid continues the hotbar, like the Roblox backpack.
-		-- Searches and category tabs also find items already assigned a shortcut.
-		if not open or (i <= capacity and not filtered) or not matches(tool, query) then continue end
+		stored += tool:GetAttribute("Count") or 1
+		if not open or not matches(tool, query) then continue end
 		local y = 4 + math.floor(found / layout.Columns) * layout.Step
 		local x = layout.Pad + found % layout.Columns * layout.Step
 		found += 1
 		if y + layout.Size < scroll or y > scroll + height then continue end
 		onScreen[tool] = true
-		local cell = results[tool] or makeCell(tool, grid, render)
+		local cell = results[tool] or makeCell(tool, grid)
 		results[tool] = cell
-		setShortcut(cell, i)
+		cell.Root:SetAttribute("ShortcutIndex", i)
 		cell.Root.Position = UDim2.fromOffset(x, y)
 		View.paint(cell, layout.Size, nil, true, true)
 	end
 	discardUnused(quick, inBar)
 	discardUnused(results, onScreen)
-	refs.Storage.Text = ("Storage: %d"):format(total)
+	refs.Storage.Text = ("Storage: %d"):format(stored)
 	grid.CanvasSize = UDim2.fromOffset(0, math.ceil(found / layout.Columns) * layout.Step + layout.Pad)
 	refs.Empty.Visible = found == 0
-	refs.Empty.Text = if filtered then "No matching items"
-		elseif #items == 0 then "Your backpack is empty"
-		else "All items are in your hotbar"
+	refs.Empty.Text = if filtered then "No matching items" else "Your storage is empty"
 	for i, tab in refs.Tabs do
 		local border = tab:FindFirstChildOfClass("UIStroke")
 		if border then border.Enabled = i == activeTab end
-		tab.BackgroundTransparency = if i == activeTab then 0.12 else 0.28
+		tab.BackgroundTransparency = 0.24
 	end
 end
 
@@ -227,6 +224,7 @@ local function setOpen(value: boolean)
 	if value == open or (value and not refs.Gui.Enabled) then return end
 	if value then Windows.closeAll() end
 	open = value
+	cancelPress()
 	hideTip(nil)
 	refs.Panel.Visible = open
 	refs.Dismiss.Visible = open
@@ -240,7 +238,7 @@ local function setOpen(value: boolean)
 	elseif Input.PreferredInput == Enum.PreferredInput.Gamepad then
 		GuiService.SelectedObject = refs.Tabs[1]
 	end
-	onVisibility(not open and refs.Gui.Enabled)
+	setHudInteractive(not open)
 	render()
 end
 
@@ -262,7 +260,12 @@ local function reconcile()
 			if not tool:IsA("Tool") then continue end
 			owned[tool] = true
 			if watchers[tool] then continue end
-			table.insert(items, tool)
+			if assigned < capacity then
+				assigned += 1
+				table.insert(items, assigned, tool)
+			else
+				table.insert(items, tool)
+			end
 			watchers[tool] = {
 				tool:GetAttributeChangedSignal("Count"):Connect(scheduleRender),
 				tool.DescendantAdded:Connect(function(child)
@@ -284,6 +287,7 @@ local function reconcile()
 		if owned[tool] then continue end
 		for _, connection in watchers[tool] do connection:Disconnect() end
 		watchers[tool] = nil
+		if i <= assigned then assigned -= 1 end
 		table.remove(items, i)
 	end
 	render()
@@ -319,6 +323,85 @@ local function observeTools()
 	reconnect()
 end
 
+local function position(input: InputObject): Vector2
+	return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+-- Classify the original press once. A release over the backdrop can never
+-- dismiss Storage after a drag that started on a slot.
+local function bindPointer(playerGui: PlayerGui)
+	Input.InputBegan:Connect(function(input)
+		if not open or press or GuiService.MenuIsOpen then return end
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		local pos = position(input)
+		for _, target in playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) do
+			if not target:IsDescendantOf(refs.Gui) then return end
+			local index = target:GetAttribute("ShortcutIndex")
+			if index or target == refs.Dismiss then
+				press = {
+					input = input, start = pos, startTime = os.clock(),
+					tool = if index then items[index] else nil,
+					source = if index then target else nil,
+					ghost = nil,
+				}
+				hideTip(nil)
+				return
+			end
+			if target == refs.Bar or target == refs.Panel or target:IsA("GuiButton") or target:IsA("TextBox") then
+				return
+			end
+		end
+	end)
+
+	Input.InputChanged:Connect(function(input)
+		local current = press
+		if not current or not current.tool or not current.source then return end
+		local touch = current.input.UserInputType == Enum.UserInputType.Touch
+		if touch then
+			if input ~= current.input then return end
+		elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
+			return
+		end
+		local pos = position(input)
+		if not current.ghost then
+			local size = current.source.AbsoluteSize.X
+			if (pos - current.start).Magnitude < math.max(5, size * 0.1) then return end
+			if touch and current.source.Parent == refs.Grid and refs.Grid.AbsoluteCanvasSize.Y > refs.Grid.AbsoluteSize.Y
+				and os.clock() - current.startTime < 0.25 then
+				cancelPress()
+				return
+			end
+			if touch then refs.Grid.ScrollingEnabled = false end
+			local copy = View.cell(refs.Gui, current.tool)
+			View.paint(copy, size, nil, true, true)
+			copy.Root.AnchorPoint = Vector2.new(0.5, 0.5)
+			copy.Root.Selectable = false
+			copy.Root.ZIndex = 10
+			current.ghost = copy
+		end
+		current.ghost.Root.Position = UDim2.fromOffset(pos.X, pos.Y)
+	end)
+
+	Input.InputEnded:Connect(function(input)
+		local current = press
+		if not current or input ~= current.input then return end
+		local pos = position(input)
+		cancelPress()
+		if input.UserInputState == Enum.UserInputState.Cancel then return end
+		if not current.tool then
+			-- Keep the blocker up until the HUD has finished processing this click.
+			task.defer(setOpen, false)
+		elseif current.ghost then
+			drop(current.tool, pos, render)
+		elseif current.source and contains(current.source, pos) then
+			toggleItem(current.tool)
+		end
+	end)
+	Input.WindowFocusReleased:Connect(cancelPress)
+end
+
 local function bindControls()
 	local context = Instance.new("InputContext")
 	context.Name = "BackpackControls"
@@ -345,11 +428,11 @@ local function bindControls()
 	bind("GamepadClose", { key.ButtonB }, function() setOpen(false) end)
 	for i, code in { key.One, key.Two, key.Three, key.Four, key.Five, key.Six, key.Seven, key.Eight, key.Nine, key.Zero } do
 		bind("Slot" .. i, { code }, function()
-			if i <= capacity then toggleItem(items[i]) end
+			if i <= assigned then toggleItem(items[i]) end
 		end)
 	end
 	local function cycle(step: number)
-		local count = math.min(#items, capacity)
+		local count = assigned
 		if count == 0 then return end
 		local char = player.Character
 		local held = char and char:FindFirstChildOfClass("Tool")
@@ -361,8 +444,8 @@ local function bindControls()
 	context.Parent = refs.Gui
 end
 
-function Backpack.Start(setHudVisible: (boolean) -> ())
-	onVisibility = setHudVisible
+function Backpack.Start(setInteractive: (boolean) -> ())
+	setHudInteractive = setInteractive
 	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 	equip = Remotes.GetFolder():WaitForChild(Remotes.EventNames.EquipTool) :: RemoteEvent
 	refs = View.build(playerGui)
@@ -382,9 +465,9 @@ function Backpack.Start(setHudVisible: (boolean) -> ())
 	end)
 	refs.Search:GetPropertyChangedSignal("Text"):Connect(resetGrid)
 	refs.Toggle.Activated:Connect(function() setOpen(not open) end)
-	refs.Toggle.MouseEnter:Connect(function() tooltip(refs.Toggle, "Backpack  [B]") end)
+	refs.Toggle.MouseEnter:Connect(function() tooltip(refs.Toggle, "Storage  [B]") end)
 	refs.Toggle.MouseLeave:Connect(function() hideTip(refs.Toggle) end)
-	refs.Dismiss.Activated:Connect(function() setOpen(false) end)
+	bindPointer(playerGui)
 	Windows.onChanged(function(_, visible)
 		if visible then setOpen(false) end
 	end)

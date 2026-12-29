@@ -166,6 +166,14 @@ function HudController.SetBottomVisible(visible: boolean)
 	layoutToasts(nil)
 end
 
+function HudController.SetInteractive(enabled: boolean)
+	if View then
+		for _, frame in View.Clusters do
+			frame.Interactable = enabled
+		end
+	end
+end
+
 function HudController.SetRewardsBadge(visible: boolean)
 	if View then
 		View.Rewards.setBadge(visible)

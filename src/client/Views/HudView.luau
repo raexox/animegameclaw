@@ -397,11 +397,11 @@ function HudView.build(): Refs
 	end
 	cash.TextSize = 64
 	cash.TextColor3 = Color3.fromHex("#7CFFB2")
-	cash.TextTransparency = 0.15
+	cash.TextTransparency = 0
 	local cashStroke = cash:FindFirstChildOfClass("UIStroke")
 	if cashStroke then
 		cashStroke.Thickness = 4.4
-		cashStroke.Transparency = 0.1
+		cashStroke.Transparency = 0
 	end
 	local cashPop = Instance.new("UIScale")
 	cashPop.Parent = cashRow

@@ -77,7 +77,7 @@ end
 local function bootstrap()
 	-- Start UI controllers
 	HudController.Start()
-	BackpackController.Start(HudController.SetBottomVisible)
+	BackpackController.Start(HudController.SetInteractive)
 	OfflineController.Start(HudController.ShowToast)
 	FiguresController.Start()
 	ClawController.Start()
