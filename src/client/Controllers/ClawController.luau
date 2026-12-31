@@ -18,6 +18,7 @@ local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
 local ClawView = require(script.Parent.Parent:WaitForChild("Views"):WaitForChild("ClawView"))
+local PurchaseDetails = require(script.Parent.Parent.Views.PurchaseDetails)
 local SoundJuiceController = require(script.Parent:WaitForChild("Effects"):WaitForChild("SoundJuiceController"))
 
 local ClawController = {}
@@ -686,7 +687,7 @@ local function refreshClawHud()
 	view.Capsules.Text = ("%d %s"):format(tonumber(machine.BoxesRemaining) or 0, noun)
 	view.Tries.Text = ("%d TRIES"):format(tonumber(machine.TriesRemaining) or 0)
 	view.Tutorial.Visible = data.TutorialGrabCompleted ~= true
-	view.Refill.setText(("REFILL %d  R$ LATER"):format(MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)))
+	view.Refill.setText(("REFILL • %d Tokens"):format(MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)))
 end
 
 function ClawController.UpdateState(data: { [string]: any })
@@ -1357,25 +1358,34 @@ local function triggerDrop()
 	IsDropping = false
 end
 
+local function confirmRefill(displayedCost: number)
+	if not InClawMode or IsDropping then return end
+	local ok, res = Remotes.Invoke(Remotes.FunctionNames.RefillMachine, displayedCost)
+	if OnToast then
+		if ok then
+			OnToast("Machine refilled!", Theme.Roles.go.bottom)
+		else
+			OnToast((res and res.Error) or "Refill failed.", Theme.Roles.danger.bottom)
+		end
+	end
+end
+
 local function triggerRefill()
 	local machine = LatestData and LatestData.CurrentMachine
 	if IsDropping or not machine then
 		return
 	end
 	local displayedCost = MachineConfig.GetRefillCost(machine.VariantId, machine.RefillCount)
-	local refillRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.RefillMachine) :: RemoteFunction
-	local ok, res = pcall(function()
-		return refillRemote:InvokeServer(displayedCost)
-	end)
-	if ok and type(res) == "table" and res.Ok then
-		if OnToast then
-			OnToast("Machine refilled!", Theme.Roles.go.bottom)
-		end
+	local data = LatestData
+	if data and ((data.PaidTokens or 0) > 0 or LocalPlayer:GetAttribute("PaidRandomAllowed") == true) then
+		PurchaseDetails.Show("Refill odds", PurchaseDetails.Rows(data, true, false), displayedCost .. " Tokens", function()
+			local now = LatestData and LatestData.CurrentMachine
+			if now and now.PoolId == machine.PoolId and now.SubRosterId == machine.SubRosterId and now.VariantId == machine.VariantId then
+				confirmRefill(displayedCost)
+			end
+		end)
 	else
-		local errMsg = if ok and type(res) == "table" and res.Error then res.Error else "Refill failed."
-		if OnToast then
-			OnToast(errMsg, Theme.Roles.danger.bottom)
-		end
+		confirmRefill(displayedCost)
 	end
 end
 

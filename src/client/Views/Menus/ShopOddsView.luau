@@ -122,7 +122,7 @@ function OddsView.build(parent: Frame, back: () -> ())
 			borderGradient.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(160, 185, 255))
 			borderGradient.Parent = border
 			local gradient = Instance.new("UIGradient")
-			gradient.Color = ColorSequence.new(Color3.fromHex("#101832"), tint:Lerp(Color3.fromHex("#121832"), 0.45))
+			gradient.Color = ColorSequence.new(tint:Lerp(Color3.new(0, 0, 0), 0.88), tint:Lerp(Color3.new(0, 0, 0), 0.55))
 			gradient.Rotation = 90
 			gradient.Parent = card
 			card.Parent = list

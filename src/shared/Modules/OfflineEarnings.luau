@@ -27,8 +27,10 @@ function Offline.Calculate(data: any, now: number): (number, number)
 	return math.max(0, rate * seconds), seconds
 end
 
-function Offline.Apply(data: any, now: number)
+function Offline.Apply(data: any, now: number, ownsDoubleCash: boolean?)
+	data.DoubleCash = ownsDoubleCash
 	local amount, seconds = Offline.Calculate(data, now)
+	data.DoubleCash = nil
 	if amount > 0 then
 		local prior = if type(data.PendingOffline) == "table" then data.PendingOffline else {}
 		data.PendingOffline = {

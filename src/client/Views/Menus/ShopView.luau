@@ -26,92 +26,54 @@ local function borderGradient(stroke: UIStroke)
 end
 
 local sections = {
-	{ "Limited", "Limited Time", "calendar", "#FF506F" },
-	{ "Figures", "Figures", "star", "#FE78BD" },
-	{ "Bundles", "Bundles", "gift", "#B28AFF" },
-	{ "Passes", "Game Passes", "crown", "#FFD657" },
-	{ "Tokens", "Tokens", "token", "#56DBFF" },
-	{ "Cash", "Cash", "cash", "#58E9A5" },
-	{ "Blueprints", "Blueprints", "plan", "#5BB5FF" },
-	{ "Skip", "Time Skip", "rebirth", "#B88CFF" },
-	{ "Potions", "Potions", "potion", "#FF769A" },
-	{ "Codes", "Codes", "index", "#FFCE53" },
+	{ "Limited", "Limited Time", "#FF506F" },
+	{ "Figures", "Figures", "#FE78BD" },
+	{ "Bundles", "Bundles", "#B28AFF" },
+	{ "Passes", "Game Passes", "#FFD657" },
+	{ "Tokens", "Tokens", "#56DBFF" },
+	{ "Cash", "Cash", "#58E9A5" },
+	{ "Blueprints", "Blueprints", "#5BB5FF" },
+	{ "Skip", "Time Skip", "#B88CFF" },
+	{ "Potions", "Potions", "#FF769A" },
+	{ "Codes", "Codes", "#FFCE53" },
 }
 
 
 local function decorate(window: C.Window)
 	local panel = window.panel
 	local background = panel:FindFirstChild("BackgroundArt") :: ImageLabel
+	background.Image = "rbxassetid://117982939962500"
 	background.Visible = true
-	Art.fill(panel, hex("#24204C"), hex("#0F0D25"), 27)
-	C.outline(panel, 6, ink)
-	local edge = frame(panel, "Rim", UDim2.new(1,-6,1,-6))
-	edge.Position = UDim2.fromOffset(3,3)
-	C.corner(edge, UDim.new(0,25))
-	local stroke = C.outline(edge, 4, white)
-	local border = Instance.new("UIGradient")
-	border.Color = ColorSequence.new(hex("#42DFFF"), hex("#CC76FF"))
-	border.Rotation = 28
-	border.Parent = stroke
 
-	local bar = frame(panel, "Masthead", UDim2.new(1,-12,0,68))
-	bar.Position = UDim2.fromOffset(6,6)
-	Art.fill(bar, hex("#2866C0"), hex("#29206C"), 20)
-	Art.gloss(bar, 20, .21)
+	-- All positions follow the artwork's transparent canvas, including the
+	-- inset around the outside edge.
 	local ribbon = window.header
-	ribbon.Position = UDim2.fromOffset(12, 6)
-	ribbon.AnchorPoint = Vector2.zero
-	ribbon.Size = UDim2.new(.37, 0, 0, 69)
-	Art.fill(ribbon, hex("#FFE647"), hex("#FF851B"), 20)
-	C.outline(ribbon, 4, ink)
-	-- Staggered dots shrink toward the title. Keep them circular at any aspect ratio.
-	for _, side in {-1,1} do
-		for row = 1,4 do
-			for col = 0,5 do
-				local diameter = 7-col
-				local dot = frame(ribbon,"Dot",UDim2.fromOffset(diameter,diameter))
-				dot.AnchorPoint = Vector2.new(.5,.5)
-				dot.Position = UDim2.fromScale(.5 + side*(.44-col*.043-row%2*.02),row*.21-.025)
-				dot.BackgroundColor3 = hex("#AC420B")
-				dot.BackgroundTransparency = .58+col*.065
-				C.corner(dot, UDim.new(1,0))
-			end
-		end
-	end
-	Art.gloss(ribbon, 20, .42)
-	local title = ribbon:FindFirstChild("Title",true) :: TextLabel
+	ribbon.AnchorPoint = Vector2.new(0, 0)
+	ribbon.Position = UDim2.fromScale(.042, .032)
+	ribbon.Size = UDim2.fromScale(.348, .105)
+	local title = ribbon:FindFirstChild("Title", true) :: TextLabel
 	local limit = title:FindFirstChildOfClass("UITextSizeConstraint")
 	if limit then limit.MaxTextSize = 46 end
-	local sweep = Art.sweep(ribbon, 20)
-	local sweepFrame = sweep.Parent :: Frame
-	sweepFrame.ZIndex = 16
-	local sparkle = Art.spark(ribbon, .09, .18, 52)
-	sparkle.ZIndex = 17
-	Art.spark(ribbon, .91, .7, 22).ZIndex = 17
-	if not Theme.isReducedMotion() then
-		window.addLoop(TweenService:Create(sweep, TweenInfo.new(1.3, Enum.EasingStyle.Sine,
-			Enum.EasingDirection.InOut, -1, false, 2.5), {Offset = Vector2.new(1.4,0)}))
-		window.addLoop(TweenService:Create(sparkle, TweenInfo.new(1.25, Enum.EasingStyle.Sine,
-			Enum.EasingDirection.InOut, -1, true), {Rotation = 40, Size = UDim2.fromOffset(24,24)}))
-	end
-	local balances = frame(bar,"Balances",UDim2.new(.59,-80,1,0))
-	balances.Position = UDim2.fromScale(.40,0)
+
+	local balances = frame(panel, "Balances", UDim2.fromScale(1, 1))
 	balances.ZIndex = 4
 	local function balance(key: string, x: number, color: Color3)
-		local holder = frame(balances,key,UDim2.new(.5,-10,0,43))
-		holder.Position = UDim2.new(x,0,.5,-21)
-		Art.fill(holder, hex("#0F102A"),hex("#211B42"),21)
-		C.outline(holder, 2, color)
-		Art.icon(holder,key,36,.13,.5)
-		return C.Text("button","", {size=UDim2.fromScale(.70,.92),position=UDim2.fromScale(.245,.04),
-			color=color, scaled=true,parent=holder})
+		local holder = frame(balances, key, UDim2.fromScale(.23, .067))
+		holder.Position = UDim2.fromScale(x, .052)
+		Art.shopIcon(holder, key, UDim2.fromScale(.18, .68), UDim2.fromScale(.14, .48))
+		return C.Text("button", "", {
+			size = UDim2.fromScale(.72, .9), position = UDim2.fromScale(.24, .05),
+			color = color, scaled = true, parent = holder,
+		})
 	end
-	local cash = balance("cash",0,hex("#6BFFAB"))
-	local tokens = balance("token",.5,hex("#FFDB66"))
-	window.closeButton.root.Position = UDim2.new(1,-41,0,40)
+	local cash = balance("cash", .411, hex("#6BFFAB"))
+	local tokens = balance("token", .650, hex("#FFDB66"))
+
+	local close = window.closeButton
+	close.root.Position = UDim2.fromScale(.936, .083)
+	close.root.Size = UDim2.fromOffset(58, 58)
 	return balances, cash, tokens
 end
-
 local function rewardStrip(card: Frame, rewards: {{string}})
 	local strip = frame(card,"Contents", UDim2.new())
 	strip.ZIndex = 4
@@ -120,11 +82,10 @@ local function rewardStrip(card: Frame, rewards: {{string}})
 		local tint = hex(colors[i])
 		local slot = frame(strip,reward[2],UDim2.new(1/#rewards,-9,1,0))
 		slot.Position = UDim2.new((i-1)/#rewards,4,0,0)
-		Art.fill(slot, hex("#111029"),tint:Lerp(ink,.70),12)
+		Art.fill(slot, tint:Lerp(Color3.new(0,0,0),.85),tint:Lerp(Color3.new(0,0,0),.65),12)
 		local stroke = C.outline(slot,2,tint)
 		borderGradient(stroke)
-		local icon = Art.icon(slot,reward[1],60,.5,.48)
-		icon.Size = UDim2.fromScale(.7,.58)
+		local icon = Art.shopIcon(slot, reward[1], UDim2.fromScale(.76, .46), UDim2.fromScale(.5, .48))
 		C.Text("small",reward[2],{size=UDim2.new(1,-5,.23,0),position=UDim2.fromOffset(2,0),scaled=true,zIndex=4,parent=slot})
 		C.Text("small",reward[3],{size=UDim2.new(1,-5,.26,0),position=UDim2.new(0,2,.73,0),
 			color=tint,scaled=true,zIndex=4,parent=slot})
@@ -154,7 +115,7 @@ function ShopView.build(name: string)
 	local outlines: { UIStroke } = {}
 	local cards: { [string]: { Frame } } = {}
 	local resizeCard: { [Frame]: (boolean) -> () } = {}
-	local effects: { [Frame]: { rays: Frame, star: Frame, phase: number } } = {}
+	local effects: { [Frame]: { rays: Frame, star: Frame, secondStar: Frame, phase: number } } = {}
 	-- One clock, only while the shop is visible. Off-screen cards stay still.
 	local running = false
 	local function animate()
@@ -172,6 +133,10 @@ function ShopView.build(name: string)
 						local size = if reduced then 26 else 25 + 11*math.sin(phase*3)
 						fx.star.Size = UDim2.fromOffset(size,size)
 						fx.star.Rotation = if reduced then 0 else 12*math.cos(phase*3)
+						local secondPhase = phase * 2.1 + 2.4
+						local secondSize = if reduced then 22 else 21 + 9*math.sin(secondPhase)
+						fx.secondStar.Size = UDim2.fromOffset(secondSize, secondSize)
+						fx.secondStar.Rotation = if reduced then 0 else -12*math.cos(secondPhase)
 					end
 				end
 				task.wait(if reduced then .5 else 1/30)
@@ -218,11 +183,11 @@ function ShopView.build(name: string)
 
 
 	for i, spec in sections do
-		local key, title, art = spec[1], spec[2], spec[3]
+		local key, title = spec[1], spec[2]
 		local holder = frame(body, key, UDim2.new(1, -10, 0, 0))
 		holder.LayoutOrder = i
 		holders[key] = holder
-		colors[key] = hex(spec[4])
+		colors[key] = hex(spec[3])
 		cards[key] = {}
 		local section = C.Text("display", if key == "Blueprints" then "Classified Blueprints" else title, {
 			size = UDim2.new(1,-16,0,43),position=UDim2.fromOffset(8,0),scaled=true,parent=holder,
@@ -237,14 +202,17 @@ function ShopView.build(name: string)
 		outlines[i] = C.outline(tab, 2)
 		borderGradient(outlines[i])
 		Art.gloss(tab,13,.27)
-		local badge = Art.icon(tab,art,28,.5,.30)
-		C.Text("small", title, { scaled = true, position = UDim2.fromOffset(3, 33),
+		-- Reserve the bottom 26px for the caption at both tab heights.
+		local rest = UDim2.new(1, -12, 1, -32)
+		local badge = Art.shopIcon(tab, key, rest, UDim2.new(.5, 0, .5, -11))
+		local tilt = if key == "Codes" then -2 else -4
+		C.Text("small", title, { scaled = true, position = UDim2.new(0, 3, 1, -26),
 			size = UDim2.new(1, -6, 0, 23), zIndex=4,parent = tab })
 		local function pop(on: boolean)
 			if Theme.isReducedMotion() then return end
-			local size = if on then 33 else 28
+			local size = if on then UDim2.new(1, -10, 1, -30) else rest
 			TweenService:Create(badge,TweenInfo.new(.22,Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{Rotation=if on then -12 else 0, Size=UDim2.fromOffset(size,size)}):Play()
+				{Rotation=if on then tilt else 0, Size=size}):Play()
 		end
 		tab.MouseEnter:Connect(function() pop(true) end)
 		tab.MouseLeave:Connect(function() pop(false) end)
@@ -277,27 +245,22 @@ function ShopView.build(name: string)
 	local function layout()
 		local width = window.root.Size.X.Offset
 		local compact = width < 690
-		local short = window.root.Size.Y.Offset < 500
-		balances.Visible = width >= 660
-		window.header.Size = UDim2.new(if balances.Visible then .37 else .60,0,0,if short then 54 else 69)
-		local navY = if short then 65 else 82
-		local navHeight = if short then 53 else 70
-		rail.Position = UDim2.fromOffset(14, navY)
-		rail.Size = UDim2.new(1,-28,0,navHeight)
-		local stride = math.max(101,(width-28)/#sections)
+		local height = window.root.Size.Y.Offset
+		local short = height < 500
+		balances.Visible = true
+		local navY = math.floor(height * .16) + 8
+		local navHeight = if short then 78 else 86
+		rail.Position = UDim2.new(.062, 0, 0, navY)
+		rail.Size = UDim2.new(.876, 0, 0, navHeight)
+		local stride = math.max(if compact then 101 else 85,width*.876/#sections)
 		rail.CanvasSize = UDim2.fromOffset(stride * #sections, 0)
 		for i, tab in tabs do
 			tab.Size = UDim2.fromOffset(stride-9,navHeight-12)
 			tab.Position = UDim2.fromOffset(4+(i-1)*stride,4)
-			local caption = tab:FindFirstChild("Text") :: TextLabel
-			caption.Position = UDim2.fromOffset(3,if short then 11 else 33)
-			for _,child in tab:GetChildren() do
-				if child:IsA("Frame") and child.Name ~= "Gloss" then child.Visible = not short end
-			end
 		end
 		local y = navY+navHeight
-		body.Position = UDim2.fromOffset(10,y)
-		body.Size = UDim2.new(1,-20,1,-y-11)
+		body.Position = UDim2.new(.062,0,0,y)
+		body.Size = UDim2.new(.876,0,.92,-y)
 		for key, items in cards do
 			if key == "Codes" then continue end
 			local grid = key == "Passes" or key == "Cash" or key == "Tokens" or key == "Figures"
@@ -340,7 +303,8 @@ function ShopView.build(name: string)
 		local card = frame(holder, title, UDim2.new())
 		card.ClipsDescendants = true
 		table.insert(items, card)
-		local g = Art.fill(card, hex("#171332"), tint:Lerp(ink, if grid then .75 else .46), 20)
+		local black = Color3.new(0,0,0)
+		local g = Art.fill(card, tint:Lerp(black, .88), tint:Lerp(black, if grid then .72 else .50), 20)
 		g.Rotation = if grid then 270 else 76
 		C.outline(card,6,ink)
 		local rim = frame(card,"CardRim",UDim2.new(1,-6,1,-6))
@@ -351,8 +315,8 @@ function ShopView.build(name: string)
 		borderGradient(border)
 		Art.gloss(card,20,.15)
 		local copies = if key == "Cash" or key == "Tokens" then math.min(#items,3) else 1
-		local stage, hero, rays, star = Art.showcase(card,art,tint,figureId,copies)
-		effects[card] = { rays=rays, star=star, phase=#items*1.3 + holder.LayoutOrder }
+		local stage, hero, rays, star, secondStar = Art.showcase(card,art,tint,figureId,copies)
+		effects[card] = { rays=rays, star=star, secondStar=secondStar, phase=#items*1.3 + holder.LayoutOrder }
 		local heading = C.Text(if grid then "number" else "display", title, {
 			name="Title",scaled=true,color=white,zIndex=4,parent=card,
 		})
@@ -433,8 +397,8 @@ function ShopView.build(name: string)
 		body.Visible = true
 		rail.Visible = true
 	end)
-	odds.Root.Position = UDim2.fromOffset(20,90)
-	odds.Root.Size = UDim2.new(1,-40,1,-110)
+	odds.Root.Position = UDim2.fromScale(.07,.17)
+	odds.Root.Size = UDim2.fromScale(.86,.74)
 	local function openOdds(level: number)
 		if motion then motion:Cancel() end
 		body.Visible = false

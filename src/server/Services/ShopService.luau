@@ -17,18 +17,24 @@ local Codes: { [string]: { Reward: Shop.Reward, EndsAt: number? } } = {
 
 -- Applies a server-selected reward without yielding. The caller records the
 -- redemption before pushing state. No remote accepts a reward or a price.
-function ShopService.Grant(data: Data.PlayerData, reward: Shop.Reward): (boolean, string)
+function ShopService.Grant(data: Data.PlayerData, reward: Shop.Reward, paid: boolean?): (boolean, string)
 	local figureId = reward.FigureId
 	if figureId then
 		if not Shop.FigureLabel(reward) then return false, "Figure unavailable." end
-		if Shared.GameConfig.GetCarriedItemCount(data) >= Shared.GameConfig.InventoryLimit then
+		local full = Shared.GameConfig.GetCarriedItemCount(data) >= Shared.GameConfig.InventoryLimit
+		if full and not paid then
 			return false, "Free up space in your backpack first."
 		end
 		local id = HttpService:GenerateGUID(false)
-		data.Inventory[id] = {
+		local item: Data.InventoryItem = {
 			InstanceId = id, FigureId = figureId, VariantId = reward.VariantId or "Normal",
 			Level = 1, ObtainedAt = os.time(),
 		}
+		if full then
+			table.insert(data.PendingPurchases, item)
+		else
+			data.Inventory[id] = item
+		end
 		data.DiscoveredFigures[figureId] = true
 	end
 
@@ -41,6 +47,10 @@ function ShopService.Grant(data: Data.PlayerData, reward: Shop.Reward): (boolean
 	data.TotalCashEarned += cash
 	data.Tokens += reward.Tokens or 0
 	data.Blueprints += reward.Blueprints or 0
+	if paid then
+		data.PaidTokens += reward.Tokens or 0
+		data.PaidBlueprints += reward.Blueprints or 0
+	end
 	data.CashPotionSeconds += reward.PotionSeconds or 0
 	return true, "Reward claimed!"
 end
@@ -70,6 +80,9 @@ function ShopService.Start()
 		local data = Data.GetData(player)
 		if not data or data.Blueprints < 1 or data.BlueprintArmed then
 			return { Ok = false, Error = "No available blueprints." }
+		end
+		if data.Blueprints <= data.PaidBlueprints and player:GetAttribute("PaidRandomAllowed") ~= true then
+			return { Ok = false, Error = "Paid blueprints are unavailable for this account." }
 		end
 		data.BlueprintArmed = true
 		Showroom.PushState(player, data)

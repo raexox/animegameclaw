@@ -23,6 +23,7 @@ Remotes.FunctionNames = {
 	RefillMachine = "RefillMachine",
 	RerollMachine = "RerollMachine",
 	ArmBlueprint = "ArmBlueprint",
+	CheckShopProduct = "CheckShopProduct",
 	RedeemCode = "RedeemCode",
 	ConstructMachine = "ConstructMachine",
 	DirectSelectMachine = "DirectSelectMachine",

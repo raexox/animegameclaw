@@ -68,6 +68,11 @@ end
 
 -- Call after every change to a player's data: saves it soon, and updates their leaderstats, plot and client.
 function ShowroomService.PushState(player: Player, data: DataService.PlayerData)
+	-- A paid figure can arrive after the last backpack slot was filled.
+	while #data.PendingPurchases > 0 and GameConfig.GetCarriedItemCount(data) < GameConfig.InventoryLimit do
+		local item = table.remove(data.PendingPurchases, 1) :: DataService.InventoryItem
+		data.Inventory[item.InstanceId] = item
+	end
 	DataService.MarkDirty(player)
 	syncLeaderstats(player, data)
 	local income = ShowroomService.ComputeIncomePerSec(data)
@@ -340,6 +345,7 @@ local function handleSkipAll(player: Player)
 		return { Ok = false, Error = "Not enough tokens to skip crates." }
 	end
 	data.Tokens -= cost
+	data.PaidTokens = math.max(0, data.PaidTokens - cost)
 	for _, item in waiting do
 		finishOpening(data, item)
 	end
@@ -362,6 +368,8 @@ local function handleOffline(player: Player, choice: any)
 	local grant = pending.Amount - credited + (if choice == "double" then pending.Amount else 0)
 	resolvingOffline[player] = true
 	data.PendingOffline = nil
+	local paidSpent = math.min(data.PaidTokens, cost)
+	data.PaidTokens -= paidSpent
 	data.Tokens -= cost
 	data.Cash += grant
 	data.TotalCashEarned += grant
@@ -369,6 +377,7 @@ local function handleOffline(player: Player, choice: any)
 	local saved = DataService.SaveNow(player)
 	if not saved then
 		data.PendingOffline = pending
+		data.PaidTokens += paidSpent
 		data.Tokens += cost
 		data.Cash -= grant
 		data.TotalCashEarned -= grant

@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local OfflineEarnings = require(ReplicatedStorage.Shared.Modules.OfflineEarnings)
+local PassAccess = require(script.Parent.PassAccess)
 local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
 
@@ -47,14 +48,18 @@ export type PlayerData = {
 	Cash: number,
 	BankCash: number,
 	Tokens: number,
+	PaidTokens: number,
+	PaidBlueprints: number,
 	TotalCashEarned: number,
 	TutorialGrabCompleted: boolean,
 	StackItems: boolean,
 	Blueprints: number,
 	BlueprintArmed: boolean,
 	CashPotionSeconds: number,
+	DoubleCash: boolean?, -- session only, checked against Roblox
 	RedeemedCodes: { [string]: boolean },
 	Inventory: { [string]: InventoryItem },
+	PendingPurchases: { InventoryItem },
 	PlacedFigures: { [string]: { [string]: string } },
 	PendingRoll: PendingRoll?,
 	CurrentMachine: MachineState,
@@ -128,6 +133,8 @@ local function createDefaultData(): PlayerData
 		Cash = GameConfig.StartingCash,
 		BankCash = 0,
 		Tokens = GameConfig.StartingTokens,
+		PaidTokens = 0,
+		PaidBlueprints = 0,
 		TotalCashEarned = 0,
 		TutorialGrabCompleted = false,
 		StackItems = true,
@@ -151,6 +158,7 @@ local function createDefaultData(): PlayerData
 		RosterLevel = 1,
 		DiscoveredFigures = {},
 		ProcessedReceipts = {},
+		PendingPurchases = {},
 		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0, BonusTryChance = 0, BonusTryAmount = 0, FigureCap = 0 },
 		Playtime = { Day = 0, Seconds = 0, Claimed = {} },
 		LastSavedAt = os.time(),
@@ -254,6 +262,7 @@ local function sanitizeNumber(value: any, fallback: number, minVal: number?): nu
 end
 
 local function sanitizePlayerData(data: PlayerData)
+	data.DoubleCash = nil
 	if type(data.StackItems) ~= "boolean" then data.StackItems = true end
 	data.Blueprints = math.floor(sanitizeNumber(data.Blueprints, 0, 0))
 	data.BlueprintArmed = data.BlueprintArmed == true and data.Blueprints > 0
@@ -262,6 +271,8 @@ local function sanitizePlayerData(data: PlayerData)
 	data.Cash = sanitizeNumber(data.Cash, GameConfig.StartingCash, 0)
 	data.BankCash = sanitizeNumber(data.BankCash, 0, 0)
 	data.Tokens = math.floor(sanitizeNumber(data.Tokens, GameConfig.StartingTokens, 0))
+	data.PaidTokens = math.min(data.Tokens, math.floor(sanitizeNumber(data.PaidTokens, 0, 0)))
+	data.PaidBlueprints = math.min(data.Blueprints, math.floor(sanitizeNumber(data.PaidBlueprints, 0, 0)))
 	data.TotalCashEarned = sanitizeNumber(data.TotalCashEarned, 0, 0)
 	data.RosterLevel = math.min(math.floor(sanitizeNumber(data.RosterLevel, 1, 1)), #MachineConfig.RosterProgression)
 	data.LastSavedAt = math.floor(sanitizeNumber(data.LastSavedAt, os.time(), 0))
@@ -386,6 +397,8 @@ local function isPermanentError(err: any): boolean
 end
 
 local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?)
+	-- Resolve access before entering the non-yielding store transform.
+	local doubleCash = PassAccess.OwnsDoubleCash(player)
 	local userId = player.UserId
 	local key = getPlayerKey(userId)
 	local token = HttpService:GenerateGUID(false)
@@ -410,7 +423,7 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					then "Your save uses a newer game version. Please rejoin an updated server."
 					else "Could not load your saved data right now. Please rejoin."
 		end
-		OfflineEarnings.Apply(data, now)
+		OfflineEarnings.Apply(data, now, doubleCash)
 		MockStorage[key] = {
 			Data = cloneTable(data),
 			SessionLock = {
@@ -476,7 +489,7 @@ local function acquireProfile(player: Player): (boolean, ActiveProfile?, string?
 					return nil
 				end
 
-				OfflineEarnings.Apply(data, now)
+				OfflineEarnings.Apply(data, now, doubleCash)
 				loadedData = data
 
 				local userIds = mergeUserIds(keyInfo, userId)
@@ -665,6 +678,7 @@ local writing: { [ActiveProfile]: boolean } = {}
 local revisions: { [ActiveProfile]: number } = {}
 local function writeProfile(profile: ActiveProfile, releaseLock: boolean): boolean
 	while writing[profile] do task.wait() end
+	if profile.Released and not releaseLock then return false end
 	writing[profile] = true
 	local revision = revisions[profile] or 0
 	local ok, result = pcall(writeProfileUnlocked, profile, releaseLock)
@@ -685,6 +699,12 @@ end
 
 function DataService.IsLoaded(player: Player): boolean
 	return Profiles[player] ~= nil
+end
+
+function DataService.CanProcessPurchases(player: Player): boolean
+	local profile = Profiles[player]
+	return profile ~= nil and not profile.Released and not profile.LostLock and not ShuttingDown
+		and (RunService:IsStudio() or (not profile.IsMock and not UseMockStore and DataStore ~= nil))
 end
 
 function DataService.MarkDirty(player: Player)

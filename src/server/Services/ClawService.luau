@@ -767,8 +767,12 @@ local function handleRefillMachine(player: Player, displayedCost: any)
 		}
 	end
 
+	if data.Tokens - cost < data.PaidTokens and player:GetAttribute("PaidRandomAllowed") ~= true then
+		return { Ok = false, Error = "Use earned tokens for this refill." }
+	end
 	stockMachine(machine, data)
 	data.Tokens -= cost
+	data.PaidTokens = math.min(data.PaidTokens, data.Tokens)
 	machine.RefillCount = (machine.RefillCount or 0) + 1
 
 	ClawService.RespawnBoxes(player)
@@ -931,6 +935,11 @@ local function handleRerollMachine(player: Player)
 	end
 
 	local boosted = data.BlueprintArmed and data.Blueprints > 0
+	if boosted and data.Blueprints <= data.PaidBlueprints and player:GetAttribute("PaidRandomAllowed") ~= true then
+		data.BlueprintArmed = false
+		ShowroomService.PushState(player, data)
+		return { Ok = false, Error = "Paid blueprint unavailable. Roll again for a free roll." }
+	end
 	local picked, variantId = HologramOdds.Roll(data.RosterLevel, boosted, rng)
 
 	local constructCost = MachineConfig.GetConstructCost(picked.PoolId, picked.SubRosterId, variantId)
@@ -944,6 +953,7 @@ local function handleRerollMachine(player: Player)
 	}
 	if boosted then
 		data.Blueprints -= 1
+		data.PaidBlueprints = math.min(data.PaidBlueprints, data.Blueprints)
 		data.BlueprintArmed = false
 	end
 
@@ -1037,6 +1047,7 @@ local function handleRecoverMachine(player: Player)
 	end
 
 	data.Tokens -= cost
+	data.PaidTokens = math.max(0, data.PaidTokens - cost)
 	applyMachineSwap(player, data, previous.PoolId, previous.SubRosterId, previous.VariantId, previous)
 
 	return {

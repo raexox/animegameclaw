@@ -11,7 +11,6 @@ local ArtConfig = require(Shared.Modules.ArtConfig)
 local Art = {}
 local hex = Color3.fromHex
 local white = Color3.new(1, 1, 1)
-local ink = hex("#09071C")
 
 local function frame(parent: Instance, name: string, size: UDim2): Frame
 	local root = Instance.new("Frame")
@@ -21,30 +20,6 @@ local function frame(parent: Instance, name: string, size: UDim2): Frame
 	root.Parent = parent
 	return root
 end
-
-local function potion(size: number): Frame
-	local bottle = Instance.new("Frame")
-	bottle.Name = "Potion"
-	bottle.BackgroundTransparency = 1
-	bottle.Size = UDim2.fromOffset(size, size)
-	local function part(name: string, x: number, y: number, w: number, h: number, radius: number, color: string)
-		local piece = frame(bottle, name, UDim2.fromScale(w, h))
-		piece.Position = UDim2.fromScale(x, y)
-		piece.BackgroundColor3 = Color3.fromHex(color)
-		piece.BackgroundTransparency = 0
-		C.corner(piece, UDim.new(radius, 0))
-	end
-	part("Glass", .12, .23, .76, .76, .5, "#142143")
-	part("Neck", .30, .04, .40, .32, .2, "#142143")
-	part("Cork", .37, .03, .26, .15, .18, "#FFBE67")
-	part("Inner", .18, .29, .64, .64, .5, "#B1E9FF")
-	part("Rim", .31, .19, .38, .12, .4, "#EFFCFF")
-	part("Liquid", .22, .42, .56, .46, .5, "#DE286C")
-	part("Surface", .23, .42, .54, .19, .5, "#FF86BB")
-	part("Glint", .27, .38, .11, .17, .5, "#FFFFFF")
-	return bottle
-end
-
 
 Art.frame = frame
 
@@ -65,8 +40,7 @@ function Art.gloss(object: GuiObject, radius: number, strength: number)
 	local g = Art.fill(light, white, white, radius)
 	local point = NumberSequenceKeypoint.new
 	g.Transparency = NumberSequence.new({
-		point(0, 1-strength), point(.09, 1-strength*.5), point(.46, 1-strength*.32),
-		point(.47, 1), point(.9, 1), point(1, 1-strength*.4),
+		point(0, 1-strength), point(.45, 1-strength*.4), point(1, 1),
 	})
 end
 
@@ -84,29 +58,20 @@ function Art.sweep(object: GuiObject, radius: number): UIGradient
 	return g
 end
 
-function Art.spark(parent: GuiObject, x: number, y: number, size: number)
+function Art.spark(parent: GuiObject, x: number, y: number, size: number, eightPoint: boolean?)
 	local glint = frame(parent, "Spark", UDim2.fromOffset(size, size))
 	glint.AnchorPoint = Vector2.new(.5,.5)
 	glint.Position = UDim2.fromScale(x,y)
 	glint.ZIndex = 9
-	for _, angle in {0,90,45} do
-		local shape = frame(glint, "Flare", if angle == 45 then UDim2.fromScale(.31,.31) else UDim2.fromScale(.10,1))
-		shape.AnchorPoint = Vector2.new(.5,.5)
-		shape.Position = UDim2.fromScale(.5,.5)
-		shape.Rotation = angle
-		shape.BorderSizePixel = 0
-		shape.BackgroundTransparency = 0
-		shape.BackgroundColor3 = white
-		if angle ~= 45 then
-			local fade = Instance.new("UIGradient")
-			fade.Rotation = 90
-			fade.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(.4,0),
-				NumberSequenceKeypoint.new(.6,0), NumberSequenceKeypoint.new(1,1),
-			})
-			fade.Parent = shape
-		end
-	end
+	local image = Instance.new("ImageLabel")
+	image.Name = "StarImage"
+	image.BackgroundTransparency = 1
+	image.AnchorPoint = Vector2.new(.5, .5)
+	image.Position = if eightPoint then UDim2.fromScale(.5, .48) else UDim2.fromScale(.56, .40)
+	image.Size = if eightPoint then UDim2.fromScale(2.2, 1.75) else UDim2.fromScale(2, 2)
+	image.Image = if eightPoint then "rbxassetid://116422749840594" else "rbxassetid://130378599314196"
+	image.ScaleType = Enum.ScaleType.Fit
+	image.Parent = glint
 	return glint
 end
 
@@ -134,36 +99,6 @@ function Art.hover(surface: GuiObject, image: GuiObject, stroke: UIStroke, radiu
 		focus.SelectionGained:Connect(function() change(true) end)
 		focus.SelectionLost:Connect(function() change(false) end)
 	end
-end
-
-local function blueprint(size: number): Frame
-	local art = Instance.new("Frame")
-	art.Name = "Blueprint"
-	art.BackgroundTransparency = 1
-	art.Size = UDim2.fromOffset(size, size)
-	local paper = frame(art, "Plan", UDim2.fromScale(.71, .85))
-	paper.Position = UDim2.fromScale(.14, .08)
-	Art.fill(paper, hex("#17CCFF"), hex("#2026AD"), 5)
-	C.outline(paper, 3, ink)
-	for i = 1, 5 do
-		for _, vertical in { true, false } do
-			local line = frame(paper, "Grid", if vertical then UDim2.new(0, 1, 1, 0) else UDim2.new(1, 0, 0, 1))
-			line.Position = if vertical then UDim2.fromScale(i/6, 0) else UDim2.fromScale(0, i/6)
-			line.BackgroundTransparency = .7
-			line.BackgroundColor3 = white
-		end
-	end
-	local claw = Icons.make("claw", UDim2.fromScale(.86, .86))
-	claw.AnchorPoint = Vector2.new(.5, .5)
-	claw.Position = UDim2.fromScale(.5, .5)
-	claw.Parent = paper
-	for _, y in { .04, .84 } do
-		local roll = frame(art, "Roll", UDim2.fromScale(.87, .14))
-		roll.Position = UDim2.fromScale(.06, y)
-		Art.fill(roll, white, hex("#5AB1FF"), 12)
-		C.outline(roll, 2, ink)
-	end
-	return art
 end
 
 -- Reuse the meshes and pivot offsets from the plot. Future figures without
@@ -215,17 +150,64 @@ local function modelPreview(parent: GuiObject, figureId: string?, tint: Color3):
 	return true
 end
 
-function Art.icon(parent: GuiObject, key: string, size: number, x: number, y: number): GuiObject
-	local art = if key == "potion" then potion(size) elseif key == "plan" then blueprint(size)
-		else Icons.make(key, UDim2.fromOffset(size, size))
-	if key == "potion" or key == "plan" then
-		Instance.new("UIAspectRatioConstraint", art)
+-- Source canvas and visible bounds in pixels, measured before Roblox resizes the PNGs.
+local function iconArt(image: string, w: number, h: number, x: number, y: number, width: number, height: number)
+	return {
+		image = image,
+		aspect = width / height,
+		center = Vector2.new((x + width / 2) / w, (y + height / 2) / h),
+		size = UDim2.fromScale(w / width, h / height),
+	}
+end
+
+local shopIcons = {
+	Limited = iconArt("rbxassetid://97942105737640", 1029, 960, 250, 195, 674, 668),
+	Figures = iconArt("rbxassetid://83454194251134", 864, 1140, 240, 161, 398, 814),
+	Bundles = iconArt("rbxassetid://123307641048247", 1065, 928, 278, 244, 568, 537),
+	Passes = iconArt("rbxassetid://97795669729631", 1034, 960, 202, 228, 615, 481),
+	Tokens = iconArt(assert(Icons.get("token")), 256, 256, 70, 16, 115, 223),
+	Cash = iconArt(assert(Icons.get("cash")), 256, 256, 21, 52, 215, 152),
+	Blueprints = iconArt("rbxassetid://82690773319929", 1024, 1024, 108, 112, 808, 817),
+	Skip = iconArt("rbxassetid://125066972883340", 1024, 971, 106, 96, 861, 821),
+	Potions = iconArt("rbxassetid://78170715952074", 978, 1024, 110, 120, 754, 754),
+	Codes = iconArt("rbxassetid://71986411353430", 1141, 864, 141, 264, 773, 432),
+}
+
+-- Resolve the catalog's icon names here so tabs, pack contents and offers use the same art.
+local catalogIcons: { [string]: string } = {
+	calendar = "Limited", star = "Figures", gift = "Bundles", crown = "Passes",
+	token = "Tokens", cash = "Cash", plan = "Blueprints", rebirth = "Skip",
+	potion = "Potions", codes = "Codes",
+}
+
+function Art.shopIcon(parent: GuiObject, key: string, size: UDim2, position: UDim2): GuiObject
+	local spec = shopIcons[catalogIcons[key] or key]
+	if not spec then
+		local icon = Icons.make(key, size)
+		icon.AnchorPoint = Vector2.new(.5, .5)
+		icon.Position = position
+		icon.ZIndex = 3
+		icon.Parent = parent
+		return icon
 	end
-	art.AnchorPoint = Vector2.new(.5, .5)
-	art.Position = UDim2.fromScale(x, y)
-	art.ZIndex = 3
-	art.Parent = parent
-	return art
+	local badge = frame(parent, "Icon", size)
+	badge.AnchorPoint = Vector2.new(.5, .5)
+	badge.Position = position
+	badge.ZIndex = 3
+	local ratio = Instance.new("UIAspectRatioConstraint")
+	ratio.AspectRatio = spec.aspect
+	ratio.Parent = badge
+
+	-- Only transparent margins extend beyond the badge, so hover pivots around the artwork.
+	local drawing = Instance.new("ImageLabel")
+	drawing.Name = "Art"
+	drawing.BackgroundTransparency = 1
+	drawing.AnchorPoint = spec.center
+	drawing.Position = UDim2.fromScale(.5, .5)
+	drawing.Size = spec.size
+	drawing.Image = spec.image
+	drawing.Parent = badge
+	return badge
 end
 
 function Art.showcase(parent: Frame, key: string, tint: Color3, figureId: string?, copies: number)
@@ -241,17 +223,16 @@ function Art.showcase(parent: Frame, key: string, tint: Color3, figureId: string
 	if not ((figureId or key == "chest") and modelPreview(hero, figureId, tint)) then
 		for i = 1, copies do
 			local offset = i - (copies+1)/2
-			local object = Art.icon(hero, if key == "chest" then "gift" else key, 100,
-				.5 + offset * .23, if copies > 1 and offset ~= 0 then .46 else .5)
 			local fraction = if copies == 1 then .76 else .57
-			object.Size = UDim2.fromScale(fraction, fraction)
-			object.Rotation = if copies == 1 then -10 else offset * 19
+			local object = Art.shopIcon(hero, if key == "chest" then "gift" else key,
+				UDim2.fromScale(fraction, fraction), UDim2.fromScale(.5 + offset * .23, if offset ~= 0 then .46 else .5))
+			object.Rotation = offset * 19
 			object.ZIndex = if offset == 0 then 4 else 3
 		end
 	end
 	local star = Art.spark(stage, .17, .27, 32)
-	Art.spark(stage, .84, .64, 22)
-	return stage, hero, rays.spinner, star
+	local secondStar = Art.spark(stage, .84, .64, 22, true)
+	return stage, hero, rays.spinner, star, secondStar
 end
 
 return Art
