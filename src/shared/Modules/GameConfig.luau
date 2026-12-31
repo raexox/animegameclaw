@@ -296,9 +296,10 @@ function GameConfig.GetBonusTryAmount(data: { [string]: any }): number
 	return math.min(def.MaxLevel, GameConfig.GetUpgradeLevel(data, "BonusTryAmount")) * def.PerLevel
 end
 
-function GameConfig.GetIncomeMultiplier(data: { [string]: any }): number
+function GameConfig.GetIncomeMultiplier(data: { [string]: any }, offline: boolean?): number
 	local def = GameConfig.GetUpgrade("Income") :: UpgradeDef
-	return 1 + GameConfig.GetUpgradeLevel(data, "Income") * def.PerLevel
+	local potion = if not offline and (data.CashPotionSeconds or 0) > 0 then 2 else 1
+	return (1 + GameConfig.GetUpgradeLevel(data, "Income") * def.PerLevel) * potion
 end
 
 function GameConfig.GetFigureBaseIncome(baseIncome: number, variantMultiplier: number, level: number): number

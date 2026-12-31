@@ -35,6 +35,7 @@ export type MachineState = {
 }
 
 export type PendingRoll = {
+	Boosted: boolean?,
 	PoolId: MachineConfig.PoolId,
 	SubRosterId: string?,
 	VariantId: MachineConfig.VariantId,
@@ -49,6 +50,10 @@ export type PlayerData = {
 	TotalCashEarned: number,
 	TutorialGrabCompleted: boolean,
 	StackItems: boolean,
+	Blueprints: number,
+	BlueprintArmed: boolean,
+	CashPotionSeconds: number,
+	RedeemedCodes: { [string]: boolean },
 	Inventory: { [string]: InventoryItem },
 	PlacedFigures: { [string]: { [string]: string } },
 	PendingRoll: PendingRoll?,
@@ -126,6 +131,10 @@ local function createDefaultData(): PlayerData
 		TotalCashEarned = 0,
 		TutorialGrabCompleted = false,
 		StackItems = true,
+		Blueprints = 0,
+		BlueprintArmed = false,
+		CashPotionSeconds = 0,
+		RedeemedCodes = {},
 		Inventory = {},
 		PlacedFigures = {
 			["1"] = {},
@@ -246,6 +255,10 @@ end
 
 local function sanitizePlayerData(data: PlayerData)
 	if type(data.StackItems) ~= "boolean" then data.StackItems = true end
+	data.Blueprints = math.floor(sanitizeNumber(data.Blueprints, 0, 0))
+	data.BlueprintArmed = data.BlueprintArmed == true and data.Blueprints > 0
+	data.CashPotionSeconds = math.floor(sanitizeNumber(data.CashPotionSeconds, 0, 0))
+	if type(data.RedeemedCodes) ~= "table" then data.RedeemedCodes = {} end
 	data.Cash = sanitizeNumber(data.Cash, GameConfig.StartingCash, 0)
 	data.BankCash = sanitizeNumber(data.BankCash, 0, 0)
 	data.Tokens = math.floor(sanitizeNumber(data.Tokens, GameConfig.StartingTokens, 0))

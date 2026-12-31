@@ -63,6 +63,7 @@ local function applyState(data: { [string]: any }, incomePerSec: number?)
 		LastIncomePerSec = incomePerSec
 	end
 	HudController.UpdateState(data, LastIncomePerSec)
+	ShopController.UpdateState(data, LastIncomePerSec)
 	BackpackController.UpdateState(data)
 	FiguresController.UpdateState(data)
 	ClawController.UpdateState(data)

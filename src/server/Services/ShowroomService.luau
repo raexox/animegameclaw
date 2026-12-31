@@ -279,6 +279,30 @@ local function handlePlaceFigure(player: Player, floorRaw: any, caseRaw: any, in
 	}
 end
 
+local function waitingCrates(data: DataService.PlayerData): { DataService.InventoryItem }
+	local waiting = {}
+	for floor = 1, GameConfig.GetFloorCount(data) do
+		local placed = data.PlacedFigures[tostring(floor)]
+		if placed then
+			for slot = 1, GameConfig.GetPadsOnFloor(data, floor) do
+				local id = placed[tostring(slot)]
+				local item = id and data.Inventory[id]
+				if item and item.Unopened and item.FigureId then
+					table.insert(waiting, item)
+				end
+			end
+		end
+	end
+	return waiting
+end
+
+-- Batch with the rest of a shop reward. Existing delayed reveals check Unopened.
+function ShowroomService.FinishWaitingCrates(data: DataService.PlayerData)
+	for _, item in waitingCrates(data) do
+		finishOpening(data, item)
+	end
+end
+
 local function handleSkipAll(player: Player)
 	local data = DataService.GetData(player)
 	local plot = PlotService.GetPlayerPlot(player)
@@ -307,21 +331,7 @@ local function handleSkipAll(player: Player)
 		return { Ok = false, Error = "Move closer to your Skip All button." }
 	end
 
-	-- Only count occupied, unlocked slots. The normal reveal callbacks already
-	-- check Unopened, so they become no-ops after the single batch update.
-	local waiting = {}
-	for floor = 1, GameConfig.GetFloorCount(data) do
-		local placed = data.PlacedFigures[tostring(floor)]
-		if placed then
-			for slot = 1, GameConfig.GetPadsOnFloor(data, floor) do
-				local id = placed[tostring(slot)]
-				local item = id and data.Inventory[id]
-				if item and item.Unopened and item.FigureId then
-					table.insert(waiting, item)
-				end
-			end
-		end
-	end
+	local waiting = waitingCrates(data)
 	if #waiting == 0 then
 		return { Ok = false, Error = "No crates are waiting on your displays." }
 	end
@@ -555,8 +565,13 @@ function ShowroomService.Start()
 				local data = DataService.GetData(player)
 				if data then
 					local income = ShowroomService.ComputeIncomePerSec(data)
+					-- One dose lasts 300 online income ticks. Pause while offline.
+					local activePotion = data.CashPotionSeconds > 0
+					if activePotion then data.CashPotionSeconds -= 1 end
 					if income > 0 then
 						data.BankCash = (data.BankCash or 0) + income
+					end
+					if income > 0 or activePotion then
 						pushState(player, data)
 					end
 				end

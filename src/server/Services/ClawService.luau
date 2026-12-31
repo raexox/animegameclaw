@@ -10,6 +10,7 @@ local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local GameConfig = Shared.GameConfig
 local MachineConfig = Shared.MachineConfig
+local HologramOdds = require(ReplicatedStorage.Shared.Modules.HologramOdds)
 local Remotes = Shared.Remotes
 
 local Services = script.Parent
@@ -829,22 +830,6 @@ local function handleSellFigure(player: Player, instanceIdRaw: any)
 	}
 end
 
-local function weightedPick<T>(items: { T }, getWeight: (item: T) -> number): T
-	local total = 0
-	for _, item in items do
-		total += math.max(0, getWeight(item))
-	end
-	local roll = rng:NextNumber(0, total)
-	local sum = 0
-	for _, item in items do
-		sum += math.max(0, getWeight(item))
-		if roll <= sum then
-			return item
-		end
-	end
-	return items[#items]
-end
-
 local function isMasteryUnlocked(
 	data: DataService.PlayerData,
 	poolId: MachineConfig.PoolId,
@@ -945,25 +930,22 @@ local function handleRerollMachine(player: Player)
 		return { Ok = false, Error = "Data not loaded." }
 	end
 
-	-- Weighted roll over the rosters unlocked so far
-	local unlocked = table.move(MachineConfig.RosterProgression, 1, data.RosterLevel, 1, {})
-	local picked = weightedPick(unlocked, function(r)
-		return r.RollWeight
-	end)
-
-	-- Variant odds are independent of the player's unlocked rosters.
-	local variantId = weightedPick(MachineConfig.VariantOrder, function(id)
-		return MachineConfig.Variants[id].RollWeight
-	end)
+	local boosted = data.BlueprintArmed and data.Blueprints > 0
+	local picked, variantId = HologramOdds.Roll(data.RosterLevel, boosted, rng)
 
 	local constructCost = MachineConfig.GetConstructCost(picked.PoolId, picked.SubRosterId, variantId)
 	local displayName = MachineConfig.GetMachineDisplayName(picked.PoolId, picked.SubRosterId, variantId)
 	data.PendingRoll = {
+		Boosted = boosted,
 		PoolId = picked.PoolId,
 		SubRosterId = picked.SubRosterId,
 		VariantId = variantId,
 		ConstructCost = constructCost,
 	}
+	if boosted then
+		data.Blueprints -= 1
+		data.BlueprintArmed = false
+	end
 
 	ShowroomService.PushState(player, data)
 

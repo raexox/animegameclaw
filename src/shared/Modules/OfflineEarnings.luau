@@ -23,7 +23,7 @@ function Offline.Calculate(data: any, now: number): (number, number)
 			end
 		end
 	end
-	local rate = math.floor(total * GameConfig.GetIncomeMultiplier(data) + 0.5)
+	local rate = math.floor(total * GameConfig.GetIncomeMultiplier(data, true) + 0.5)
 	return math.max(0, rate * seconds), seconds
 end
 

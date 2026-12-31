@@ -12,6 +12,7 @@ local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
 local FigureConfig = Shared.FigureConfig
 local Format = Shared.Format
 local MachineConfig = Shared.MachineConfig
+local HologramOdds = require(ReplicatedStorage.Shared.Modules.HologramOdds)
 local Remotes = Shared.Remotes
 local UI = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI")
 local Theme = require(UI:WaitForChild("FwjelaaUITheme"))
@@ -168,6 +169,7 @@ function MachinesController.Refresh()
 		return
 	end
 	local title, stats, odds, build, list = view.Title, view.Stats, view.Odds, view.Build, view.Rosters
+	view.Reroll.setText(if data.BlueprintArmed then "ROLL 1,000×" else "REROLL")
 
 	-- Machine card: PendingRoll preview if present, otherwise the installed machine
 	local pending = data.PendingRoll
@@ -181,8 +183,11 @@ function MachinesController.Refresh()
 		local noun = if Shared.ArtConfig.GetRosterArt(subId) then "Crates" else "Capsules"
 
 		view.Variant.TextColor3 = variant.PrimaryColor
-		view.Variant.Text = ("Roll %g%%  •  1 guaranteed %s per load  •  %gx income"):format(
-			MachineConfig.GetVariantChance(variantId) * 100,
+		local boosted = type(pending) == "table" and pending.Boosted == true
+		local _, chances = HologramOdds.Get(data.RosterLevel, boosted)
+		view.Variant.Text = ("%s %g%%  •  1 guaranteed %s per load  •  %gx income"):format(
+			if boosted then "Boosted roll" else "Roll",
+			chances[variant.Order] * 100,
 			variant.DisplayName,
 			variant.IncomeMultiplier
 		)
