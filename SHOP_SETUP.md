@@ -44,7 +44,7 @@ For a figure, use a valid `FigureId` and `VariantId` in `Reward`. Optional `Star
 
 ## Before selling
 
-- Leave **Lucky Claw**, **Auto Drop** and **Instant Reroll** off sale. Lucky Claw needs a numerical disclosure for the grab mechanic. Auto Drop has no automation yet. Reroll already happens immediately.
+- Leave **Strong Claw**, **Auto Drop** and **Instant Reroll** off sale. Strong Claw halves slip chance, but its paid random outcome disclosures and eligibility checks need to be completed before selling it. Auto Drop has no automation yet. Reroll already happens immediately.
 - Before listing tokens, blueprints or packs containing either, review [paid random items](https://create.roblox.com/docs/production/monetization/paid-random-items), complete the experience questionnaire and test eligible and restricted accounts in Studio's Player Emulator. Check the odds before checkout and on refill. The game checks eligibility on the server and keeps earned currency usable separately. Keep external sales off for these listings.
 - Run [the shop checks](tools/check_shop.luau) in Studio's Edit command bar to test reward math and receipt retries with isolated tables. These checks do not validate live Marketplace checkout.
 

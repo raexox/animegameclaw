@@ -89,7 +89,7 @@ local function rewardStrip(card: Frame, rewards: {{string}})
 		C.Text("small",reward[2],{size=UDim2.new(1,-5,.23,0),position=UDim2.fromOffset(2,0),scaled=true,zIndex=4,parent=slot})
 		C.Text("small",reward[3],{size=UDim2.new(1,-5,.26,0),position=UDim2.new(0,2,.73,0),
 			color=tint,scaled=true,zIndex=4,parent=slot})
-		Art.hover(slot,icon,stroke,12)
+		Art.hover(slot,icon)
 	end
 	return strip
 end
@@ -115,7 +115,7 @@ function ShopView.build(name: string)
 	local outlines: { UIStroke } = {}
 	local cards: { [string]: { Frame } } = {}
 	local resizeCard: { [Frame]: (boolean) -> () } = {}
-	local effects: { [Frame]: { rays: Frame, star: Frame, secondStar: Frame, phase: number } } = {}
+	local effects: { [Frame]: { rays: Frame, phase: number } } = {}
 	-- One clock, only while the shop is visible. Off-screen cards stay still.
 	local running = false
 	local function animate()
@@ -130,13 +130,6 @@ function ShopView.build(name: string)
 					if top < body.AbsoluteSize.Y and top+card.AbsoluteSize.Y > 0 then
 						local phase = now + fx.phase
 						fx.rays.Rotation = if reduced then 0 else (phase * 8) % 360
-						local size = if reduced then 26 else 25 + 11*math.sin(phase*3)
-						fx.star.Size = UDim2.fromOffset(size,size)
-						fx.star.Rotation = if reduced then 0 else 12*math.cos(phase*3)
-						local secondPhase = phase * 2.1 + 2.4
-						local secondSize = if reduced then 22 else 21 + 9*math.sin(secondPhase)
-						fx.secondStar.Size = UDim2.fromOffset(secondSize, secondSize)
-						fx.secondStar.Rotation = if reduced then 0 else -12*math.cos(secondPhase)
 					end
 				end
 				task.wait(if reduced then .5 else 1/30)
@@ -205,17 +198,9 @@ function ShopView.build(name: string)
 		-- Reserve the bottom 26px for the caption at both tab heights.
 		local rest = UDim2.new(1, -12, 1, -32)
 		local badge = Art.shopIcon(tab, key, rest, UDim2.new(.5, 0, .5, -11))
-		local tilt = if key == "Codes" then -2 else -4
 		C.Text("small", title, { scaled = true, position = UDim2.new(0, 3, 1, -26),
 			size = UDim2.new(1, -6, 0, 23), zIndex=4,parent = tab })
-		local function pop(on: boolean)
-			if Theme.isReducedMotion() then return end
-			local size = if on then UDim2.new(1, -10, 1, -30) else rest
-			TweenService:Create(badge,TweenInfo.new(.22,Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-				{Rotation=if on then tilt else 0, Size=size}):Play()
-		end
-		tab.MouseEnter:Connect(function() pop(true) end)
-		tab.MouseLeave:Connect(function() pop(false) end)
+		Art.hover(tab, badge, tab, 1.04, 2)
 		tab.Activated:Connect(function()
 			C.playSound("click")
 			jump(i)
@@ -315,8 +300,8 @@ function ShopView.build(name: string)
 		borderGradient(border)
 		Art.gloss(card,20,.15)
 		local copies = if key == "Cash" or key == "Tokens" then math.min(#items,3) else 1
-		local stage, hero, rays, star, secondStar = Art.showcase(card,art,tint,figureId,copies)
-		effects[card] = { rays=rays, star=star, secondStar=secondStar, phase=#items*1.3 + holder.LayoutOrder }
+		local stage, hero, rays = Art.showcase(card,art,tint,figureId,copies)
+		effects[card] = { rays=rays, phase=#items*1.3 + holder.LayoutOrder }
 		local heading = C.Text(if grid then "number" else "display", title, {
 			name="Title",scaled=true,color=white,zIndex=4,parent=card,
 		})
@@ -339,7 +324,7 @@ function ShopView.build(name: string)
 		buy.setEnabled(false)
 		buy.setSwatch({top=tint:Lerp(white,.21), bottom=tint:Lerp(ink,.47),shade=tint:Lerp(ink,.69),text=white,textStroke=ink})
 		local info = if key=="Blueprints" then action("ⓘ  Odds", "Odds") else nil
-		Art.hover(card,hero,border,20,buy.hit)
+		Art.hover(card,hero,buy.hit)
 		resizeCard[card] = function(compact: boolean)
 			if grid then
 				stage.Size = UDim2.fromOffset(150,150)

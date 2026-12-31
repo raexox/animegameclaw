@@ -401,10 +401,6 @@ local function rollHiddenVoltage(player: Player, variantId: MachineConfig.Varian
 	local vMax = ClawCfg.VoltageMax
 	local peak = ClawCfg.VoltageRef + MachineConfig.Variants[variantId].VoltageBias
 
-	if MonetizationService.OwnsPass(player, "LuckyClaw") then
-		peak += ClawCfg.LuckyClawVoltageBonus
-	end
-
 	if (MissStreak[player] or 0) >= ClawCfg.PityMissThreshold then
 		peak += ClawCfg.PityVoltageBonus
 	end
@@ -574,8 +570,9 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 			voltage -= Shared.Crowding.Penalty(grabbedBox.Part, parts, plot.MachineCF, targetX, targetZ, ClawCfg.CrowdedDistance)
 		end
 		local forcedSlip = voltage < 1
-		local dropChance = if forcedSlip then 1 else computeVoltageDropChance(voltage, grabQuality)
-		if forcedSlip or rng:NextNumber(0, 1) < dropChance then
+		local baseChance = if forcedSlip then 1 else computeVoltageDropChance(voltage, grabQuality)
+		local dropChance = GameConfig.GetSlipChance(baseChance, MonetizationService.OwnsPass(player, "LuckyClaw"))
+		if rng:NextNumber(0, 1) < dropChance then
 			local maxDropWindow = returnDuration * (if forcedSlip then 1 else ClawCfg.DropWindowMultiplier)
 			local dropAtTime = rng:NextNumber(0.08, maxDropWindow)
 			-- If the random release time is after deposit, forget the drop attempt

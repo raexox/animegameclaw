@@ -44,60 +44,31 @@ function Art.gloss(object: GuiObject, radius: number, strength: number)
 	})
 end
 
-function Art.sweep(object: GuiObject, radius: number): UIGradient
-	local light = frame(object, "Sweep", UDim2.fromScale(1, 1))
-	light.ZIndex = 7
-	local g = Art.fill(light, white, white, radius)
-	g.Rotation = 23
-	g.Offset = Vector2.new(-1.4, 0)
-	local point = NumberSequenceKeypoint.new
-	g.Transparency = NumberSequence.new({
-		point(0, 1), point(.33, 1), point(.46, .84), point(.495, .62),
-		point(.53, .86), point(.63, 1), point(1, 1),
-	})
-	return g
-end
-
-function Art.spark(parent: GuiObject, x: number, y: number, size: number, eightPoint: boolean?)
-	local glint = frame(parent, "Spark", UDim2.fromOffset(size, size))
-	glint.AnchorPoint = Vector2.new(.5,.5)
-	glint.Position = UDim2.fromScale(x,y)
-	glint.ZIndex = 9
-	local image = Instance.new("ImageLabel")
-	image.Name = "StarImage"
-	image.BackgroundTransparency = 1
-	image.AnchorPoint = Vector2.new(.5, .5)
-	image.Position = if eightPoint then UDim2.fromScale(.5, .48) else UDim2.fromScale(.56, .40)
-	image.Size = if eightPoint then UDim2.fromScale(2.2, 1.75) else UDim2.fromScale(2, 2)
-	image.Image = if eightPoint then "rbxassetid://116422749840594" else "rbxassetid://130378599314196"
-	image.ScaleType = Enum.ScaleType.Fit
-	image.Parent = glint
-	return glint
-end
-
--- The thin highlight travels within the rounded surface. No moving mask or tiled texture.
-function Art.hover(surface: GuiObject, image: GuiObject, stroke: UIStroke, radius: number, focus: GuiButton?)
+-- Animate the artwork without moving its layout slot or changing the hit target.
+function Art.hover(surface: GuiObject, image: GuiObject, focus: GuiButton?, growth: number?, lift: number?)
 	local scale = Instance.new("UIScale")
 	scale.Parent = image
-	local sweep = Art.sweep(surface, radius)
-	local color, angle = stroke.Color, image.Rotation
-	local function change(on: boolean)
-		TweenService:Create(stroke, TweenInfo.new(.16), { Color = if on then white else color }):Play()
-		local bounce = on and not Theme.isReducedMotion()
-		local pop = TweenInfo.new(.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-		TweenService:Create(scale, pop, { Scale = if bounce then 1.1 else 1 }):Play()
-		TweenService:Create(image, pop, { Rotation = if bounce then angle + 7 else angle }):Play()
-		if bounce then
-			sweep.Offset = Vector2.new(-1.4, 0)
-			TweenService:Create(sweep, TweenInfo.new(.68, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Offset = Vector2.new(1.4, 0) }):Play()
-		end
+	local position = image.Position
+	local hovering, selected = false, false
+	local scaleTween: Tween? = nil
+	local positionTween: Tween? = nil
+	local function change()
+		if scaleTween then scaleTween:Cancel() end
+		if positionTween then positionTween:Cancel() end
+		local bounce = (hovering or selected) and not Theme.isReducedMotion()
+		local pop = TweenInfo.new(.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		scaleTween = TweenService:Create(scale, pop, { Scale = if bounce then growth or 1.10 else 1 })
+		positionTween = TweenService:Create(image, pop, {
+			Position = if bounce then position + UDim2.fromOffset(0, -(lift or 5)) else position,
+		})
+		scaleTween:Play()
+		positionTween:Play()
 	end
-	surface.MouseEnter:Connect(function() change(true) end)
-	surface.MouseLeave:Connect(function() change(false) end)
+	surface.MouseEnter:Connect(function() hovering = true change() end)
+	surface.MouseLeave:Connect(function() hovering = false change() end)
 	if focus then
-		focus.SelectionGained:Connect(function() change(true) end)
-		focus.SelectionLost:Connect(function() change(false) end)
+		focus.SelectionGained:Connect(function() selected = true change() end)
+		focus.SelectionLost:Connect(function() selected = false change() end)
 	end
 end
 
@@ -161,6 +132,7 @@ local function iconArt(image: string, w: number, h: number, x: number, y: number
 end
 
 local shopIcons = {
+	StrongClaw = iconArt("rbxassetid://81022263500798", 1024, 1024, 162, 54, 700, 919),
 	Limited = iconArt("rbxassetid://97942105737640", 1029, 960, 250, 195, 674, 668),
 	Figures = iconArt("rbxassetid://83454194251134", 864, 1140, 240, 161, 398, 814),
 	Bundles = iconArt("rbxassetid://123307641048247", 1065, 928, 278, 244, 568, 537),
@@ -230,9 +202,7 @@ function Art.showcase(parent: Frame, key: string, tint: Color3, figureId: string
 			object.ZIndex = if offset == 0 then 4 else 3
 		end
 	end
-	local star = Art.spark(stage, .17, .27, 32)
-	local secondStar = Art.spark(stage, .84, .64, 22, true)
-	return stage, hero, rays.spinner, star, secondStar
+	return stage, hero, rays.spinner
 end
 
 return Art

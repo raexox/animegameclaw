@@ -174,7 +174,7 @@ local GameConfig = {
 		ChuteBounceChance = 0.3,
 		PityMissThreshold = 3,
 		PityVoltageBonus = 4,
-		LuckyClawVoltageBonus = 3,
+		StrongClawSlipMultiplier = 0.5,
 		VoltageMin = 1,
 		VoltageMax = 20,
 		VoltageRef = 13, -- Most probable voltage (MVP baseline)
@@ -294,6 +294,10 @@ end
 function GameConfig.GetBonusTryAmount(data: { [string]: any }): number
 	local def = GameConfig.GetUpgrade("BonusTryAmount") :: UpgradeDef
 	return math.min(def.MaxLevel, GameConfig.GetUpgradeLevel(data, "BonusTryAmount")) * def.PerLevel
+end
+
+function GameConfig.GetSlipChance(baseChance: number, strongClaw: boolean): number
+	return math.clamp(baseChance, 0, 1) * (if strongClaw then GameConfig.Claw.StrongClawSlipMultiplier else 1)
 end
 
 function GameConfig.GetIncomeMultiplier(data: { [string]: any }, offline: boolean?): number

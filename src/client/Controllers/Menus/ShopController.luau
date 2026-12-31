@@ -16,7 +16,7 @@ local ShopController = {}
 local WINDOW = "Shop"
 local PASSES = {
 	{ Key = "DoubleCash", Name = "2x Cash", Description = "Double your figure income", Icon = "cash" },
-	{ Key = "LuckyClaw", Name = "Lucky Claw", Description = "Stronger claw grabs", Icon = "claw" },
+	{ Key = "LuckyClaw", Name = "Strong Claw", Description = "Permanently reduces your slip chance by 50%", Icon = "StrongClaw" },
 	{ Key = "AutoDrop", Name = "Auto Drop", Description = "The claw drops for you", Icon = "boost" },
 	{ Key = "InstantReroll", Name = "Instant Reroll", Description = "Skip the reroll wait", Icon = "rebirth" },
 }
