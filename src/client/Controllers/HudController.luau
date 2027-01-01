@@ -3,6 +3,8 @@
 -- Layout lives in Views/HudView.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("Shared"))
@@ -311,14 +313,34 @@ function HudController.Start()
 	view.Upgrades.button.setCallback(opens("Upgrades"))
 
 	-- Travel
-	view.Sell.setCallback(soon("The Seller"))
-	view.Plaza.setCallback(function()
-		Controller.closeAll()
-		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportPlaza)
-		if not ok then
-			HudController.ShowToast(res and res.Error or "Could not travel to the plaza.", Theme.Roles.danger.bottom)
+	ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
+		if player ~= Players.LocalPlayer or prompt.Name ~= "MarketPrompt" then return end
+		local menu = prompt:GetAttribute("Menu")
+		if menu == "Shop" or menu == "Figures" or menu == "Upgrades" then
+			Controller.open(menu)
 		end
 	end)
+	local function travel(destination: string?)
+		Controller.closeAll()
+		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportPlaza, destination)
+		if not ok then
+			HudController.ShowToast(res and res.Error or "Could not travel to the plaza.", Theme.Roles.danger.bottom)
+			return
+		end
+		-- Turn once on arrival so the counter prompt is in view even if the
+		-- player was looking back down the street. Keep their zoom level.
+		local camera = workspace.CurrentCamera
+		if camera and camera.CameraType == Enum.CameraType.Custom and typeof(res.Arrival) == "CFrame" then
+			local distance = (camera.CFrame.Position - camera.Focus.Position).Magnitude
+			local focus = res.Arrival * CFrame.new(0, 1.5, 0)
+			camera.CameraType = Enum.CameraType.Scriptable
+			camera.Focus = focus
+			camera.CFrame = focus * CFrame.Angles(math.rad(-16), 0, 0) * CFrame.new(0, 0, distance)
+			camera.CameraType = Enum.CameraType.Custom
+		end
+	end
+	view.Sell.setCallback(function() travel("Seller") end)
+	view.Plaza.setCallback(function() travel(nil) end)
 	view.Home.setCallback(function()
 		Controller.closeAll()
 		local ok, res = Remotes.Invoke(Remotes.FunctionNames.TeleportHome)

@@ -1473,6 +1473,9 @@ function PlotService.Start()
 
 	local plaza = Workspace:FindFirstChild("Plaza")
 	PlazaFolder = if plaza and plaza:IsA("Folder") then plaza else nil
+	if PlazaFolder then
+		Plaza.Start(PlazaFolder)
+	end
 	local plotsFolder = Workspace:FindFirstChild("Plots")
 	if not PlazaFolder or not (plotsFolder and plotsFolder:IsA("Folder")) then
 		warn("[PlotService] The map is missing from Workspace (Plaza / Plots). Rebuild it with PlotService.BuildMap.")

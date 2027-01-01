@@ -1,0 +1,78 @@
+--!strict
+local Kit = require(script.Parent.Kit)
+local C, block = Kit.C, Kit.block
+local cf, rot, v = CFrame.new, CFrame.Angles, Vector3.new
+local Transit = {}
+local HALF_WIDTH = 7
+local RADIUS = 32
+local STEPS = 6
+local QUARTER = math.pi/2
+
+-- The outer strips guide an idle rider back onto the circuit after a transfer
+-- or a bend. The flat middle has no lateral force. Markings never collide.
+local function belt(parent: Instance, frame: CFrame, length: number, speed: number, tint: Color3, curved: boolean?)
+	local extra = if curved then 2*HALF_WIDTH*math.tan(QUARTER/(2*STEPS)) else 0
+	local function strip(x: number, width: number, drift: number)
+		local surface = block(parent,"Belt",v(width,0.38,length+extra),frame*cf(x,0.56,0),C.Ink,"studchess",true)
+		surface.CustomPhysicalProperties = PhysicalProperties.new(1, 1.65, 0, 100, 100)
+		surface:SetAttribute("TravelSpeed",speed)
+		surface:SetAttribute("Drift",drift)
+	end
+	if parent.Name == "MarketCircuit" then
+		strip(0,6,0)
+		strip(-5,4,5)
+		strip(5,4,-5)
+	else
+		strip(0,2*HALF_WIDTH,0)
+	end
+	for _,s in {-1,1} do
+		local railLength = if curved then length - s*extra else length
+		block(parent,"Guide",v(0.48,0.08,railLength+0.1),frame*cf(s*(HALF_WIDTH-0.3),0.77,0),tint,"Glow")
+	end
+	local marks = math.max(1,math.round(length/11))
+	for i=1,marks do
+		local z = ((i-0.5)/marks-0.5)*length
+		for _,s in {-1,1} do
+			block(parent,"Chevron",v(4.7,0.07,1.1),frame*cf(s*1.9,0.8,z)*rot(0,-s*0.52,0),tint,"Glow")
+		end
+	end
+end
+
+function Transit.build(root: Instance)
+	local paths = Kit.group(root, "Conveyors")
+	local avenue = Kit.group(paths, "ArcadeStreet")
+	-- The northbound lane feeds directly onto the south edge of the circuit.
+	-- Leave the return lane a walk-on entrance so riders can stay on the loop.
+	belt(avenue,cf(-11,0,278.5),543,36,C.Cyan)
+	belt(avenue,cf(11,0,282)*rot(0,math.pi,0),536,36,C.Pink)
+	local ring = Kit.group(paths,"MarketCircuit")
+	-- Each quarter starts at the midpoint of a straight and turns to the right.
+	local step = QUARTER/STEPS
+	for i=0,3 do
+		local pivot = cf(0,0,-96)*rot(0,-i*QUARTER,0)
+		belt(ring,pivot*cf(0,0,96)*rot(0,QUARTER,0),128,28,C.Gold)
+		for j=1,STEPS do
+			local segment = pivot * cf(-64,0,64) * rot(0,-(j-0.5)*step,0)
+				* cf(0,0,RADIUS) * rot(0,QUARTER,0)
+			belt(ring,segment,2*RADIUS*math.tan(step/2),28,C.Gold,true)
+		end
+	end
+end
+
+-- Anchored belts keep their position. Velocity is set after the baked map
+-- enters Workspace so it also works after saving and reopening the place.
+function Transit.start(root: Instance)
+	local paths = root:FindFirstChild("Conveyors")
+	if not paths then return end
+	for _,part in paths:GetDescendants() do
+		if part:IsA("BasePart") then
+			local speed = part:GetAttribute("TravelSpeed")
+			if typeof(speed) == "number" then
+				local drift = part:GetAttribute("Drift") or 0
+				part.AssemblyLinearVelocity = part.CFrame.LookVector * speed + part.CFrame.RightVector * drift
+			end
+		end
+	end
+end
+
+return Transit

@@ -129,19 +129,27 @@ local function handleTeleportHome(player: Player)
 	return { Ok = true }
 end
 
-local function handleTeleportPlaza(player: Player, ...: any)
-	if select("#", ...) ~= 0 then
+local function handleTeleportPlaza(player: Player, destination: any, ...: any)
+	if select("#", ...) ~= 0 or (destination ~= nil and destination ~= "Seller") then
 		return { Ok = false, Error = "Invalid travel request." }
 	end
 	local plaza = PlotService.GetPlazaFolder()
 	local spawn = if plaza then plaza:FindFirstChildOfClass("SpawnLocation") else nil
+	local target: BasePart? = spawn
+	if destination == "Seller" then
+		local shops = plaza and plaza:FindFirstChild("Shops")
+		local seller = shops and shops:FindFirstChild("Seller")
+		local arrival = seller and seller:FindFirstChild("Arrival")
+		target = if arrival and arrival:IsA("BasePart") then arrival else nil
+	end
 	local char = player.Character
 	local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
-	if not spawn or not char or not humanoid or humanoid.Health <= 0 then
+	if not target or not char or not humanoid or humanoid.Health <= 0 then
 		return { Ok = false, Error = "Plaza travel is unavailable right now." }
 	end
-	char:PivotTo(spawn.CFrame * CFrame.new(0, 3.5, 0))
-	return { Ok = true }
+	local arrival = target.CFrame * CFrame.new(0, 3.5, 0)
+	char:PivotTo(arrival)
+	return { Ok = true, Arrival = arrival }
 end
 
 function ProgressionService.Start()
