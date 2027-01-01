@@ -24,24 +24,49 @@ local function lamp(parent: Instance, base: CFrame)
 	block(parent,"Cap",v(1.8,0.7,1.8),base*cf(0,11,0),C.Red,"stud")
 end
 
+-- These offsets follow the two illuminated path edges on each mirrored plot.
+local function plotPaths(parent: Instance)
+	local paths = Kit.group(parent, "PlotConnections")
+	for _, side in {-1, 1} do
+		for row = 0, 3 do
+			local center = 181 + row * 110
+			local offsets = if side == 1 then {-35.746, 40.986} else {-40.986, 35.746}
+			for _, offset in offsets do
+				local z = center + offset
+				block(paths, "PlotEntry", v(20.5, 0.14, 4.32), cf(side * 30.2, 0.61, z),
+					Color3.fromRGB(91, 93, 105), "stud")
+				for _, edge in {-1, 1} do
+					block(paths, "Wayline", v(20.5, 0.06, 0.16), cf(side * 30.2, 0.71, z + edge * 2.08),
+						Color3.fromRGB(255, 176, 0), "Glow")
+				end
+			end
+		end
+	end
+end
+
+function Plaza.RefreshPlotPaths(root: Instance)
+	local street = root:FindFirstChild("ArcadeStreet")
+	assert(street, "ArcadeStreet is missing")
+	for _, child in street:GetChildren() do
+		if child.Name == "PlotEntry" or child.Name == "Wayline" or child.Name == "PlotConnections" then
+			child:Destroy()
+		end
+	end
+	plotPaths(street)
+end
+
 local function avenue(root: Instance)
 	local street = Kit.group(root,"ArcadeStreet")
 	block(street,"Avenue",v(80,0.48,552),cf(0,0.24,298),C.Lilac,"studchessbigger",true)
 	for _,s in {-1,1} do
 		block(street,"Sidewalk",v(20,0.08,540),cf(s*29,0.5,304),C.Paver,"stud")
 		block(street,"Inlay",v(0.5,0.12,540),cf(s*20,0.51,304),C.Slate,"stud")
-		block(street,"Trim",v(0.44,0.12,540),cf(s*38,0.51,304),C.Gold,"stud")
+		block(street,"Trim",v(0.44,0.12,540),cf(s*38,0.51,304),C.Slate,"stud")
 		for i=0,4 do
 			local z = 126+i*110
 			local at = cf(s*29,0.54,z)
 			Gardens.bed(street,at,1.08)
 			for _,dz in {-10,10} do lamp(street,at*cf(0,0,dz)) end
-			if i<4 then
-				for _,dz in {20,94} do
-					block(street,"PlotEntry",v(19,0.09,7),cf(s*29.5,0.56,z+dz),C.Slate,"studchess")
-					block(street,"Wayline",v(19,0.06,0.34),cf(s*29.5,0.63,z+dz),C.Gold,"Glow")
-				end
-			end
 		end
 		for z=175,535,110 do
 			local sign = cf(0,0.5,z) * rot(0,if s==1 then math.pi else 0,0)
@@ -49,10 +74,12 @@ local function avenue(root: Instance)
 			Kit.sign(street,sign*cf(0,8,-0.5),7.5,2.5,if s==1 then "MARKET" else "PLOTS",if s==1 then C.Cyan else C.Pink)
 		end
 	end
+	plotPaths(street)
 end
 
-local function court(root: Instance)
+function Plaza.court(root: Instance)
 	local square = Kit.group(root,"MarketPaths")
+	Gardens.place(square,"Flower Bush Plants incased",cf(0,0.48,-248),3.2)
 	block(square,"MainCourt",v(328,0.48,274),cf(0,0.24,-115),C.Lilac,"studchessbigger",true)
 	block(square,"Center",v(174,0.06,174),cf(0,0.5,-96),C.Paver,"stud",false)
 	for i=0,3 do
@@ -63,16 +90,7 @@ local function court(root: Instance)
 			lamp(square,axis*cf(s*16,0.53,70))
 		end
 		local garden = axis*cf(47,0.53,47)
-		block(square,"GardenWall",v(49,1.25,49),garden*cf(0,0.62,0),C.Slate,"stud",true)
-		block(square,"Pond",v(46,0.45,46),garden*cf(0,1.28,0),C.Water,"studchessbigger",true)
-		block(square,"Island",v(28,1.6,28),garden*cf(1,1.6,1)*rot(0,0.32,0),C.Moss,"studchessbigger",true)
-		Gardens.sakura(square,garden*cf(1,2.4,1),1.54)
-		for j=0,3 do
-			local edge = garden*rot(0,j*math.pi/2,0)
-			block(square,"LilyPad",v(4,0.24,4),edge*cf(5,1.6,19)*rot(0,0.37,0),C.Leaf,"stud")
-			block(square,"Lily",v(2,0.75,2),edge*cf(5,2,19),C.Blossom,"stud")
-			block(square,"Stone",v(6,3,5),edge*cf(-15,1.7,16)*rot(0,0.3,0.22),C.Slate,"stud")
-		end
+		Gardens.pond(square,garden)
 		Gardens.prop(square,"Bench",garden*cf(0,0,29)*rot(0,math.pi,0),1.5)
 		Gardens.prop(square,"Bench",garden*cf(29,0,0)*rot(0,-math.pi/2,0),1.5)
 	end
@@ -89,12 +107,15 @@ local function court(root: Instance)
 		for j=1,5 do
 			local base = cf(s*(44+24*j),0,if j%2==0 then 57 else 86)
 			Gardens.sakura(square,base*rot(0,j,0),1.2+j*0.15)
-			Gardens.prop(square,"FlowerBed",base*cf(0,0,7),1.1)
+			Gardens.place(square,"White Flower Bush",base*cf(0,-0.2,7),4.5)
+			Gardens.place(square,"Fern",base*cf(4,-0.1,6),3)
 		end
 		for z=-330,-260,14 do
 			block(square,"SteppingStone",v(11,0.54,10),cf(s*(39+math.sin(z)*3),0.12,z),C.Lilac,"studchessbigger",true)
 		end
-		for z=-320,-256,32 do lamp(square,cf(s*51,0,z)) end
+		for z=-320,-256,32 do
+			Gardens.place(square,"Japanese Sakura Stone Toro Lantern",cf(s*51,-0.1,z),7)
+		end
 	end
 end
 
@@ -103,7 +124,7 @@ function Plaza.Build(_gameName: string?): Folder
 	root.Name = "Plaza"
 	Gardens.valley(root)
 	avenue(root)
-	court(root)
+	Plaza.court(root)
 	Festival.build(root)
 	Transit.build(root)
 	local spawn = Instance.new("SpawnLocation")
@@ -118,6 +139,7 @@ function Plaza.Build(_gameName: string?): Folder
 	spawn.CanQuery = false
 	spawn.Parent = root
 	-- Swap only after all builders finish successfully.
+	Gardens.prepareDeck()
 	local old = workspace:FindFirstChild("Plaza")
 	if old then old:Destroy() end
 	root.Parent = workspace

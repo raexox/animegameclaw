@@ -1,10 +1,10 @@
 --!strict
 local Kit = require(script.Parent.Kit)
+local Circuit = require(game:GetService("ReplicatedStorage").Shared.Modules.MarketCircuit)
 local C, block = Kit.C, Kit.block
 local cf, rot, v = CFrame.new, CFrame.Angles, Vector3.new
 local Transit = {}
 local HALF_WIDTH = 7
-local RADIUS = 32
 local STEPS = 6
 local QUARTER = math.pi/2
 
@@ -46,15 +46,13 @@ function Transit.build(root: Instance)
 	belt(avenue,cf(-11,0,278.5),543,36,C.Cyan)
 	belt(avenue,cf(11,0,282)*rot(0,math.pi,0),536,36,C.Pink)
 	local ring = Kit.group(paths,"MarketCircuit")
-	-- Each quarter starts at the midpoint of a straight and turns to the right.
-	local step = QUARTER/STEPS
+	local segmentLength = 2 * Circuit.Radius * math.tan(QUARTER / (2 * STEPS))
 	for i=0,3 do
-		local pivot = cf(0,0,-96)*rot(0,-i*QUARTER,0)
-		belt(ring,pivot*cf(0,0,96)*rot(0,QUARTER,0),128,28,C.Gold)
+		local start = i * Circuit.Side
+		belt(ring, Circuit.frame(start + Circuit.Straight / 2), Circuit.Straight, 28, C.Gold)
 		for j=1,STEPS do
-			local segment = pivot * cf(-64,0,64) * rot(0,-(j-0.5)*step,0)
-				* cf(0,0,RADIUS) * rot(0,QUARTER,0)
-			belt(ring,segment,2*RADIUS*math.tan(step/2),28,C.Gold,true)
+			local midpoint = start + Circuit.Straight + (j - 0.5) * Circuit.Arc / STEPS
+			belt(ring, Circuit.frame(midpoint), segmentLength, 28, C.Gold, true)
 		end
 	end
 end

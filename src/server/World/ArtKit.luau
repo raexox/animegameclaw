@@ -143,9 +143,17 @@ function ArtKit.Load()
 			old:Destroy()
 		end
 	end
-	for _, name in { "PirateCrateBody", "PirateChestBaseBody", "PirateChestLidBody" } do
-		if Templates[name] then
-			Templates[name].TextureID = "rbxassetid://94847131987472"
+	-- Only the original UV layout uses the old sheet. Keep the embedded
+	-- material on replacements, including the two pieces used for opening.
+	local legacyCrateMeshes = {
+		PirateCrateBody = "rbxassetid://83159826181365",
+		PirateChestBaseBody = "rbxassetid://127339992991075",
+		PirateChestLidBody = "rbxassetid://137706345126705",
+	}
+	for name, meshId in legacyCrateMeshes do
+		local template = Templates[name]
+		if template and template.MeshId == meshId then
+			template.TextureID = "rbxassetid://94847131987472"
 		end
 	end
 	folder.Parent = ReplicatedStorage

@@ -43,19 +43,19 @@ ArtConfig.Assets = {
 		},
 	},
 	{
-		Name = "CA_PirateCrateBody",
-		AssetId = 84761928848268,
+		Name = "CA_PirateCrateHD",
+		AssetId = 106253806094499,
 		Centres = {
 			PirateCrateBody = { 0.0, -0.0204, -0.0724 },
+			PirateChestBaseBody = { 0, 0, -0.265 },
+			PirateChestLidBody = { 0, -0.0204, 0.2803 },
 		},
 	},
 	{
 		Name = "CA_PirateChestReveal",
 		AssetId = 72767324560617,
 		Centres = {
-			PirateChestBaseBody = { 0, 0, -0.265 },
 			PirateChestBaseTrim = { 0, 0, -0.266 },
-			PirateChestLidBody = { 0, -0.0204, 0.2803 },
 			PirateChestLidTrim = { 0, 0, 0.398 },
 		},
 	},

@@ -3,9 +3,8 @@ local Kit = require(script.Parent.Kit)
 local C, block = Kit.C, Kit.block
 local cf, rot, v, rgb = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local Gardens = {}
+local grass = rgb(69,161,84)
 
--- Reuse the place's single-mesh trees in the distance. Hero trees have studded
--- layered crowns and forked trunks, with collisions only on the main trunk.
 function Gardens.prop(parent: Instance, name: string, pivot: CFrame, scale: number)
 	local kit = game.ReplicatedStorage:FindFirstChild("ArtKit")
 	local source = kit and kit:FindFirstChild("Pz_" .. name, true)
@@ -21,82 +20,150 @@ function Gardens.prop(parent: Instance, name: string, pivot: CFrame, scale: numb
 	mesh.Parent = parent
 end
 
+-- Keep the artist's orientation even for individual MeshParts with rotated pivots.
+function Gardens.place(parent: Instance, name: string, base: CFrame, height: number, petals: boolean?): Model
+	local library = workspace:FindFirstChild("mesh_grab")
+	local source = library and library:FindFirstChild(name)
+	assert(source and not name:lower():match("_reference$"), "Missing scenery source: " .. name)
+	local m = Instance.new("Model")
+	m.Name = if name == "MeshPart" then "Pebbles" else name
+	source:Clone().Parent = m
+	for _, p in m:GetDescendants() do
+		if p:IsA("LuaSourceContainer") or p:IsA("JointInstance") or p:IsA("WeldConstraint") then
+			p:Destroy()
+		elseif p:IsA("BasePart") then
+			p.Anchored = true
+			p.CanCollide = name == "bigrock" or name == "medium rock"
+			p.CanTouch = false
+			p.CanQuery = p.CanCollide
+			if name == "Cherry Blossom M" and p.Name == "flower particles" and not petals then
+				p:Destroy()
+			end
+		elseif p:IsA("ParticleEmitter") and petals then
+			p.Rate = 1
+		end
+	end
+	m.WorldPivot = CFrame.identity
+	local bounds, size = m:GetBoundingBox()
+	m.WorldPivot = cf(bounds.Position - v(0,size.Y/2,0))
+	m:ScaleTo(height / size.Y)
+	m:PivotTo(base)
+	m.Parent = parent
+	return m
+end
+
+local place = Gardens.place
 function Gardens.sakura(parent: Instance, base: CFrame, scale: number)
-	local m = Kit.model(parent, "FloweringCherry")
-	local function piece(name: string, size: Vector3, frame: CFrame, color: Color3, solid: boolean?)
-		block(m, name, size * scale, base * cf(frame.Position * scale) * frame.Rotation, color, "studchessbigger", solid)
-	end
-	piece("Trunk", v(2.4, 9, 2.6), cf(0, 4.2, 0) * rot(0, 0, 0.09), C.Wood, true)
-	for i = 0, 4 do
-		local turn = rot(0, i * 2.4, 0)
-		local rise = i % 3
-		piece("Fork", v(1.4, 8, 1.4), turn * cf(2.2, 8 + rise, 0) * rot(0, 0, -0.82), C.Wood)
-		local top = turn * cf(5, 11.4 + rise, 0) * rot(0, 0.24, 0.07)
-		piece("Petals", v(8, 3.8, 7), top, if i%2 == 0 then C.Pink else rgb(239, 108, 163))
-		piece("Blossoms", v(7, 2.8, 6), top * cf(-0.4, 2.2, 0.3), C.Blossom)
-	end
-	piece("Crown", v(11, 4, 10), cf(0, 15, 0), C.Blossom)
-	piece("Crown", v(8, 2.6, 7), cf(-0.8, 17, 0) * rot(0, 0.42, 0), rgb(255, 203, 217))
+	place(parent,"Cherry Blossom M",base * rot(0,base.X*0.7+base.Z,0),21*scale,scale==1.54)
 end
 
 function Gardens.bed(parent: Instance, base: CFrame, scale: number)
 	local m = Kit.model(parent, "SakuraPlanter")
 	block(m, "Stone", v(14, 1.5, 14), base * cf(0, 0.75, 0), C.Slate, "stud", true)
 	block(m, "Lip", v(14.4, 0.4, 14.4), base * cf(0, 1.55, 0), C.Pearl, "stud")
-	block(m, "Lawn", v(13, 0.8, 13), base * cf(0, 1.9, 0), C.Leaf, "studchessbigger", true)
-	Gardens.sakura(m, base * cf(0, 2.2, 0), scale)
+	block(m, "Lawn", v(13, 0.8, 13), base * cf(0, 1.9, 0), grass, "studchessbigger", true)
+	Gardens.sakura(m,base*cf(0,2.2,0),scale)
 	for i=0,3 do
-		local edge = base * rot(0, i * math.pi/2, 0)
-		block(m, "Hedge", v(5, 2, 4), edge * cf(-3.7, 2.7, 3.7), C.Moss, "stud")
-		block(m, "Azalea", v(3.4, 1, 2.6), edge * cf(-4.2, 3.8, 4), if i%2==0 then C.Pink else C.Pearl, "stud")
+		local corner = base * rot(0,i*math.pi/2,0) * cf(-4,2.24,4)
+		place(m,if i%2==0 then "White Flower Bush" else "Fern",corner,if i%2==0 then 3.4 else 2)
+		place(m,"Flower",corner*cf(2,0,0),1.5)
 	end
 end
 
-local function cedar(parent: Instance, base: CFrame, size: number)
-	block(parent, "Cedar", v(2, 9, 2)*size, base * cf(0, 4*size, 0), C.Wood, "studchessbigger")
-	for i=1,3 do
-		local w = 15 - 3*i
-		block(parent, "Needles", v(w, 6, w)*size, base * cf(0,(4*i+5)*size,0) * rot(0,i*0.35,0),
-			C.Moss:Lerp(C.Leaf, (i-1)*0.37), "studchessfloor")
+local function lilies(m: Instance, at: CFrame)
+	place(m,"Lilypad",at,0.12)
+	place(m,"Lilypad",at*cf(3,0,-2)*rot(0,2,0),0.08)
+	place(m,"pond flowers",at*cf(1,-2,0),3.6)
+end
+
+function Gardens.pond(parent: Instance, garden: CFrame)
+	local m = Kit.model(parent,"MirrorGarden")
+	block(m,"GardenWall",v(49,1.25,49),garden*cf(0,0.62,0),C.Slate,"stud",true)
+	block(m,"Foam",v(46,0.24,46),garden*cf(0,1.33,0),rgb(197,249,255))
+	block(m,"Pond",v(45,0.26,45),garden*cf(0,1.36,0),rgb(43,209,227),"studchessbigger")
+	block(m,"Island",v(25,1.6,25),garden*cf(1,1.6,1)*rot(0,0.32,0),grass,"studchessbigger",true)
+	Gardens.sakura(m,garden*cf(1,2.4,1),1.54)
+	place(m,"Japanese Sakura Stone Toro Lantern",garden*cf(-8,2.4,7),6)
+	for j=0,3 do
+		local edge = garden*rot(0,j*math.pi/2,0)
+		lilies(m,edge*cf(4,1.5,19))
+		place(m,"White Flower Bush",edge*cf(5,2.2,7),4)
+		place(m,"Fern",edge*cf(1,2.3,10),2.5)
 	end
 end
 
--- Local -Z faces down into the valley. Barriers overlap behind the first ledge,
--- independent of the random silhouettes or the gaps between individual summits.
+-- Local -Z faces into the valley. The rock silhouettes are decorative,
+-- independent of the four overlapping perimeter walls.
 local function ridge(parent: Instance, base: CFrame, length: number, rng: Random)
 	local wall = block(parent, "MountainBoundary", v(length+12, 800, 5), base * cf(0, 390, 0), C.Ink, nil, true)
 	wall.Transparency = 1
 	wall.CastShadow = false
+	local source = workspace.mesh_grab.bigrock :: MeshPart
+	local detail = Random.new(7821 + base.X*2 + base.Z)
+	local function roll(low: number, high: number): number
+		return detail:NextNumber(low,high)
+	end
+	local function crag(name: string, at: CFrame, width: number, height: number, depth: number, tint: Color3)
+		local p = source:Clone()
+		p.Name = name
+		p.Size = v(width,height,depth)
+		p.CFrame = at * cf(0,height/2,0)
+		p.Color = tint
+		p.Anchored = true
+		p.CanCollide = name == "Outcrop" or name == "Talus"
+		p.CanTouch = false
+		p.CanQuery = p.CanCollide
+		p.Parent = parent
+	end
 	local count = math.ceil(length/62)
 	for i=0,count do
 		local x = (i/count-0.5)*length
-		local peak = base * cf(x, 0, rng:NextNumber(65, 92)) * rot(0, rng:NextNumber(-0.5,0.5), 0)
-		local h = rng:NextNumber(104, 226)
-		local rock = rgb(89, 99, 145):Lerp(rgb(143, 139, 174), rng:NextNumber())
-		-- Intersect tilted slabs at the summit for a faceted, asymmetric silhouette.
-		block(parent,"Ridge",v(135,95,104),peak*cf(0,35,0),rock,"studchessfloor")
-		for facet=0,2 do
-			local tip = peak * cf(facet*12, h*(1-facet*0.16), -facet*17)
-				* rot(0, facet*0.72, 0.61 + 0.16*math.sin(i+facet))
-			local width = h*0.64
-			block(parent,"Granite",v(width,width,58),tip * cf(-width/2,-width/2,0),
-				rock:Lerp(C.Slate,facet*0.16),"studchessfloor")
-			if facet==0 and h>165 then
-				block(parent,"Snow",v(32,32,59),tip * cf(-15,-15,0), C.Pearl,"studchessfloor")
-			end
+		local peak = base * cf(x, 0, rng:NextNumber(65,92)) * rot(0,rng:NextNumber(-0.5,0.5),0)
+		local h = rng:NextNumber(104,226)
+		local rock = rgb(91,101,137):Lerp(rgb(136,143,174),rng:NextNumber())
+		local crest = peak*cf(0,-14,32)*rot(0,roll(-2,2),roll(-0.12,0.12))
+		local width,depth = roll(138,202),roll(122,164)
+		local height = h+25
+		crag("Summit",crest,width,height,depth,rock)
+		-- A compressed copy intersects the peak only above the snow line.
+		if h>158 then
+			crag("Snow",crest*cf(0,height*0.39,0),width*0.88,height*0.64,depth*0.88,rgb(224,233,250))
 		end
-		local ledge = base * cf(x,0,-6) * rot(0,rng:NextNumber(-0.3,0.3),0)
+		block(parent,"Ridge",v(135,92,90),peak*cf(0,31,2),rock,"studchessfloor")
+		for j=-1,1 do
+			local spur = base*cf(x+j*24,-10,roll(10,36))*rot(0,roll(-3,3),roll(-0.14,0.14))
+			crag("Buttress",spur,roll(48,100),h*roll(0.49,0.86),roll(43,73),rock:Lerp(C.Slate,roll(0.04,0.48)))
+		end
+		local ledge = base*cf(x,0,-6)*rot(0,rng:NextNumber(-0.3,0.3),0)
 		local rise = rng:NextNumber(30,70)
 		for t=0,1 do
 			local y = rise/(1+2*t)
 			local lip = ledge * cf(0,0,-33*t)
-			block(parent, "Escarpment", v(85, y+5, 56), lip * cf(0,y/2-2.5,0), rgb(88, 94, 120), "studchessfloor", true)
-			block(parent, "Moss", v(87,3,58), lip * cf(0,y,0), C.Moss:Lerp(C.Leaf, rng:NextNumber()), "studchessfloor", true)
-			cedar(parent, lip * cf(-19, y+1, -9), rng:NextNumber(0.85,2))
-			Gardens.prop(parent, "SakuraB", lip * cf(11, y+1, -7), rng:NextNumber(1,2.35))
+			local stone = rgb(85,95,119):Lerp(rock,roll(0.15,0.68))
+			block(parent,"Escarpment",v(85,y+5,56),lip*cf(0,y/2-2.5,0),stone,"studchessfloor",true)
+			block(parent,"Moss",v(87,3,58),lip*cf(0,y,0),C.Moss:Lerp(C.Leaf,rng:NextNumber()),"studchessfloor",true)
+			-- Irregular buttresses soften the long straight edges of the walkable terraces.
+			for side=-1,1 do
+				local edge = lip*cf(side*22+roll(-6,6),-4,roll(-32,-28))*rot(0,roll(-3,3),0)
+				crag("Outcrop",edge,roll(33,49),y*roll(1.02,1.36)+6,roll(18,29),stone:Lerp(rgb(158,162,170),roll(0.1,0.75)))
+			end
+			place(parent,"Realistic Tree",lip*cf(-19,y+0.8,-9),rng:NextNumber(21,45))
+			if (i+t)%3==0 then
+				Gardens.sakura(parent,lip*cf(11,y+1,-7),rng:NextNumber(1,1.8))
+			elseif detail:NextNumber()<0.55 then
+				place(parent,"Realistic Tree",lip*cf(roll(-7,13),y+0.8,-12),roll(13,24))
+			end
+			local fringe = lip*cf(roll(-15,15),y+1.1,-26)
+			place(parent,"Fern",fringe*rot(0,i,0),roll(4,7))
+			if t==1 then
+				local foot = lip*cf(roll(-18,18),-1,-34)*rot(0,roll(-3,3),0)
+				crag("Talus",foot,roll(21,32),roll(8,16),roll(16,25),rgb(139,145,158))
+				place(parent,"Fern",foot*cf(6,0.8,6),roll(3,6))
+				if i%2==0 then place(parent,"White Flower Bush",foot*cf(-8,0.8,5),5) end
+			end
 		end
-		if i%3==0 then
-			Gardens.prop(parent, "Cloud", base * cf(x, h*0.64, -45), rng:NextNumber(1.3,2.6))
+		if i%2==0 then
+			place(parent,"bigrock",ledge*cf(0,-12,-49),rng:NextNumber(40,72))
 		end
 	end
 end
@@ -105,82 +172,360 @@ local function bridge(parent: Instance, base: CFrame)
 	local m = Kit.model(parent,"MoonBridge")
 	for i=-5,5 do
 		local frame = base * cf(i*6, 6-0.21*i*i, 0) * rot(0,0,math.atan(-0.07*i))
-		block(m,"Planks",v(6.5,1,13),frame,C.Red,"stud",true)
+		-- Recess alternate edges so adjacent spans never share a side plane.
+		local recess = (i%2)*0.125
+		block(m,"Planks",v(6.5,1,13-recess),frame,C.Red,"stud",true)
 		for _,s in {-1,1} do
-			block(m,"Handrail",v(6.6,0.6,0.7),frame * cf(0,3.8,s*6),C.Red,"stud",true)
-			block(m,"Post",v(0.7,4.8,0.7),frame * cf(0,1.8,s*6),C.Wood,"stud",true)
+			block(m,"Handrail",v(6.6,0.6,0.75-recess),frame * cf(0,3.8,s*6),C.Red,"stud",true)
+			block(m,"Post",v(0.875,4.8,0.925),frame * cf(0,1.8,s*6),C.Wood,"stud",true)
 			block(m,"Finial",v(1,0.65,1),frame * cf(0,4.4,s*6),C.Gold)
 		end
 	end
 end
 
-local function falls(parent: Instance, base: CFrame, rng: Random)
-	local m = Kit.model(parent,"JadeFalls")
-	for i=-3,3 do
-		local h = if i==0 then 72 else rng:NextNumber(36,92)
-		local summit = base * cf(i*22,0,math.abs(i)*5)
-		block(m,"Outcrop",v(28,h+3,44),summit * cf(0,h/2-1.5,0),C.Slate,"studchessfloor",true)
-		block(m,"Grass",v(29,2,45),summit * cf(0,h,0),C.Leaf,"studchessfloor",true)
-		if i~=0 then Gardens.prop(m,"Sakura",summit * cf(0,h+1,-6),1.55) end
-	end
-	for i=-3,3 do
-		block(m,"Cascade",v(3.5,74,5),base * cf(i*3.4,36,-23+math.abs(i)*0.22),
-			if i%2==0 then rgb(127,225,252) else C.Water,"studchessbigger")
-	end
-	for i=0,5 do
-		local pool = base * cf(4*math.sin(i),0,-40-i*22)
-		local width = 94 - 10*i
-		block(m,"Pool",v(width,0.45,34),pool * cf(0,0.05+i*0.018,0),C.Water,"studchessfloor",true)
-		for _,s in {-1,1} do
-			local edge = pool * cf(s*width/2,0,0)
-			block(m,"RiverRock",v(10,7,15),edge * rot(0,i,0.26),C.Slate,"studchessbigger",true)
-			block(m,"Ripples",v(rng:NextNumber(4,14),0.08,0.65),pool * cf(s*width/4,0.4,rng:NextNumber(-12,12)),C.Pearl)
+local widths = {105,92,74,58,49,44,43}
+local function poolCenter(i: number): Vector3
+	return v(5*math.sin(i*1.3),0,-434+i*18)
+end
+
+function Gardens.shore(parent: Instance)
+	local bank = Kit.model(parent,"Shoreline")
+	local rng = Random.new(9146)
+	local points: {Vector3} = {}
+	local rim: {Vector3} = {}
+	-- Keep only the outer arcs of the overlapping pools, skipping the cliff.
+	for k,width in widths do
+		local center = poolCenter(k-1)
+		local steps = math.ceil(math.pi*width)
+		for j=0,steps-1 do
+			local angle = j*2*math.pi/steps
+			local p = center + v(math.cos(angle),0,math.sin(angle))*width/2
+			if p.Z < -436 then continue end
+			local covered = false
+			for other,d in widths do
+				if other~=k and (poolCenter(other-1)-p).Magnitude < d/2 then
+					covered = true
+					break
+				end
+			end
+			if covered then continue end
+			table.insert(rim,p)
+			for _,previous in points do
+				if (previous-p).Magnitude < 6 then
+					covered = true
+					break
+				end
+			end
+			if covered then continue end
+			table.insert(points,p)
+			local underBridge = math.abs(p.Z+352)<11
+			local h = if underBridge then 2.9 else rng:NextNumber(3.2,4.8)
+			local depth = if underBridge then 2.05 else h*rng:NextNumber(0.36,0.56)
+			if math.abs(p.Z+378)<9 then h,depth = 2.7,2.55 end
+			local extension = math.max(0,2.55-depth)
+			h += extension
+			depth += extension
+			place(bank,"medium rock",cf(p-v(0,depth,0))*rot(0,rng:NextNumber(0,2*math.pi),0),h)
 		end
 	end
-	for i=-5,5 do
-		block(m,"Mist",v(6, rng:NextNumber(2,8),7),base * cf(3*i,1,-28+rng:NextNumber(-4,1)) * rot(0,i,0.38),C.Pearl,"studchessbigger")
+	-- Fill the wider gaps at arc transitions with low stones.
+	for _,p in rim do
+		local nearest = math.huge
+		for _,q in points do nearest = math.min(nearest,(p-q).Magnitude) end
+		if nearest>3.15 then
+			table.insert(points,p)
+			place(bank,"medium rock",cf(p-v(0,if math.abs(p.Z+378)<9 then 3.2 else 2.3,0))*rot(0,rng:NextNumber(0,2*math.pi),0),3.35)
+		end
 	end
-	bridge(m,base * cf(0,0,-128))
+	bridge(parent,cf(0,0,-352))
+end
+
+-- A horizontal slice through the union of the pool circles. Shrinking each
+-- radius gives the submerged shelves the same rounded ends as the shore.
+local function slice(z: number, inset: number): (number, number)
+	local left, right = math.huge, -math.huge
+	for k,width in widths do
+		local c = poolCenter(k-1)
+		local radius = width/2-inset
+		local dz = z-c.Z
+		if math.abs(dz)<radius then
+			local dx = math.sqrt(radius*radius-dz*dz)
+			left = math.min(left,c.X-dx)
+			right = math.max(right,c.X+dx)
+		end
+	end
+	return left,right
+end
+
+function Gardens.lagoon(parent: Instance)
+	local m = Kit.model(parent,"Lagoon")
+	local bed = Kit.model(m,"Basin")
+	local water = Kit.model(m,"Water")
+	local scatter = Random.new(273)
+	local function slab(name: string, x1: number, x2: number, z1: number, z2: number, top: number, color: Color3)
+		if x2<=x1 then return end
+		local p = block(bed,name,v(x2-x1,top+6,z2-z1),cf((x1+x2)/2,(top-6)/2,(z1+z2)/2),color,"studchessfloor",true)
+		p.CastShadow = false
+	end
+	local function sheet(name: string, x: number, y: number, z: number, w: number, length: number, color: Color3, alpha: number)
+		local p = block(water,name,v(w,0.05,length),cf(x,y,z),color)
+		p.Transparency = alpha
+		p.CanQuery = false
+	end
+	-- Continuous lower sheets disappear inside the solid bank. No stacked
+	-- circles, and no collision above the actual walkable bed.
+	sheet("Aqua",0,-0.48,-395,116,186,rgb(34,171,208),0.83)
+	sheet("Teal",0,-1.34,-395,116,186,rgb(12,119,173),0.76)
+	sheet("DeepBlue",0,-2.22,-395,116,186,rgb(12,72,123),0.67)
+	slab("Grass",-430,430,-670,-486,-0.08,grass)
+	slab("Grass",-430,430,-304,810,-0.08,grass)
+	for _,s in {-1,1} do
+		slab("Grass",if s<0 then -430 else 60,if s<0 then -60 else 430,-486,-304,-0.08,grass)
+	end
+	local shelves = {
+		{inset=3, top=-0.75, color=rgb(160,165,137)},
+		{inset=6, top=-1.55, color=rgb(127,149,133)},
+		{inset=10, top=-2.35, color=rgb(99,128,130)},
+	}
+	for z=-485,-305,2 do
+		local l,r = slice(z,0)
+		if l>=r then
+			slab("Grass",-60,60,z-1,z+1,-0.08,grass)
+			continue
+		end
+		slab("Grass",-60,l,z-1,z+1,-0.08,grass)
+		slab("Grass",r,60,z-1,z+1,-0.08,grass)
+		sheet("Surface",(l+r)/2,0.32,z,r-l,2,rgb(55,208,232),0.72)
+		for _,level in shelves do
+			local a,b = slice(z,level.inset)
+			if a>=b then
+				slab("Shelf",l,r,z-1,z+1,level.top,level.color)
+				l=r
+				break
+			end
+			slab("Shelf",l,a,z-1,z+1,level.top,level.color)
+			slab("Shelf",b,r,z-1,z+1,level.top,level.color)
+			l,r=a,b
+		end
+		slab("Riverbed",l,r,z-1,z+1,-3.15,rgb(78,104,112))
+		if l<r and z%6==1 then
+			local x = scatter:NextNumber(l,r)
+			place(m,"MeshPart",cf(x,-3.16,z)*rot(0,scatter:NextNumber(0,6.28),0),0.42)
+		end
+	end
+end
+
+-- Preserve the uncut artist deck for editing. Its footprint is now covered
+-- by the continuous grass above, except for the recessed pool.
+function Gardens.prepareDeck()
+	local decks = workspace:FindFirstChild("newmainplaza")
+	if not decks then return end
+	for _,p in decks:GetChildren() do
+		if p:IsA("BasePart") and p.Name=="WalkableDeck" then
+			if p.Position.Z<0 and p.Size.X>600 and p.Size.Z>640 then
+				local backup = Kit.group(game:GetService("ServerStorage"),"OriginalPlazaGround")
+				p.Parent = backup
+			else
+				p.Color = grass
+				p.Material = Enum.Material.Plastic
+				p.MaterialVariant = "studchessfloor"
+			end
+		end
+	end
+end
+
+local function falls(parent: Instance, rng: Random)
+	local m = Kit.model(parent,"JadeFalls")
+	local waterfall = place(m,"Waterfall",cf(0,0,-450)*rot(0,math.pi,0),68)
+	local plunge = waterfall:FindFirstChild("Plunge",true) :: BasePart
+	waterfall:PivotTo(waterfall:GetPivot() + (v(0,0.6,-433)-plunge.Position))
+	local source = waterfall:FindFirstChild("Source",true) :: BasePart
+	local lip = cf(source.Position)
+	block(m,"Cliff",v(49,70,36),lip*cf(0,-35.4,-18),rgb(90,98,116),"studchessfloor",true)
+	block(m,"Headwater",v(36,1,28),lip*cf(0,-0.45,-13),rgb(65,206,242))
+	for _,s in {-1,1} do
+		-- Wrap the spring on three sides without crossing the falling sheet.
+		place(m,"bigrock",lip*cf(s*11,-15,-39)*rot(0,s*0.6,0),30)
+		place(m,"bigrock",lip*cf(s*28,-21,-13)*rot(0,s*1.2,0),33)
+		place(m,"medium rock",lip*cf(s*22,-2,-5)*rot(0,1.5,0),4)
+		place(m,"Fern",lip*cf(s*19,-0.5,-11),5)
+		place(m,"White Flower Bush",lip*cf(s*16,-0.5,-19),5)
+		for i=0,3 do
+			local h = ({85,76,56,31})[i+1] + rng:NextNumber(-5,6)
+			local at = lip*cf(s*({22,54,68,79})[i+1],-source.Position.Y-4,({-50,-23,1,31})[i+1])
+			place(m,"bigrock",at*rot(0,i*s,0),h)
+		end
+		Gardens.sakura(m,cf(67*s,-0.5,-401),2.1)
+		place(m,"Japanese Sakura Stone Toro Lantern",cf(s*37,-0.1,-361),7)
+	end
+	Gardens.lagoon(m)
+	for i=0,6 do
+		local width = widths[i+1]
+		local pool = cf(poolCenter(i))
+		for _,s in {-1,1} do
+			local edge = pool * cf(s*width/2,0,0)
+			if i<4 or i==6 then
+				place(m,"Fern",edge*cf(6*s,0,5),3.5)
+			end
+			if i%2==0 then lilies(m,edge*cf(-10*s,0.41,5)) end
+		end
+	end
+	-- Scalloped whitewater with smaller flecks drifting downstream.
+	local ripples = Random.new(496)
+	for i=1,54 do
+		local x = ripples:NextNumber(-20,20)
+		local z = if i<=24 then -434+math.sin(i)*3 else ripples:NextNumber(-424,-374)
+		local d = if i<=24 then ripples:NextNumber(4,10) else ripples:NextNumber(0.5,3)
+		local foam = block(m,"Whitewater",v(0.08,d,d),cf(x,0.39+i*0.001,z)*rot(0,0,math.pi/2),
+			if i%3==0 then rgb(250,255,255) else rgb(145,242,255))
+		foam.Shape = Enum.PartType.Cylinder
+	end
+	for _,s in {-1,1} do
+		for i=0,3 do
+			local bank = cf(s*(51-i*4),-0.1,-398+i*12)
+			place(m,"White Flower Bush",bank,4+i%2)
+			place(m,"Fern",bank*cf(-3*s,0,3),3)
+			place(m,"Flower",bank*cf(-2*s,0,4),2)
+		end
+	end
+	Gardens.shore(m)
+end
+
+local function grove(parent: Instance, at: CFrame, index: number, rng: Random)
+	local m = Kit.model(parent,"Grove")
+	local function nearby(min: number, max: number): CFrame
+		return at*rot(0,rng:NextNumber(0,2*math.pi),0)*cf(0,-0.2,rng:NextNumber(min,max))
+	end
+	place(m,"Realistic Tree",at*cf(0,-0.6,0),rng:NextNumber(32,56))
+	if index%3==0 then
+		Gardens.sakura(m,nearby(16,23),rng:NextNumber(1.2,2))
+	else
+		place(m,"Realistic Tree",nearby(12,19),rng:NextNumber(18,32))
+	end
+	if index%7==0 then place(m,"stud tree",nearby(10,19),18) end
+	if index%4==0 then
+		place(m,"bigrock",nearby(12,17)*cf(0,-4,0),rng:NextNumber(14,29))
+	elseif index%2==0 then
+		place(m,"medium rock",nearby(7,15)*cf(0,-1,0),5)
+	end
+	place(m,"MeshPart",nearby(4,10)*cf(0,0.14,0),0.56)
+	place(m,"White Flower Bush",nearby(4,11),rng:NextNumber(3,6))
+	for _=1,3 do
+		local spot = nearby(5,16)
+		place(m,"Fern",spot,rng:NextNumber(2,4))
+		place(m,"Flower",spot*cf(2,0,1),rng:NextNumber(1.4,2.5))
+	end
+	if index%5==0 then
+		local spot = nearby(4,7)
+		place(m,"Mushroom",spot,2.3)
+		place(m,"Mushroom",spot*cf(1.4,0,1),1.4)
+	end
+end
+
+-- Independent meadow patches. Keep the plot rows, plaza, falls and paths clear.
+function Gardens.meadowPatches(land: Instance): Folder
+	local group = Kit.group(land,"MeadowPatches")
+	local rng = Random.new(7326)
+	local occupied: {Vector3} = {}
+	for _,groveModel in land.Forest:GetChildren() do
+		for _,item in groveModel:GetChildren() do
+			if item:IsA("Model") and (item.Name:find("Tree") or item.Name=="Cherry Blossom M"
+				or item.Name=="stud tree" or item.Name=="bigrock") then
+				local pos = item:GetPivot().Position
+				table.insert(occupied,v(pos.X,0,pos.Z))
+			end
+		end
+	end
+	local treeCount = #occupied
+	local function open(p: Vector3): boolean
+		local x,z = math.abs(p.X),p.Z
+		if z>584 then
+			if x<50 and z<604 then return false end
+		elseif z>109 then
+			if x<218 then return false end
+		elseif z>35 then
+			if x<55 then return false end
+		elseif z>-265 then
+			if x<179 then return false end
+		elseif z>-520 and x<105 then
+			return false
+		end
+		for i,q in occupied do
+			if (p-q).Magnitude < (if i<=treeCount then 17 else 26) then return false end
+		end
+		return true
+	end
+
+	for _=1,1800 do
+		local p = v(rng:NextNumber(-324,324),0,rng:NextNumber(-559,695))
+		if not open(p) then continue end
+		table.insert(occupied,p)
+		local patch = Kit.model(group,"Patch")
+		local base = cf(p)*rot(0,rng:NextNumber(0,2*math.pi),0)
+		local kind = rng:NextInteger(1,5)
+		if kind<=2 then
+			place(patch,"White Flower Bush",base*cf(0,-0.26,0),rng:NextNumber(2.6,4.5))
+			if kind==1 then place(patch,"Fern",base*cf(2.6,-0.2,1),2.1) end
+		elseif kind==3 then
+			local rocks = place(patch,"medium rock",base*cf(0,-0.95,0),rng:NextNumber(1.9,2.9))
+			for _,part in rocks:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+					part.CanQuery = false
+				end
+			end
+			place(patch,"Fern",base*cf(3,-0.2,2),2.4)
+		elseif kind==4 then
+			place(patch,"MeshPart",base*cf(0,-0.13,0),rng:NextNumber(0.36,0.58))
+			place(patch,"Fern",base*cf(-1,-0.23,0),rng:NextNumber(2,3.5))
+		end
+		local count = if kind==5 then rng:NextInteger(3,6) else rng:NextInteger(0,2)
+		for j=1,count do
+			local spot = base*cf(j*1.6-1,-0.18,rng:NextNumber(1.8,4.8))*rot(0,rng:NextNumber(0,6.28),0)
+			place(patch,"Flower",spot,rng:NextNumber(1.3,2.6))
+		end
+		if #occupied-treeCount>=260 then break end
+	end
+	return group
 end
 
 function Gardens.valley(root: Instance)
 	local land = Kit.group(root,"Valley")
 	local rng = Random.new(8401)
-	-- The two hand-placed green decks remain untouched. This continuous floor
-	-- extends under their edges and catches every transition to the gardens.
-	block(land,"Meadow",v(740,6,1300),cf(0,-3.08,70),rgb(69,161,84),"studchessfloor",true)
+	local halfX, halfZ = 410,720
 	local peaks = Kit.group(land,"MountainRange")
 	for _,s in {-1,1} do
-		ridge(peaks,cf(350*s,0,70)*rot(0,s*math.pi/2,0),1260,rng)
-		ridge(peaks,cf(0,0,70+s*630)*rot(0,if s==1 then 0 else math.pi,0),700,rng)
+		ridge(peaks,cf(halfX*s,0,70)*rot(0,s*math.pi/2,0),2*halfZ,rng)
+		ridge(peaks,cf(0,0,70+s*halfZ)*rot(0,if s==1 then 0 else math.pi,0),2*halfX,rng)
 	end
-	falls(land,cf(0,0,-480)*rot(0,math.pi,0),rng)
+	falls(land,rng)
 	local forest = Kit.group(land,"Forest")
 	for _,s in {-1,1} do
-		for i=0,7 do
-			local grove = cf(s*(23+i*26),0,599+9*math.sin(i*2))
-			Gardens.prop(forest,"Sakura",grove,2.1+0.5*math.sin(i))
-			cedar(forest,grove*cf(10,0,14),1.35)
+		-- Stagger clusters across two bands, leaving breaks along the foothills.
+		for i=0,25 do
+			local z = -503+i*44+rng:NextNumber(-12,12)
+			local x = rng:NextNumber(242,277)
+			grove(forest,cf(s*x,0,z)*rot(0,i,0),i,rng)
+			if i%4~=1 then grove(forest,cf(s*rng:NextNumber(300,326),0,z+18),i+1,rng) end
 		end
-		for i=1,68 do
-			local z = rng:NextNumber(-475,560)
-			local x = rng:NextNumber(if z>105 then 218 else 195, 288)
-			local base = cf(x*s,0,z)*rot(0,rng:NextNumber(0,6.28),0)
-			if i%3==0 then
-				cedar(forest,base,rng:NextNumber(0.8,2.1))
-			else
-				Gardens.prop(forest,"Sakura",base,rng:NextNumber(1.1,2.6))
-			end
-			if i%4==0 then
-				block(forest,"Boulder",v(16,12,17),base*cf(9,0,8)*rot(0,0.3,0.4),C.Slate,"studchessfloor",true)
-			end
+		for i=0,6 do
+			local x = s*(22+i*42)
+			grove(forest,cf(x,0,rng:NextNumber(620,677)),i,rng)
+			grove(forest,cf(x,0,rng:NextNumber(-555,-529)),i+2,rng)
 		end
-		for i=1,22 do
-			local x,z = s*rng:NextNumber(87,200), rng:NextNumber(-470,-290)
-			local base = cf(x,0,z) * rot(0,i,0)
-			if i%4==0 then Gardens.sakura(forest,base,1.5) else cedar(forest,base,rng:NextNumber(1,2)) end
+		for i=0,5 do
+			local at = cf(s*rng:NextNumber(187,207),0,-243+i*59+rng:NextNumber(-8,8))
+			grove(forest,at,i+1,rng)
+		end
+		for i=0,3 do
+			local bank = cf(s*rng:NextNumber(68,97),0,-370+i*31)
+			grove(forest,bank,i+1,rng)
+		end
+		for i=0,4 do
+			grove(forest,cf(s*rng:NextNumber(127,185),0,-467+i*42),i,rng)
 		end
 	end
+	Gardens.meadowPatches(land)
 end
 
 return Gardens

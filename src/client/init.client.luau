@@ -55,6 +55,7 @@ local SoundJuiceController = require(Effects:WaitForChild("SoundJuiceController"
 local BoxRevealController = require(Effects:WaitForChild("BoxRevealController"))
 local DebugController = require(Controllers:WaitForChild("DebugController"))
 local OfflineController = require(Controllers:WaitForChild("OfflineController"))
+local ConveyorArrows = require(Effects:WaitForChild("ConveyorArrows"))
 
 local LastIncomePerSec = 0
 
@@ -87,6 +88,7 @@ local function bootstrap()
 	ShowroomController.Start()
 	ConstructionFxController.Start()
 	HologramController.Start()
+	task.spawn(ConveyorArrows.Start)
 	task.spawn(MoneyFlowController.Start)
 	MachinesController.Start()
 	IndexController.Start()

@@ -1,6 +1,7 @@
 --!strict
 local Kit = require(script.Parent.Kit)
 local Gardens = require(script.Parent.Gardens)
+local ClawTrophy = require(script.Parent.ClawTrophy)
 local BuildKit = require(script.Parent.Parent.BuildKit)
 local C, block = Kit.C, Kit.block
 local cf, rot, v, rgb = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
@@ -23,7 +24,7 @@ local function roof(m: Instance, base: CFrame, width: number, depth: number, col
 	end
 end
 
-local function torii(parent: Instance, base: CFrame)
+function Festival.torii(parent: Instance, base: CFrame)
 	local m = Kit.model(parent,"MarketGate")
 	for _,s in {-1,1} do
 		local post = base * cf(s*25,0,0)
@@ -32,18 +33,20 @@ local function torii(parent: Instance, base: CFrame)
 		for _,y in {4,23,29} do
 			block(m,"Brass",v(3.6,0.85,3.6),post*cf(0,y,0),C.Gold,"stud")
 		end
-		local wing = base*cf(29*s,32,0)*rot(0,0,s*0.19)
-		block(m,"Eave",v(12,2.1,5.4),wing,C.Ink,"stud")
-		block(m,"Gilding",v(1.4,2.2,5.5),wing*cf(5.5*s,0,0),C.Gold)
 		for i=0,2 do
-			local at = base*cf(s*(20-i*4),21.5-i*0.9,0)
-			block(m,"Cord",v(0.17,4+i*1.8,0.17),at,C.Wood)
-			Kit.lantern(m,at*cf(0,-1.8,0),if i%2==0 then C.Gold else C.Pink)
+			local at = base*cf(s*(20-i*4),23,0)
+			block(m,"Cord",v(0.17,2+i,0.17),at*cf(0,-1-i/2,0),C.Wood)
+			Gardens.place(m,"japanese lantern",at*cf(0,-5-i,0),3)
 		end
 	end
-	block(m,"Crossbar",v(59,2,2.2),base*cf(0,24,0),C.Red,"stud")
-	block(m,"Lintel",v(61,2.3,4.2),base*cf(0,29,0),C.Red,"stud")
-	block(m,"Coping",v(49,2.15,5.4),base*cf(0,30.95,0),C.Ink,"stud")
+	block(m,"Crossbar",v(60,2,2.2),base*cf(0,24,0),C.Red,"stud")
+	-- Follow a shallow parabola with a stepped vermilion fascia.
+	for i=-4,4 do
+		local at = base*cf(i*8,30+i*i*0.13,0)*rot(0,0,math.atan(0.0325*i))
+		block(m,"Lintel",v(8.23,2.3,4.2),at,C.Red,"stud")
+		block(m,"Fascia",v(8.23,0.65,5),at*cf(0,1,0),rgb(248,79,60))
+		block(m,"Coping",v(8.23,1.95,5.8),at*cf(0,2.2,0),C.Ink,"stud")
+	end
 	Kit.sign(m,base*cf(0,26.7,1.6)*rot(0,math.pi,0),32,5.3,"SAKURA MARKET",C.Gold)
 	Kit.sign(m,base*cf(0,26.7,-1.6),32,5.3,"ARCADE STREET",C.Cyan)
 end
@@ -164,28 +167,7 @@ local function pagoda(parent: Instance, base: CFrame)
 		end
 		roof(m,floor*cf(0,h,0),w+13,w+13,C.Tile)
 	end
-	-- Hang a giant claw trophy over a two-tone capsule inside the open ground floor.
-	local cable = block(m,"Cable",v(0.9,6,0.9),base*cf(0,25,0),C.Ink)
-	local light = Instance.new("PointLight")
-	light.Range = 26
-	light.Brightness = 2.5
-	light.Color = C.Pearl
-	light.Parent = cable
-	local kit = game.ReplicatedStorage:FindFirstChild("ArtKit")
-	for _,spec in {{"Claw_Head",24,5.7,C.Gold},{"Capsule_Top",10.25,6.5,C.Pink},{"Capsule_Bottom",10.25,6.5,C.Pearl}} do
-		local mesh = kit and kit:FindFirstChild(spec[1] :: string,true)
-		if mesh and mesh:IsA("MeshPart") then
-			local copy = mesh:Clone()
-			local scale = spec[3] :: number
-			copy.Size *= scale
-			copy.PivotOffset = cf(mesh.PivotOffset.Position*scale)*mesh.PivotOffset.Rotation
-			copy:PivotTo(base*cf(0,spec[2] :: number,0))
-			copy.Color = spec[4] :: Color3
-			copy.Anchored = true
-			copy.CanCollide = false
-			copy.Parent = m
-		end
-	end
+	ClawTrophy.build(m, base)
 	BuildKit.cylinder(m,"Dais",2,18,base*cf(0,4,0),C.Ink)
 	BuildKit.cylinder(m,"LightRing",0.25,17,base*cf(0,5,0),C.Cyan,{Material=Enum.Material.Neon,Collide=false})
 	BuildKit.cylinder(m,"Spire",17,1.5,base*cf(0,90,0),C.Gold,{Collide=false})
@@ -227,7 +209,7 @@ end
 function Festival.build(root: Instance)
 	local stalls = Kit.group(root,"Shops")
 	local square = Kit.group(root,"FestivalSquare")
-	torii(square,cf(0,0.4,103))
+	Festival.torii(square,cf(0,0.4,103))
 	pagoda(square,cf(0,0.4,-96))
 	lanternRow(square,-1)
 	lanternRow(square,1)
