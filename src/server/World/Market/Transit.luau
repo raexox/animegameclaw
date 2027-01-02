@@ -50,8 +50,8 @@ function Transit.build(root: Instance)
 	local avenue = Kit.group(paths, "ArcadeStreet")
 	-- The northbound lane feeds directly onto the south edge of the circuit.
 	-- Leave the return lane a walk-on entrance so riders can stay on the loop.
-	belt(avenue,cf(-11,0,278.5),543,36,C.Cyan)
-	belt(avenue,cf(11,0,282)*rot(0,math.pi,0),536,36,C.Pink)
+	belt(avenue,cf(-11,0,295),576,36,C.Cyan)
+	belt(avenue,cf(11,0,298.5)*rot(0,math.pi,0),569,36,C.Pink)
 	local ring = Kit.group(paths,"MarketCircuit")
 	local segmentLength = 2 * Circuit.Radius * math.tan(QUARTER / (2 * STEPS))
 	for i=0,3 do

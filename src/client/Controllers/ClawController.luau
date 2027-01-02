@@ -37,6 +37,8 @@ local TOP_Y = 11.0
 local AssignedPlotIndex: number? = nil
 local LatestData: { [string]: any }? = nil
 local InClawMode = false
+local AutoClaw = false
+local AutoClawRun = 0
 local ModeTransition = false
 local IsDropping = false
 local AimX = 0 -- -1..1
@@ -893,6 +895,9 @@ function ClawController.ExitClawMode()
 		return
 	end
 	InClawMode = false
+	AutoClaw = false
+	AutoClawRun += 1
+	if View then View.Auto.setText("AUTO: OFF") end
 	HoldLeft = false
 	HoldRight = false
 	HoldUp = false
@@ -1287,13 +1292,13 @@ local function animateClawDrop(
 	setClawLightColor(COLOR_AIM)
 end
 
-local function triggerDrop()
+local function triggerDrop(automatic: boolean?): boolean
 	if not InClawMode or IsDropping then
-		return
+		return false
 	end
 	if View and View.Reveal.Visible then
 		hideReveal()
-		return
+		if not automatic then return false end
 	end
 
 	IsDropping = true
@@ -1307,7 +1312,7 @@ local function triggerDrop()
 
 	local dropRemote = Remotes.GetFolder():WaitForChild(Remotes.FunctionNames.DropClaw) :: RemoteFunction
 	local ok, res = pcall(function()
-		return dropRemote:InvokeServer(AimX, AimZ, swayOffX, swayOffZ)
+		return dropRemote:InvokeServer(AimX, AimZ, swayOffX, swayOffZ, automatic == true)
 	end)
 
 	if not ok or type(res) ~= "table" or not res.Ok then
@@ -1316,7 +1321,7 @@ local function triggerDrop()
 			OnToast(errMsg, Theme.Roles.danger.bottom)
 		end
 		IsDropping = false
-		return
+		return false
 	end
 
 	local slippedEarly = res.SlippedEarly == true
@@ -1356,6 +1361,7 @@ local function triggerDrop()
 	end
 
 	IsDropping = false
+	return true
 end
 
 local function confirmRefill(displayedCost: number)
@@ -1414,6 +1420,33 @@ function ClawController.Start()
 	View = view
 	view.Exit.setCallback(ClawController.ExitClawMode)
 	view.Refill.setCallback(triggerRefill)
+	local function updateAutoVisibility()
+		local hasPass = game.Players.LocalPlayer:GetAttribute("OwnsAutoDrop") == true
+		view.Auto.root.Visible = hasPass
+		if not hasPass then AutoClaw = false view.Auto.setText("AUTO: OFF") end
+	end
+	game.Players.LocalPlayer:GetAttributeChangedSignal("OwnsAutoDrop"):Connect(updateAutoVisibility)
+	updateAutoVisibility()
+	view.Auto.setCallback(function()
+		AutoClaw = not AutoClaw
+		AutoClawRun += 1
+		local run = AutoClawRun
+		view.Auto.setText(if AutoClaw then "AUTO: ON" else "AUTO: OFF")
+		if AutoClaw then
+			task.spawn(function()
+				while AutoClaw and InClawMode and run == AutoClawRun do
+					if not IsDropping then
+						if not triggerDrop(true) then
+							if run == AutoClawRun then AutoClaw = false end
+							break
+						end
+					end
+					task.wait(0.4)
+				end
+				if run == AutoClawRun then view.Auto.setText("AUTO: OFF") end
+			end)
+		end
+	end)
 	view.Drop.setCallback(function()
 		task.spawn(triggerDrop)
 	end)

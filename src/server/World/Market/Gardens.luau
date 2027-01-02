@@ -460,6 +460,12 @@ function Gardens.prepareDeck()
 				local backup = Kit.group(game:GetService("ServerStorage"),"OriginalPlazaGround")
 				p.Parent = backup
 			else
+				-- Extend the artist's grass deck toward the last plot row.
+				if p.Position.Z > 0 and p.Size.Z ~= 481 then
+					local extra = 481-p.Size.Z
+					p.Size += v(0,0,extra)
+					p.CFrame *= cf(0,0,extra/2)
+				end
 				p.Color = grass
 				p.Material = Enum.Material.Plastic
 				p.MaterialVariant = "studchessfloor"

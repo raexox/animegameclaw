@@ -445,7 +445,13 @@ local function computeVoltageDropChance(voltage: number, quality: string?): numb
 	return math.clamp(chance * multiplier, 0.05, 0.9)
 end
 
-local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, swayOffsetXRaw: any, swayOffsetZRaw: any)
+local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, swayOffsetXRaw: any, swayOffsetZRaw: any, automatic: any)
+	if automatic ~= nil and type(automatic) ~= "boolean" then
+		return { Ok = false, Error = "Invalid claw mode." }
+	end
+	if automatic == true and not MonetizationService.OwnsPass(player, "AutoDrop") then
+		return { Ok = false, Error = "Automatic Claw pass required." }
+	end
 	if not Remotes.isNumberInRange(normXRaw, -1, 1) or not Remotes.isNumberInRange(normZRaw, -1, 1) then
 		return { Ok = false, Error = "Invalid aim coordinates." }
 	end
@@ -499,6 +505,22 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 	local normZ = normZRaw :: number
 	local aimLocalX = normX * BOX_AREA_HALF_X
 	local aimLocalZ = normZ * BOX_AREA_HALF_Z
+	if automatic == true then
+		local candidates = {}
+		for _, box in boxes do
+			if not box.Part:GetAttribute("Covered") then table.insert(candidates, box) end
+		end
+		if #candidates == 0 then return { Ok = false, Error = "No accessible boxes." } end
+		local chosen = candidates[rng:NextInteger(1, #candidates)]
+		local center = plot.MachineCF:PointToObjectSpace(chosen.Part.Position)
+		local distance = if rng:NextNumber() < 0.2
+			then rng:NextNumber(ClawCfg.PerfectGrabRadius + 0.01, ClawCfg.GoodGrabRadius)
+			else rng:NextNumber(ClawCfg.GoodGrabRadius + 0.02, 0.55)
+		local angle = rng:NextNumber(0, 2 * math.pi)
+		aimLocalX = math.clamp(center.X + math.cos(angle)*distance, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
+		aimLocalZ = math.clamp(center.Z + math.sin(angle)*distance, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
+		swayX, swayZ = 0, 0
+	end
 	local targetX = math.clamp(aimLocalX + swayX, -BOX_AREA_HALF_X, BOX_AREA_HALF_X)
 	local targetZ = math.clamp(aimLocalZ + swayZ, -BOX_AREA_HALF_Z, BOX_AREA_HALF_Z)
 
@@ -530,6 +552,7 @@ local function handleDropClaw(player: Player, normXRaw: any, normZRaw: any, sway
 		local dx = aimLocalX + swayX - center.X
 		local dz = aimLocalZ + swayZ - center.Z
 		grabQuality = gradeGrab(dx * dx + dz * dz)
+		if automatic == true and grabQuality == "Perfect" then grabQuality = "Good" end
 	end
 
 	-- Tutorial drops never consume tries; tries begin counting after the first confirmed grab

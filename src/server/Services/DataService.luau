@@ -68,6 +68,7 @@ export type PlayerData = {
 	DiscoveredFigures: { [string]: boolean },
 	ProcessedReceipts: { [string]: boolean },
 	Upgrades: { [string]: number },
+	ExtraFloors: number,
 	Playtime: { Day: number, Seconds: number, Claimed: { [string]: boolean } },
 	LastSavedAt: number,
 	PendingOffline: { Amount: number, Seconds: number, Credited: number? }?,
@@ -160,6 +161,7 @@ local function createDefaultData(): PlayerData
 		ProcessedReceipts = {},
 		PendingPurchases = {},
 		Upgrades = { WalkSpeed = 0, Income = 0, ExpandBase = 0, BonusTryChance = 0, BonusTryAmount = 0, FigureCap = 0 },
+		ExtraFloors = 0,
 		Playtime = { Day = 0, Seconds = 0, Claimed = {} },
 		LastSavedAt = os.time(),
 	}
@@ -262,6 +264,7 @@ local function sanitizeNumber(value: any, fallback: number, minVal: number?): nu
 end
 
 local function sanitizePlayerData(data: PlayerData)
+	data.ExtraFloors = math.floor(sanitizeNumber(data.ExtraFloors, 0, 0))
 	data.DoubleCash = nil
 	if type(data.StackItems) ~= "boolean" then data.StackItems = true end
 	data.Blueprints = math.floor(sanitizeNumber(data.Blueprints, 0, 0))
@@ -330,6 +333,11 @@ local function reconcileAndMigrate(raw: any): (PlayerData?, string?)
 	end
 	data.Version = GameConfig.DataSchemaVersion
 
+	-- Preserve any floors earned before the three-floor default was introduced.
+	if data.ExtraFloors == nil then
+		local level = if type(data.Upgrades) == "table" then tonumber(data.Upgrades.ExpandBase) or 0 else 0
+		data.ExtraFloors = math.max(0, math.ceil(level / GameConfig.CasesPerFloor) - 2)
+	end
 	-- Shallow/structured fill for missing keys so schema additions stay safe
 	for key, defaultVal in defaults :: any do
 		if data[key] == nil then

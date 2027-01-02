@@ -152,6 +152,12 @@ local catalogIcons: { [string]: string } = {
 	potion = "Potions", codes = "Codes",
 }
 
+-- Center the tab on the main symbol. The attached clock and discount tag sit off-axis.
+local tabCenters: { [string]: Vector2 } = {
+	Limited = Vector2.new(474 / 1029, 527 / 960),
+	Bundles = Vector2.new(504.5 / 1065, 463 / 928),
+}
+
 function Art.shopIcon(parent: GuiObject, key: string, size: UDim2, position: UDim2): GuiObject
 	local spec = shopIcons[catalogIcons[key] or key]
 	if not spec then
@@ -168,13 +174,14 @@ function Art.shopIcon(parent: GuiObject, key: string, size: UDim2, position: UDi
 	badge.ZIndex = 3
 	local ratio = Instance.new("UIAspectRatioConstraint")
 	ratio.AspectRatio = spec.aspect
+	ratio.AspectType = Enum.AspectType.FitWithinMaxSize
 	ratio.Parent = badge
 
-	-- Only transparent margins extend beyond the badge, so hover pivots around the artwork.
+	-- Keep the artwork's focal point fixed as the badge grows on hover.
 	local drawing = Instance.new("ImageLabel")
 	drawing.Name = "Art"
 	drawing.BackgroundTransparency = 1
-	drawing.AnchorPoint = spec.center
+	drawing.AnchorPoint = tabCenters[key] or spec.center
 	drawing.Position = UDim2.fromScale(.5, .5)
 	drawing.Size = spec.size
 	drawing.Image = spec.image

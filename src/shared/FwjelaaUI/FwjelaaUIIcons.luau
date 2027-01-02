@@ -39,6 +39,7 @@ local ASSETS: { [string]: string } = {
 	close = "rbxassetid://136391122998430", -- supplied menu close button
 	menu_background = "rbxassetid://83306953919808", -- supplied menu background
 	menu_background_tall = "rbxassetid://96413436738352", -- supplied scrolling-menu background
+	menu_background_shop = "rbxassetid://117982939962500",
 	back = "", -- PLACEHOLDER
 	info = "", -- PLACEHOLDER
 	check = "rbxassetid://81544163969553", -- Clawanime art/icons/icon_check.png

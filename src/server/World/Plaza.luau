@@ -13,7 +13,7 @@ local Plaza = {}
 function Plaza.GetPlotOrigin(index: number): CFrame
 	local side = if index%2 == 1 then 1 else -1
 	local row = math.floor((index-1)/2)
-	return cf(side*120,0,181+row*110) * rot(0,side*math.pi/2,0)
+	return cf(side*120,0,181+row*121) * rot(0,side*math.pi/2,0)
 end
 
 local lamp = Gardens.lamp
@@ -42,7 +42,7 @@ local function plotPaths(parent: Instance)
 	local paths = Kit.group(parent, "PlotConnections")
 	for _, side in {-1, 1} do
 		for row = 0, 3 do
-			local center = 181 + row * 110
+			local center = 181 + row * 121
 			local offsets = if side == 1 then {-35.746, 40.986} else {-40.986, 35.746}
 			for _, offset in offsets do
 				local z = center + offset
@@ -68,15 +68,16 @@ function Plaza.RefreshPlotPaths(root: Instance)
 	plotPaths(street)
 end
 
-local function avenue(root: Instance)
+function Plaza.avenue(root: Instance)
 	local street = Kit.group(root,"ArcadeStreet")
-	block(street,"Avenue",v(80,0.48,552),cf(0,0.24,298),C.Lilac,"studchessbigger",true)
+	block(street,"Avenue",v(80,0.48,585),cf(0,0.24,314.5),C.Lilac,"studchessbigger",true)
 	for _,s in {-1,1} do
-		block(street,"Sidewalk",v(20,0.08,539.96),cf(s*29,0.5,304),C.Paver,"stud")
-		block(street,"Inlay",v(0.5,0.12,539.9),cf(s*20,0.51,304),C.Slate,"stud")
-		block(street,"Trim",v(0.44,0.12,539.9),cf(s*38,0.51,304),C.Slate,"stud")
+		block(street,"Sidewalk",v(20,0.08,572.96),cf(s*29,0.5,320.5),C.Paver,"stud")
+		block(street,"Inlay",v(0.5,0.12,572.9),cf(s*20,0.51,320.5),C.Slate,"stud")
+		block(street,"Trim",v(0.44,0.12,572.9),cf(s*38,0.51,320.5),C.Slate,"stud")
 		for i=0,4 do
-			local z = 126+i*110
+			-- Center each planter between adjacent plot rows, including the ends.
+			local z = 181 + (i-0.5)*121
 			local at = cf(s*29,0.54,z)
 			Gardens.bed(street,at,1.08)
 			for _,dz in {-10,10} do lamp(street,at*cf(0,0,dz)) end
@@ -141,7 +142,7 @@ function Plaza.Build(_gameName: string?): Folder
 	local root = Instance.new("Folder")
 	root.Name = "Plaza"
 	Gardens.valley(root)
-	avenue(root)
+	Plaza.avenue(root)
 	Plaza.court(root)
 	Festival.build(root)
 	Transit.build(root)

@@ -13,6 +13,7 @@ export type Reward = {
 	Blueprints: number?,
 	PotionSeconds: number?,
 	SkipSeconds: number?,
+	ExtraFloors: number?,
 }
 
 export type Offer = {
@@ -41,6 +42,8 @@ local Shop = {
 	CashPotionProductId = 0,
 	TimeSkipProductId = 0,
 	BlueprintProductId = 0,
+	ExtraFloorProductId = 3758624745,
+	ExtraFloor = { ExtraFloors = 1 } :: Reward,
 	Blueprint = { Blueprints = 1 } :: Reward,
 	TimeSkip = { SkipSeconds = 300 } :: Reward,
 	CashPotion = { PotionSeconds = 300 } :: Reward,
@@ -60,7 +63,7 @@ local function validReward(reward: Reward): boolean
 		end
 		hasReward = true
 	end
-	for _, value in { reward.Cash, reward.Tokens, reward.Blueprints, reward.PotionSeconds, reward.SkipSeconds } do
+	for _, value in { reward.Cash, reward.Tokens, reward.Blueprints, reward.PotionSeconds, reward.SkipSeconds, reward.ExtraFloors } do
 		if value <= 0 or value % 1 ~= 0 then return false end
 		hasReward = true
 	end
@@ -91,6 +94,7 @@ function Shop.Products(tokenPacks: { { ProductId: number, Tokens: number, Label:
 	add(Shop.CashPotionProductId, "2× Cash Potion", Shop.CashPotion)
 	add(Shop.TimeSkipProductId, "Time Skip", Shop.TimeSkip)
 	add(Shop.BlueprintProductId, "Classified Blueprint", Shop.Blueprint)
+	add(Shop.ExtraFloorProductId, "+1 Max Floor", Shop.ExtraFloor)
 	for _, section in { Shop.Limited, Shop.Figures, Shop.Bundles } do
 		for _, offer in section do add(offer.ProductId, offer.Title, offer.Reward, offer) end
 	end

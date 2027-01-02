@@ -258,6 +258,14 @@ function GameConfig.GetUpgradeLevel(data: { [string]: any }, key: UpgradeKey): n
 	return if type(upgrades) == "table" then tonumber(upgrades[key]) or 0 else 0
 end
 
+function GameConfig.GetUpgradeMaxLevel(data: { [string]: any }, def: UpgradeDef): number
+	if def.Key == "ExpandBase" then
+		local extra = math.max(0, math.floor(tonumber(data.ExtraFloors) or 0))
+		return math.max(GameConfig.GetUpgradeLevel(data, "ExpandBase"), (2 + extra) * GameConfig.CasesPerFloor)
+	end
+	return def.MaxLevel
+end
+
 function GameConfig.GetFigureCap(data: { [string]: any }): number
 	local def = assert(GameConfig.GetUpgrade("FigureCap"))
 	local ranks = math.clamp(math.floor(GameConfig.GetUpgradeLevel(data, def.Key)), 0, def.MaxLevel)

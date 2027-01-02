@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 local UI = ReplicatedStorage.Shared.FwjelaaUI
 local C = require(UI.FwjelaaUIComponents)
 local Theme = require(UI.FwjelaaUITheme)
+local Icons = require(UI.FwjelaaUIIcons)
 local Art = require(script.Parent.ShopArt)
 local frame = Art.frame
 local hex = Color3.fromHex
@@ -42,7 +43,7 @@ local sections = {
 local function decorate(window: C.Window)
 	local panel = window.panel
 	local background = panel:FindFirstChild("BackgroundArt") :: ImageLabel
-	background.Image = "rbxassetid://117982939962500"
+	background.Image = Icons.get("menu_background_shop") or ""
 	background.Visible = true
 
 	-- All positions follow the artwork's transparent canvas, including the
@@ -195,12 +196,12 @@ function ShopView.build(name: string)
 		outlines[i] = C.outline(tab, 2)
 		borderGradient(outlines[i])
 		Art.gloss(tab,13,.27)
-		-- Reserve the bottom 26px for the caption at both tab heights.
-		local rest = UDim2.new(1, -12, 1, -32)
-		local badge = Art.shopIcon(tab, key, rest, UDim2.new(.5, 0, .5, -11))
+		-- Leave 8px above the art and 6px before the caption at both tab heights.
+		local rest = UDim2.new(1, -20, 1, -40)
+		local badge = Art.shopIcon(tab, key, rest, UDim2.new(.5, 0, .5, -12))
 		C.Text("small", title, { scaled = true, position = UDim2.new(0, 3, 1, -26),
 			size = UDim2.new(1, -6, 0, 23), zIndex=4,parent = tab })
-		Art.hover(tab, badge, tab, 1.04, 2)
+		Art.hover(tab, badge, tab, 1.04, 0)
 		tab.Activated:Connect(function()
 			C.playSound("click")
 			jump(i)
@@ -339,7 +340,7 @@ function ShopView.build(name: string)
 			end
 			local size = if compact then 90 elseif pack then 204 else 150
 			stage.Size = UDim2.fromOffset(size,size)
-			stage.Position = if compact then UDim2.fromOffset(50,56) else UDim2.fromScale(.13,.5)
+			stage.Position = if compact then UDim2.fromOffset(50,56) else UDim2.fromScale(.125,.5)
 			local left = if compact then UDim.new(0,101) else UDim.new(.25,0)
 			local span = if compact then UDim.new(1,-113) else UDim.new(.51,-6)
 			local labelY = if compact then 12 elseif strip then 128 else 41

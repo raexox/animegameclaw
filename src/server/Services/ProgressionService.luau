@@ -58,7 +58,7 @@ local function handleBuyUpgrade(player: Player, keyRaw: any)
 		data.Upgrades = {}
 	end
 	local level = GameConfig.GetUpgradeLevel(data, def.Key)
-	if level >= def.MaxLevel then
+	if level >= GameConfig.GetUpgradeMaxLevel(data, def) then
 		return { Ok = false, Error = def.Name .. " is maxed!" }
 	end
 	local cost = GameConfig.GetUpgradeCost(def, level)

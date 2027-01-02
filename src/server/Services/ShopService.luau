@@ -52,6 +52,7 @@ function ShopService.Grant(data: Data.PlayerData, reward: Shop.Reward, paid: boo
 		data.PaidBlueprints += reward.Blueprints or 0
 	end
 	data.CashPotionSeconds += reward.PotionSeconds or 0
+	data.ExtraFloors = (data.ExtraFloors or 0) + (reward.ExtraFloors or 0)
 	return true, "Reward claimed!"
 end
 

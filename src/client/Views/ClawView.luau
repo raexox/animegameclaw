@@ -23,6 +23,7 @@ export type Refs = {
 	Crowded: TextLabel,
 	Exit: C.Button,
 	Refill: C.Button,
+	Auto: C.Button,
 	Up: C.Button,
 	Down: C.Button,
 	Left: C.Button,
@@ -183,10 +184,18 @@ function ClawView.build(): Refs
 		position = UDim2.new(1, -16, 0, 93),
 		parent = gui,
 	}, Color3.fromHex("#4CE8FF"), 3.5)
+	local auto = C.NeonButton({
+		name = "AutoClaw", text = "AUTO: OFF",
+		size = UDim2.fromOffset(186, 69), depth = 3,
+		anchor = Vector2.new(1, 0), position = UDim2.new(1, -16, 0, 174),
+		parent = gui,
+	}, Color3.fromHex("#8BFF88"), 3.5)
 	local exitScale = Instance.new("UIScale")
 	exitScale.Parent = exit.root
 	local refillScale = Instance.new("UIScale")
 	refillScale.Parent = refill.root
+	local autoScale = Instance.new("UIScale")
+	autoScale.Parent = auto.root
 	local function fitTopActions()
 		local width = gui.AbsoluteSize.X
 		if width <= 0 then
@@ -196,7 +205,9 @@ function ClawView.build(): Refs
 		local scale = math.clamp((width - 56 - 200) / (186 * 2), 0.1, 1)
 		exitScale.Scale = scale
 		refillScale.Scale = scale
+		autoScale.Scale = scale
 		refill.root.Position = UDim2.new(1, -16, 0, 12 + math.ceil(69 * scale) + 12)
+		auto.root.Position = UDim2.new(1, -16, 0, 12 + 2 * (math.ceil(69 * scale) + 12))
 		local sideSpace = math.ceil(16 + 186 * scale + 12)
 		plate.Size = UDim2.new(1, -sideSpace * 2, 0, 54)
 		counts.Size = UDim2.new(1, -sideSpace * 2, 0, 30)
@@ -293,6 +304,7 @@ function ClawView.build(): Refs
 		Crowded = crowded,
 		Exit = exit,
 		Refill = refill,
+		Auto = auto,
 		Up = padButton(dpad, "\u{25B2}", 72, 0),
 		Down = padButton(dpad, "\u{25BC}", 72, 144),
 		Left = padButton(dpad, "\u{25C0}", 0, 72),

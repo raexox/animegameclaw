@@ -5,6 +5,25 @@ local RunService = game:GetService("RunService")
 
 local ContentProvider = game:GetService("ContentProvider")
 
+-- Warm the menu background artwork without delaying startup.
+task.spawn(function()
+	local icons = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FwjelaaUI"):WaitForChild("FwjelaaUIIcons"))
+	local images = {}
+	for _, key in { "menu_background", "menu_background_tall", "menu_background_shop" } do
+		local asset = icons.get(key)
+		if asset and asset ~= "" then
+			local image = Instance.new("ImageLabel")
+			image.Image = asset
+			table.insert(images, image)
+		end
+	end
+	local ok, err = pcall(function()
+		ContentProvider:PreloadAsync(images)
+	end)
+	for _, image in images do image:Destroy() end
+	if not ok then warn("[Menu preload] " .. tostring(err)) end
+end)
+
 -- Start warming the small set of crate meshes and their textures as soon as
 -- they replicate. Keep this off the startup path so gameplay never waits.
 task.spawn(function()

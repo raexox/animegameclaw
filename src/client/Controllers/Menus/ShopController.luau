@@ -17,7 +17,7 @@ local WINDOW = "Shop"
 local PASSES = {
 	{ Key = "DoubleCash", Name = "2x Cash", Description = "Double your figure income", Icon = "cash" },
 	{ Key = "LuckyClaw", Name = "Strong Claw", Description = "Permanently reduces your slip chance by 50%", Icon = "StrongClaw" },
-	{ Key = "AutoDrop", Name = "Auto Drop", Description = "The claw drops for you", Icon = "boost" },
+	{ Key = "AutoDrop", Name = "Automatic Claw", Description = "Plays the claw for you. Some good grabs, no perfect grabs.", Icon = "boost" },
 	{ Key = "InstantReroll", Name = "Instant Reroll", Description = "Skip the reroll wait", Icon = "rebirth" },
 }
 
@@ -160,11 +160,13 @@ function ShopController.Start(toast: (string, Color3?) -> ())
 		end
 	end
 
+	local extraFloor = view.Add("Passes", "rebirth", "+1 Max Floor", "Permanently unlock one more floor. Buy again for more.")
+	productButton(extraFloor.Buy, Shop.ExtraFloorProductId)
 	for _, pass in PASSES do
 		local id = (GameConfig.GamePasses :: any)[pass.Key] or 0
 		local button = view.Add("Passes", pass.Icon, pass.Name, pass.Description).Buy
 		-- Don't sell a placeholder perk just because an ID was entered.
-		if id <= 0 or pass.Key ~= "DoubleCash" then continue end
+		if id <= 0 or (pass.Key ~= "DoubleCash" and pass.Key ~= "AutoDrop") then continue end
 		local attribute = "Owns" .. pass.Key
 		local price: string? = nil
 		local function update()
