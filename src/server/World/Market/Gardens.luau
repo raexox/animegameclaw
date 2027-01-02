@@ -36,6 +36,14 @@ function Gardens.place(parent: Instance, name: string, base: CFrame, height: num
 			p.CanCollide = name == "bigrock" or name == "medium rock"
 			p.CanTouch = false
 			p.CanQuery = p.CanCollide
+			if name=="Japanese Sakura Stone Toro Lantern" and p:IsA("Part") then
+				-- Recess the paper behind the grille and bring its cross rails forward.
+				if p.Name=="Light" then
+					p.Size *= v(0.92,1,0.92)
+				elseif p.Name=="Part" and p.Size.Y<0.2 then
+					p.Size += v(0.064,if p.Size.Z>0.8 then 0.026 else 0,0)
+				end
+			end
 			if name == "Cherry Blossom M" and p.Name == "flower particles" and not petals then
 				p:Destroy()
 			end
@@ -76,12 +84,77 @@ local function lilies(m: Instance, at: CFrame)
 	place(m,"pond flowers",at*cf(1,-2,0),3.6)
 end
 
+function Gardens.lamp(parent: Instance, base: CFrame)
+	local lamp = place(parent,"Japanese Sakura Stone Toro Lantern",base,9)
+	lamp.Name = "AvenueToro"
+	local glow = rgb(255,180,120)
+	for _,p in lamp:GetDescendants() do
+		if p:IsA("PointLight") then
+			p.Color, p.Brightness, p.Range = glow, 1.15, 9
+		elseif p:IsA("BasePart") and p.Name=="Light" then
+			p.Color = glow
+		end
+	end
+	local foot = block(lamp,"Footing",v(2.5,1.5,2.5),base*cf(0,0.75,0),C.Slate,nil,true)
+	foot.Transparency = 1
+	foot.CastShadow = false
+end
+
+-- Local -Z faces out from the garden.
+function Gardens.bench(parent: Instance, base: CFrame)
+	local bench = Kit.model(parent,"GardenBench")
+	local bronze, brass = rgb(66,52,66), rgb(222,163,83)
+	local function piece(name: string, size: Vector3, at: CFrame, color: Color3, round: boolean?)
+		local p = block(bench,name,size,base*at,color) :: Part
+		p.Material = Enum.Material.SmoothPlastic
+		if round then p.Shape = Enum.PartType.Cylinder end
+	end
+	local function board(at: CFrame, length: number, color: Color3)
+		local span = length-0.54
+		piece("Cedar",v(span,0.17,0.54),at,color)
+		for _,s in {-1,1} do
+			piece("Bullnose",v(0.14,0.54,0.54),at*cf(s*span/2,0,0)*rot(0,0,math.pi/2),color,true)
+		end
+	end
+	for i=-2,2 do
+		board(cf(0,1.9+0.03*i*i,i*0.62),10-0.085*i*i,rgb(173+6*(i%2),88+5*(i%2),53))
+	end
+	local back = cf(0,2.1,1.28)*rot(0.21,0,0)
+	for i=1,3 do
+		board(back*cf(0,0.62*i,0)*rot(-math.pi/2,0,0),9.3+i*0.18,rgb(184,97,58))
+	end
+	for _,s in {-1,1} do
+		local x = 3.55*s
+		piece("Saddle",v(0.32,0.25,2.98),cf(x,1.73,0),bronze)
+		piece("Spine",v(0.23,2.65,0.22),back*cf(x,0.77,0.18),bronze)
+		for _,d in {-1,1} do
+			piece("Leg",v(0.29,1.75,0.26),cf(x,0.84,d*1.01)*rot(-d*0.29,0,0),bronze)
+			piece("Ferrule",v(0.33,0.14,0.34),cf(x,0.07,d*1.24),brass)
+		end
+		for _,y in {0.62,1.86} do
+			piece("Pin",v(0.05,0.13,0.13),back*cf(x,y,-0.095)*rot(0,math.pi/2,0),brass,true)
+		end
+	end
+end
+
+function Gardens.basin(m: Instance, garden: CFrame)
+	-- Keep the lilies at their original waterline above a shallow tiled bed.
+	block(m,"BasinBed",v(45,0.28,45),garden*cf(0,0.14,0),rgb(64,111,127),"studchessbigger",true)
+	for i=0,3 do
+		local edge = garden*rot(0,i*math.pi/2,0)
+		block(m,"GardenWall",v(47,1.46,2),edge*cf(1,0.73,23.5),C.Slate,"stud",true)
+		block(m,"Coping",v(47,0.2,2),edge*cf(1,1.56,23.5),rgb(155,161,183),"stud",true)
+		block(m,"Shelf",v(43.5,0.54,1.5),edge*cf(0.75,0.55,21.75),rgb(113,158,155),"studchessbigger",true)
+	end
+	local water = block(m,"Pond",v(45,0.08,45),garden*cf(0,1.45,0),rgb(55,208,232))
+	water.Transparency = 0.57
+	water.CastShadow = false
+end
+
 function Gardens.pond(parent: Instance, garden: CFrame)
 	local m = Kit.model(parent,"MirrorGarden")
-	block(m,"GardenWall",v(49,1.25,49),garden*cf(0,0.62,0),C.Slate,"stud",true)
-	block(m,"Foam",v(46,0.24,46),garden*cf(0,1.33,0),rgb(197,249,255))
-	block(m,"Pond",v(45,0.26,45),garden*cf(0,1.36,0),rgb(43,209,227),"studchessbigger")
-	block(m,"Island",v(25,1.6,25),garden*cf(1,1.6,1)*rot(0,0.32,0),grass,"studchessbigger",true)
+	Gardens.basin(m,garden)
+	block(m,"Island",v(25,2.12,25),garden*cf(1,1.34,1)*rot(0,0.32,0),grass,"studchessbigger",true)
 	Gardens.sakura(m,garden*cf(1,2.4,1),1.54)
 	place(m,"Japanese Sakura Stone Toro Lantern",garden*cf(-8,2.4,7),6)
 	for j=0,3 do
@@ -92,18 +165,9 @@ function Gardens.pond(parent: Instance, garden: CFrame)
 	end
 end
 
--- Local -Z faces into the valley. The rock silhouettes are decorative,
--- independent of the four overlapping perimeter walls.
-local function ridge(parent: Instance, base: CFrame, length: number, rng: Random)
-	local wall = block(parent, "MountainBoundary", v(length+12, 800, 5), base * cf(0, 390, 0), C.Ink, nil, true)
-	wall.Transparency = 1
-	wall.CastShadow = false
+local function rockBuilder(parent: Instance)
 	local source = workspace.mesh_grab.bigrock :: MeshPart
-	local detail = Random.new(7821 + base.X*2 + base.Z)
-	local function roll(low: number, high: number): number
-		return detail:NextNumber(low,high)
-	end
-	local function crag(name: string, at: CFrame, width: number, height: number, depth: number, tint: Color3)
+	return function(name: string, at: CFrame, width: number, height: number, depth: number, tint: Color3)
 		local p = source:Clone()
 		p.Name = name
 		p.Size = v(width,height,depth)
@@ -115,6 +179,53 @@ local function ridge(parent: Instance, base: CFrame, length: number, rng: Random
 		p.CanQuery = p.CanCollide
 		p.Parent = parent
 	end
+end
+
+-- Separate seed so reshaping the skyline never moves the terraces or forest.
+local function ridgeline(parent: Instance, base: CFrame, length: number)
+	local crag = rockBuilder(parent)
+	local rng = Random.new(19371 + base.X*3 + base.Z)
+	local function roll(lo: number, hi: number): number
+		return rng:NextNumber(lo,hi)
+	end
+	-- Broad shoulders behind the spires. Tilt across the ridge, away from the paths.
+	local spans = math.ceil(length/62)
+	for i=0,spans do
+		local x = (i/spans-0.5)*length + roll(-9,9)
+		local foot = base*cf(x,-18,roll(64,82))*rot(0,0,roll(-0.18,0.18))*rot(0,roll(-0.28,0.28),0)
+		local stone = rgb(89,99,134):Lerp(rgb(125,135,165),roll(0,1))
+		crag("Shoulder",foot,roll(142,202),roll(134,196),roll(88,116),stone)
+	end
+	-- Run the distant layer past both ends so diagonal views see a continuous saddle.
+	local extent = length/2+200
+	local steps = math.ceil(2*extent/70)
+	local phase = roll(0,2*math.pi)
+	for i=0,steps do
+		local x = (2*i/steps-1)*extent + roll(-8,8)
+		local foot = base*cf(x,-24,roll(176,220))*rot(0,0,roll(-0.12,0.12))*rot(0,roll(-0.42,0.42),0)
+		local height = 268 + 26*math.sin(x/94+phase) + roll(-12,29)
+		local stone = rgb(109,122,157):Lerp(rgb(149,159,189),roll(0,1))
+		local width,depth = roll(238,308),roll(150,197)
+		crag("HighRidge",foot,width,height,depth,stone)
+		-- Snow follows the tilt of the tallest distant peaks, above the inner summits.
+		if foot.Y + foot.UpVector.Y*height > 255 then
+			crag("Snow",foot*cf(0,height*0.55,0),width*0.79,height*0.49,depth*0.79,rgb(224,233,250))
+		end
+	end
+end
+
+-- Local -Z faces into the valley. The rock silhouettes are decorative,
+-- independent of the four overlapping perimeter walls.
+local function ridge(parent: Instance, base: CFrame, length: number, rng: Random)
+	local wall = block(parent, "MountainBoundary", v(length+12, 800, 5), base * cf(0, 390, 0), C.Ink, nil, true)
+	wall.Transparency = 1
+	wall.CastShadow = false
+	ridgeline(parent,base,length)
+	local crag = rockBuilder(parent)
+	local detail = Random.new(7821 + base.X*2 + base.Z)
+	local function roll(low: number, high: number): number
+		return detail:NextNumber(low,high)
+	end
 	local count = math.ceil(length/62)
 	for i=0,count do
 		local x = (i/count-0.5)*length
@@ -125,11 +236,6 @@ local function ridge(parent: Instance, base: CFrame, length: number, rng: Random
 		local width,depth = roll(138,202),roll(122,164)
 		local height = h+25
 		crag("Summit",crest,width,height,depth,rock)
-		-- A compressed copy intersects the peak only above the snow line.
-		if h>158 then
-			crag("Snow",crest*cf(0,height*0.39,0),width*0.88,height*0.64,depth*0.88,rgb(224,233,250))
-		end
-		block(parent,"Ridge",v(135,92,90),peak*cf(0,31,2),rock,"studchessfloor")
 		for j=-1,1 do
 			local spur = base*cf(x+j*24,-10,roll(10,36))*rot(0,roll(-3,3),roll(-0.14,0.14))
 			crag("Buttress",spur,roll(48,100),h*roll(0.49,0.86),roll(43,73),rock:Lerp(C.Slate,roll(0.04,0.48)))

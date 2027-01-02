@@ -16,13 +16,7 @@ function Plaza.GetPlotOrigin(index: number): CFrame
 	return cf(side*120,0,181+row*110) * rot(0,side*math.pi/2,0)
 end
 
-local function lamp(parent: Instance, base: CFrame)
-	block(parent,"Plinth",v(2.5,1.5,2.5),base*cf(0,0.75,0),C.Slate,"stud",true)
-	block(parent,"Post",v(0.85,8,0.85),base*cf(0,4,0),C.Ink,"stud")
-	Kit.lantern(parent,base*cf(0,9,0),Color3.fromRGB(255,176,105))
-	block(parent,"Shade",v(3.2,0.6,3.2),base*cf(0,10.5,0),C.Tile,"stud")
-	block(parent,"Cap",v(1.8,0.7,1.8),base*cf(0,11,0),C.Red,"stud")
-end
+local lamp = Gardens.lamp
 
 -- These offsets follow the two illuminated path edges on each mirrored plot.
 local function plotPaths(parent: Instance)
@@ -59,19 +53,14 @@ local function avenue(root: Instance)
 	local street = Kit.group(root,"ArcadeStreet")
 	block(street,"Avenue",v(80,0.48,552),cf(0,0.24,298),C.Lilac,"studchessbigger",true)
 	for _,s in {-1,1} do
-		block(street,"Sidewalk",v(20,0.08,540),cf(s*29,0.5,304),C.Paver,"stud")
-		block(street,"Inlay",v(0.5,0.12,540),cf(s*20,0.51,304),C.Slate,"stud")
-		block(street,"Trim",v(0.44,0.12,540),cf(s*38,0.51,304),C.Slate,"stud")
+		block(street,"Sidewalk",v(20,0.08,539.96),cf(s*29,0.5,304),C.Paver,"stud")
+		block(street,"Inlay",v(0.5,0.12,539.9),cf(s*20,0.51,304),C.Slate,"stud")
+		block(street,"Trim",v(0.44,0.12,539.9),cf(s*38,0.51,304),C.Slate,"stud")
 		for i=0,4 do
 			local z = 126+i*110
 			local at = cf(s*29,0.54,z)
 			Gardens.bed(street,at,1.08)
 			for _,dz in {-10,10} do lamp(street,at*cf(0,0,dz)) end
-		end
-		for z=175,535,110 do
-			local sign = cf(0,0.5,z) * rot(0,if s==1 then math.pi else 0,0)
-			if s==1 then block(street,"SignPost",v(0.75,8,0.75),sign*cf(0,4,0),C.Slate,"stud") end
-			Kit.sign(street,sign*cf(0,8,-0.5),7.5,2.5,if s==1 then "MARKET" else "PLOTS",if s==1 then C.Cyan else C.Pink)
 		end
 	end
 	plotPaths(street)
@@ -79,20 +68,29 @@ end
 
 function Plaza.court(root: Instance)
 	local square = Kit.group(root,"MarketPaths")
-	Gardens.place(square,"Flower Bush Plants incased",cf(0,0.48,-248),3.2)
+	local planter = Gardens.place(square,"Flower Bush Plants incased",cf(0,0.48,-248),3.2)
+	-- Fit the planter's short ends and floor inside its full-length side rails.
+	for _,p in planter:GetDescendants() do
+		if not p:IsA("Part") or p.Transparency==1 or p.Name~="Part" then continue end
+		if p.Size.X<0.4 and p.Size.Z>3 then
+			p.Size = v(p.Size.X,p.Size.Y,2.689)
+		elseif p.Size.Y<0.4 and p.Size.X>14 then
+			p.Size = v(14.19,p.Size.Y,2.689)
+		end
+	end
 	block(square,"MainCourt",v(328,0.48,274),cf(0,0.24,-115),C.Lilac,"studchessbigger",true)
 	block(square,"Center",v(174,0.06,174),cf(0,0.5,-96),C.Paver,"stud",false)
 	for i=0,3 do
 		local axis = cf(0,0,-96)*rot(0,i*math.pi/2,0)
 		block(square,"Approach",v(24,0.1,63),axis*cf(0,0.55,56),C.Slate,"studchessbigger")
 		for _,s in {-1,1} do
-			block(square,"Brass",v(0.55,0.1,63),axis*cf(11*s,0.61,56),C.Gold,"stud")
+			block(square,"Brass",v(0.55,0.1,62.9),axis*cf(11*s,0.61,56),C.Gold,"stud")
 			lamp(square,axis*cf(s*16,0.53,70))
 		end
 		local garden = axis*cf(47,0.53,47)
 		Gardens.pond(square,garden)
-		Gardens.prop(square,"Bench",garden*cf(0,0,29)*rot(0,math.pi,0),1.5)
-		Gardens.prop(square,"Bench",garden*cf(29,0,0)*rot(0,-math.pi/2,0),1.5)
+		Gardens.bench(square,garden*cf(0,0,29)*rot(0,math.pi,0))
+		Gardens.bench(square,garden*cf(29,0,0)*rot(0,-math.pi/2,0))
 	end
 	for _,s in {-1,1} do
 		block(square,"Arcade",v(55,0.08,210),cf(s*132,0.5,-96),C.Paver,"stud")
