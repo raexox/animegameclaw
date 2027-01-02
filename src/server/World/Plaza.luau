@@ -18,6 +18,25 @@ end
 
 local lamp = Gardens.lamp
 
+function Plaza.marketBorder(parent: Instance)
+	local border = Kit.group(parent,"MarketBorder")
+	local edge = Color3.fromRGB(114,119,145)
+	local inner = Color3.fromRGB(185,184,198)
+	-- Flat stone bands frame the court without blocking the shops or paths.
+	for _,s in {-1,1} do
+		block(border,"SideBorder",v(4.4,0.08,264),cf(s*161,0.53,-115),edge,"studchessbigger")
+		block(border,"SideInset",v(1.35,0.06,263.6),cf(s*161,0.61,-115),inner,"stud")
+		for z=-235,5,20 do
+			block(border,"SideJoint",v(4.2,0.05,0.32),cf(s*161,0.66,z),C.Slate)
+		end
+		-- Separate bands leave the middle of each entrance open.
+		for _,z in {-250,20} do
+			block(border,"EndBorder",v(142,0.08,3.8),cf(s*91,0.53,z),edge,"studchessbigger")
+			block(border,"EndInset",v(141.8,0.06,1.15),cf(s*91,0.61,z),inner,"stud")
+		end
+	end
+end
+
 -- These offsets follow the two illuminated path edges on each mirrored plot.
 local function plotPaths(parent: Instance)
 	local paths = Kit.group(parent, "PlotConnections")
@@ -79,6 +98,7 @@ function Plaza.court(root: Instance)
 		end
 	end
 	block(square,"MainCourt",v(328,0.48,274),cf(0,0.24,-115),C.Lilac,"studchessbigger",true)
+	Plaza.marketBorder(square)
 	block(square,"Center",v(174,0.06,174),cf(0,0.5,-96),C.Paver,"stud",false)
 	for i=0,3 do
 		local axis = cf(0,0,-96)*rot(0,i*math.pi/2,0)
