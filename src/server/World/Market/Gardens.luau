@@ -1,5 +1,6 @@
 --!strict
 local Kit = require(script.Parent.Kit)
+local BuildKit = require(script.Parent.Parent.BuildKit)
 local C, block = Kit.C, Kit.block
 local cf, rot, v, rgb = CFrame.new, CFrame.Angles, Vector3.new, Color3.fromRGB
 local Gardens = {}
@@ -135,6 +136,7 @@ function Gardens.bench(parent: Instance, base: CFrame)
 			piece("Pin",v(0.05,0.13,0.13),back*cf(x,y,-0.095)*rot(0,math.pi/2,0),brass,true)
 		end
 	end
+	Kit.textureArchitecture(bench,"bench")
 end
 
 function Gardens.basin(m: Instance, garden: CFrame)
@@ -274,17 +276,43 @@ local function ridge(parent: Instance, base: CFrame, length: number, rng: Random
 	end
 end
 
-local function bridge(parent: Instance, base: CFrame)
+function Gardens.bridge(parent: Instance, base: CFrame)
 	local m = Kit.model(parent,"MoonBridge")
-	for i=-5,5 do
-		local frame = base * cf(i*6, 6-0.21*i*i, 0) * rot(0,0,math.atan(-0.07*i))
-		-- Recess alternate edges so adjacent spans never share a side plane.
-		local recess = (i%2)*0.125
-		block(m,"Planks",v(6.5,1,13-recess),frame,C.Red,"stud",true)
+	local lacquer = rgb(163,39,43)
+	local wood = rgb(68,35,42)
+	local gilt = rgb(231,163,75)
+	local function height(x: number): number
+		return 6 - 0.0058333333*x*x
+	end
+	local function span(name: string, a: Vector3, b: Vector3, width: number, thickness: number, color: Color3, solid: boolean?, finish: string?)
+		local mid = (a+b)/2
+		local angle = math.atan2(b.Y-a.Y,b.X-a.X)
+		block(m,name,v((b-a).Magnitude+0.035,thickness,width),base*cf(mid)*rot(0,0,angle),color,finish,solid)
+	end
+	for i=-10,9 do
+		local x1,x2 = i*3,(i+1)*3
+		local y1,y2 = height(x1),height(x2)
+		span("Deck",v(x1,y1,0),v(x2,y2,0),12.4,0.82,wood,true)
 		for _,s in {-1,1} do
-			block(m,"Handrail",v(6.6,0.6,0.75-recess),frame * cf(0,3.8,s*6),C.Red,"stud",true)
-			block(m,"Post",v(0.875,4.8,0.925),frame * cf(0,1.8,s*6),C.Wood,"stud",true)
-			block(m,"Finial",v(1,0.65,1),frame * cf(0,4.4,s*6),C.Gold)
+			span("Fascia",v(x1,y1-0.23,s*6.22),v(x2,y2-0.23,s*6.22),0.35,1.08,lacquer,false,"stud")
+			span("UpperRail",v(x1,y1+3.85,s*6),v(x2,y2+3.85,s*6),0.7,0.55,lacquer,true,"studcross")
+			span("RailGold",v(x1,y1+4.16,s*6),v(x2,y2+4.16,s*6),0.38,0.08,gilt)
+			span("LowerRail",v(x1,y1+1.25,s*6),v(x2,y2+1.25,s*6),0.32,0.28,lacquer)
+		end
+		-- Narrow warm planks sit just above the structural deck.
+		span("DeckSurface",v(x1,y1+0.44,0),v(x2,y2+0.44,0),11.45,0.08,rgb(143,72,60),false,"studchessbigger")
+	end
+	for i=-10,10 do
+		local x=i*3
+		local y=height(x)
+		for _,s in {-1,1} do
+			local at=base*cf(x,y,s*6)
+			local major=i%2==0
+			block(m,"Post",v(if major then 0.72 else 0.27,if major then 4.35 else 2.5,if major then 0.72 else 0.27),at*cf(0,if major then 2.05 else 2.45,0),if major then lacquer else wood,if major then "stud" else nil)
+			if major then
+				block(m,"PostCollar",v(0.88,0.18,0.88),at*cf(0,3.96,0),gilt)
+				BuildKit.ball(m,"PostCap",0.66,at*cf(0,4.38,0),gilt,{Collide=false})
+			end
 		end
 	end
 end
@@ -343,7 +371,7 @@ function Gardens.shore(parent: Instance)
 			place(bank,"medium rock",cf(p-v(0,if math.abs(p.Z+378)<9 then 3.2 else 2.3,0))*rot(0,rng:NextNumber(0,2*math.pi),0),3.35)
 		end
 	end
-	bridge(parent,cf(0,0,-352))
+	Gardens.bridge(parent,cf(0,0,-352))
 end
 
 -- A horizontal slice through the union of the pool circles. Shrinking each

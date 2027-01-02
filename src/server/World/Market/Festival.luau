@@ -103,7 +103,6 @@ local function shop(parent: Instance, base: CFrame, name: string, color: Color3,
 		block(m,"Shoji",v(10,9,0.34),base*cf(8*s,8.7,8.48),rgb(226,149,88),"Glow")
 		for j=-3,3 do block(m,"Lattice",v(0.28,9.2,0.42),base*cf(8*s+j*1.56,8.7,8.21),dark) end
 		for j=-1,1 do block(m,"Transom",v(10.3,0.28,0.51),base*cf(8*s,8.7+j*3.1,8.14),wood) end
-		Gardens.prop(m,if s==1 then "Vending" else "Gashapon",base*cf(21*s,0,-7),1.27)
 		block(m,"LanternArm",v(0.52,0.48,3.96),base*cf(15.4*s,15.18,-11.2),dark)
 		A.lantern(m,base*cf(15.4*s,15,-12.8),1.58,color:Lerp(rgb(255,178,105),0.32))
 	end
@@ -145,6 +144,7 @@ local function shop(parent: Instance, base: CFrame, name: string, color: Color3,
 		block(m,"Shutter",v(30,7.1,0.6),base*cf(0,8.6,-8),C.Slate,"studchessbigger",true)
 		Kit.sign(m,base*cf(0,8.2,-9.2),19,3.6,"COMING SOON",C.Pearl)
 	end
+	Kit.textureArchitecture(m,"shop")
 	return m
 end
 
@@ -267,6 +267,7 @@ local function pagoda(parent: Instance, base: CFrame)
 		BuildKit.cylinder(m,"SpireRing",0.85,7-1.12*i,base*cf(0,87+2.16*i,0),C.Gold,{Collide=false})
 	end
 	shrineCrown(m,base*cf(0,99,0))
+	Kit.textureArchitecture(m,"shrine")
 end
 
 local function lanternRow(parent: Instance, side: number)
@@ -294,6 +295,7 @@ local function lanternRow(parent: Instance, side: number)
 		end
 		if i>0 then A.beam(m,"Cord",CFrame.identity,point(i-1),p,0.14,0.14,C.Ink) end
 	end
+	Kit.textureArchitecture(m,"lights")
 end
 
 local function board(parent: Instance, base: CFrame, title: string, color: Color3)

@@ -25,6 +25,32 @@ function Kit.model(parent: Instance, name: string): Model
 	return m
 end
 
+-- Apply different brick patterns to the main surfaces and structural details.
+local brickFinishes = {
+	shop = {Screen="studchess",Side="stud",Ceiling="studchessbigger",Attic="stud",
+		Counter="studchess",Countertop="stud",Slat="studcross",Column="stud",
+		Corbel="studcross",Bracket="stud",Slate="studchessbigger",Fascia="stud",
+		Hip="stud",Wing="stud"},
+	shrine = {Pillar="stud",Plinth="studchess",Bracket="stud",Corbel="studcross",
+		Veranda="studchessbigger",Baluster="stud",Rail="studcross",Drum="studchess",
+		Transom="stud",Slate="studchessbigger",Fascia="stud",Hip="stud",Wing="stud"},
+	lights = {Mast="stud",Stone="studchessbigger",Socket="studchess",Tie="studcross",Cap="stud"},
+	bench = {Cedar="studchessbigger",Saddle="studcross",Spine="stud",Leg="stud"},
+}
+
+function Kit.textureArchitecture(root: Instance, style: string)
+	local finishes = brickFinishes[style]
+	assert(finishes, "Unknown architectural texture style")
+	for _,part in root:GetDescendants() do
+		if (part:IsA("Part") or part:IsA("WedgePart")) and finishes[part.Name] then
+			if part.Material == Enum.Material.Plastic or part.Material == Enum.Material.SmoothPlastic then
+				part.Material = Enum.Material.Plastic
+				part.MaterialVariant = finishes[part.Name]
+			end
+		end
+	end
+end
+
 -- Thin trim is visual only. A stud finish uses the same MaterialService variants as testplaza.
 function Kit.block(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, finish: string?, solid: boolean?): BasePart
 	local p = BuildKit.part(parent, name, size, cf, color, {
